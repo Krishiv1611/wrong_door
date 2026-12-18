@@ -36,6 +36,7 @@
       <button type="button" id="report">Incident report</button>
       <button type="button" id="import-open">Use my schedule…</button>
       <button type="button" id="rooms-open">Rooms and settings…</button>
+      <button type="button" id="reimport-open">Load a newer version…</button>
     </div>
     <form id="lose-form" class="lose" hidden>
       <label>Room <select id="lose-room"></select></label>
@@ -52,6 +53,14 @@
       <label>Rooms and seats (optional .csv) <input id="import-rooms" type="file" accept=".csv,text/csv"></label>
       <button type="submit">Import</button>
       <div id="import-summary" role="status"></div>
+    </form>
+    <form id="reimport-form" class="panel-form" hidden>
+      <p>Changed the schedule in pretalx or your spreadsheet? Load the newer export: every move, retime,
+        addition and removal becomes one update you review before publishing.</p>
+      <label>Newer schedule (.xml or .csv) <input id="reimport-file" type="file" accept=".xml,.csv,text/csv" required></label>
+      <label><input type="checkbox" id="reimport-confirm"> I accept any seat warning</label>
+      <button type="submit">Compare with what is published</button>
+      <div id="reimport-summary" role="status"></div>
     </form>
     <form id="rooms-form" class="panel-form" hidden>
       <table class="rooms-table"><thead><tr><th scope="col">Room</th><th scope="col">Label</th><th scope="col">Seats</th><th scope="col">Screen</th></tr></thead>

@@ -310,6 +310,24 @@ $("import-form").addEventListener("submit", async (e) => {
   if (res.ok && data.event_id) { await loadEvents(); switchTo(data.event_id); }
 });
 
+$("reimport-open").addEventListener("click", () => { $("reimport-form").hidden = !$("reimport-form").hidden; });
+$("reimport-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = new FormData();
+  form.append("schedule", $("reimport-file").files[0]);
+  form.append("confirm", $("reimport-confirm").checked ? "1" : "0");
+  const res = await fetch(`/api/events/${eventId}/reimport`, { method: "POST", headers: { "X-Operator-Key": KEY }, body: form });
+  const data = await res.json().catch(() => ({}));
+  const box = $("reimport-summary");
+  if (!res.ok) { box.textContent = data.error || `Could not read that file (${res.status}).`; return; }
+  const s = data.summary;
+  const lines = [`${s.moved.length} moved, ${s.retimed.length} retimed, ${s.added.length} added, ${s.removed.length} removed.`];
+  if (s.new_rooms.length) lines.push(`New rooms (enter their seats): ${s.new_rooms.join(", ")}.`);
+  if (s.looks_replaced) lines.push(`${s.looks_replaced} talks look removed and re-added; add an id column to track moves.`);
+  box.replaceChildren(...lines.map((t) => { const p = document.createElement("p"); p.textContent = t; return p; }));
+  renderPreview(data.preview);
+});
+
 $("rooms-open").addEventListener("click", () => {
   $("rooms-form").hidden = !$("rooms-form").hidden;
   if ($("rooms-form").hidden) return;

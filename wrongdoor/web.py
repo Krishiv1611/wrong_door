@@ -572,6 +572,25 @@ def _import(app: "App", req: Request) -> Response:
     return json_response(200, out)
 
 
+def _reimport(app: "App", req: Request) -> Response:
+    from dataclasses import asdict
+
+    ev = req.params["event"]
+    fields = _multipart(req)
+    if "schedule" not in fields:
+        raise HTTPError(400, "Choose the newer schedule.xml or CSV file.")
+    filename, data = fields["schedule"]
+    fmt = "frab" if (filename or "").lower().endswith(".xml") or data.lstrip()[:1] == b"<" else "csv"
+    confirm = fields.get("confirm", (None, b""))[1].strip() in (b"1", b"true", b"yes")
+    try:
+        p, summary = publish.preview_reimport(app.store, ev, data, fmt, app.store.event_time(ev), confirm)
+    except ValueError as exc:
+        raise HTTPError(422, str(exc))
+    return json_response(200, {"preview": {"id": p.id, "base_rev": p.base_rev,
+                                           "outcome": publish.outcome_to_dict(p.outcome)},
+                               "summary": asdict(summary)})
+
+
 def _rooms_route(app: "App", req: Request) -> Response:
     body = req.json()
     edits = body.get("rooms")
@@ -630,6 +649,8 @@ ROUTES: List[Route] = [
     Route("GET", "/api/events/{event}/invariants", _invariants, "operator", False),
     Route("POST", "/api/events/import", _import, "operator", False, max_body=rules.UPLOAD_CAP + rules.JSON_CAP),
     Route("POST", "/api/events/{event}/rooms", _rooms_route, "operator", False),
+    Route("POST", "/api/events/{event}/reimport", _reimport, "operator", False,
+          max_body=rules.UPLOAD_CAP + rules.JSON_CAP),
     Route("POST", "/api/events/{event}/settings", _settings_route, "operator", False),
     Route("GET", "/template.csv", _page_file("template.csv"), "public", True),
     Route("GET", "/template-rooms.csv", _page_file("template-rooms.csv"), "public", True),

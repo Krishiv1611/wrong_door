@@ -300,8 +300,8 @@ def _apply(base: Schedule, changes: Sequence[ManualChange]) -> Tuple[Schedule, T
     return replace(base, sessions=sessions), tuple(problems)
 
 
-def _shortfalls(base: Schedule, draft: Schedule) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
-    """Talks that changed room, time or are new, in a room with too few (or unknown) seats."""
+def _shortfalls(base: Schedule, draft: Schedule, unknown_counts: bool = True) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
+    """Talks that changed room, time or are new, in a room with too few (or, if unknown_counts, unknown) seats."""
     covered: Dict[str, Any] = {}
     lines = []
     for g, x in sorted(draft.sessions.items()):
@@ -316,6 +316,8 @@ def _shortfalls(base: Schedule, draft: Schedule) -> Tuple[Dict[str, Any], Tuple[
         except LookupError:
             need = None
         seats = room.seats if room else None
+        if not unknown_counts and (seats is None or need is None):
+            continue
         if seats is None or need is None or need > seats:
             covered[g] = {"room": x.room, "seats": seats, "need": need}
             have = "an unknown number of seats" if seats is None else f"{seats} seats"
@@ -376,6 +378,64 @@ def _confirmation_still_holds(store: Store, event_id: str, head: Schedule, confi
         if x is None or need != was["need"] or (room.seats if room else None) != was["seats"]:
             return False
     return True
+
+
+def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: datetime,
+                     confirm_shortfall: bool = False) -> Tuple[Preview, Any]:
+    """A newer export of the same schedule, diffed by GUID into one reviewed draft (K3).
+
+    Seats carry over by room ID; new rooms arrive with unknown seats. Talks missing from the new file
+    become removed, never deleted, so old tickets still resolve. The draft obeys the manual-change rules.
+    """
+    from wrongdoor.formats import parse_csv, parse_frab, reimport_summary
+
+    head = store.head(event_id)
+    offset = next(iter(head.snapshot.sessions.values())).start.utcoffset() if head.snapshot.sessions else None
+    res = parse_frab(data) if fmt == "frab" else parse_csv(data, None, utc_offset=offset)
+    if res.schedule is None:
+        raise ValueError("; ".join(f"{e.where}: {e.message}" for e in res.errors) or "The file could not be read.")
+    new = res.schedule
+    rooms = dict(head.snapshot.rooms)
+    for rid, r in new.rooms.items():
+        rooms.setdefault(rid, replace(r, seats=None))
+    sessions = {}
+    for g, x in new.sessions.items():
+        old = head.snapshot.sessions.get(g)
+        if old is not None:  # keep what the desk knows that the file does not: demand, lock, hold
+            x = replace(x, demand=x.demand if x.demand is not None else old.demand,
+                        demand_kind=x.demand_kind if x.demand is not None else old.demand_kind,
+                        locked=old.locked, status="held" if old.status == "held" else x.status,
+                        aliases=tuple(dict.fromkeys(old.aliases + ((old.title,) if old.title != x.title else ()))))
+        sessions[g] = x
+    for g, old in head.snapshot.sessions.items():
+        if g not in sessions:
+            sessions[g] = replace(old, status="removed")
+    draft = replace(head.snapshot, rooms=rooms, sessions=sessions)
+    had_ids = fmt == "frab" or res.summary.derived_ids == 0
+    summary = reimport_summary(head.snapshot, draft, had_ids)
+    violations = [v for v in validate(draft, head.closures) if v.code != "over_capacity"]
+    covered, short_lines = _shortfalls(head.snapshot, draft, unknown_counts=False)
+    moves = tuple(Move(g, head.snapshot.sessions[g].room, sessions[g].room) for g in summary.moved)
+    counts = (f"{len(summary.moved)} moved · {len(summary.retimed)} retimed · {len(summary.added)} added · "
+              f"{len(summary.removed)} removed")
+    if violations:
+        outcome = RepairOutcome("impossible", (), False, 0, tuple(f"{v.message}." for v in violations[:20]), ())
+    elif covered and not confirm_shortfall:
+        outcome = RepairOutcome("needs_confirmation", moves, False, len(moves),
+                                (counts,) + short_lines + ("Confirm the seat warning to publish anyway.",), ())
+    else:
+        lines = (counts,) + tuple(f"Confirmed seat shortfall: {line}" for line in short_lines)
+        if summary.looks_replaced:
+            lines += (f"{summary.looks_replaced} talks look removed and re-added. If they are the same talks, "
+                      "add an id column so moves are tracked.",)
+        outcome = RepairOutcome("manual", moves, False, len(moves), lines + ("Newer version of the schedule.",), ())
+    digest = hashlib.sha256(data).hexdigest()
+    inputs = {"kind": "reimport", "file": digest, "confirmed": covered if confirm_shortfall else {},
+              "closures": closures_to_list(head.closures), "notice": _notice(store, event_id)}
+    p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs), now,
+                outcome, draft if outcome.kind != "impossible" else head.snapshot, tuple(head.closures))
+    _save_preview(store, event_id, p, inputs)
+    return p, summary
 
 
 # ---------------------------------------------------------------- publish

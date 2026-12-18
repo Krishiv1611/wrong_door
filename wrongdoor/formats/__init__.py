@@ -40,6 +40,29 @@ class ParseResult:
     summary: ImportSummary
 
 
+@dataclass(frozen=True)
+class ReimportSummary:
+    moved: Tuple[str, ...]
+    retimed: Tuple[str, ...]
+    added: Tuple[str, ...]
+    removed: Tuple[str, ...]
+    looks_replaced: int
+    new_rooms: Tuple[str, ...]
+
+
+def reimport_summary(old: Schedule, new: Schedule, had_ids: bool) -> ReimportSummary:
+    """What a newer version of the schedule changes, talk by talk (by GUID or CSV id)."""
+    from wrongdoor.schedule import diff
+
+    d = diff(old, new)
+    looks = 0
+    if not had_ids:
+        gone = {(old.sessions[g].title, old.sessions[g].start.date()) for g in d.removed}
+        looks = sum(1 for g in d.added if (new.sessions[g].title, new.sessions[g].start.date()) in gone)
+    return ReimportSummary(d.moved, d.retimed, d.added, d.removed, looks,
+                           tuple(sorted(r for r in new.rooms if r not in old.rooms)))
+
+
 def empty_summary(rows_read: int = 0) -> ImportSummary:
     return ImportSummary(rows_read, 0, rows_read, 0, (), (), 0)
 
@@ -51,4 +74,5 @@ def fatal(where: str, message: str, rows_read: int = 0) -> ParseResult:
 from wrongdoor.formats.csvtemplate import parse_csv  # noqa: E402
 from wrongdoor.formats.frab import export_frab, parse_frab  # noqa: E402
 
-__all__ = ["ParseError", "ImportSummary", "ParseResult", "parse_csv", "parse_frab", "export_frab"]
+__all__ = ["ParseError", "ImportSummary", "ParseResult", "ReimportSummary", "reimport_summary", "parse_csv",
+           "parse_frab", "export_frab"]
