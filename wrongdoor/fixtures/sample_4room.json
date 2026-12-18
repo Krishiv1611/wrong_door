@@ -1,0 +1,25 @@
+{
+  "name": "FOSDEM 2025 sandbox (real schedule, simulated incident)",
+  "kind": "simulated-incident",
+  "source": "FOSDEM 2025 (CC BY 2.0 BE), https://archive.fosdem.org/2025/schedule/xml",
+  "replay_now": "2025-02-01T10:20:00+01:00",
+  "rooms": [
+    {"id": "UD2.120", "label": "Chavanne", "seats": 446, "has_screen": true},
+    {"id": "UD2.218A", "label": "UD2.218A", "seats": 363, "has_screen": true},
+    {"id": "UB5.132", "label": "UB5.132", "seats": 306, "has_screen": true},
+    {"id": "UA2.220", "label": "Guillissen", "seats": 292, "has_screen": true}
+  ],
+  "sessions": [
+    {"guid": "10fe3dac-5ae0-526e-b23a-e5fac70816ee", "title": "The state of Go", "track": "Go",
+     "room": "UD2.120", "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00",
+     "demand": 340, "demand_kind": "given", "simulated": true, "source": "FOSDEM 2025 (CC BY 2.0 BE)"},
+    {"guid": "d7a77218-472c-5728-9fb6-a94cfa31c603",
+     "title": "Cache me if you can: P2P Image Sharing in Kubernetes with Spegel", "track": "Containers",
+     "room": "UD2.218A", "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00",
+     "demand": 300, "demand_kind": "given", "simulated": true, "source": "FOSDEM 2025 (CC BY 2.0 BE)"},
+    {"guid": "d1bd257c-0076-58ea-9e50-3037060c32f8",
+     "title": "What the Spec?!: New Features in Apache Iceberg\u2122 Table Format V3", "track": "Data Analytics",
+     "room": "UB5.132", "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00",
+     "demand": 280, "demand_kind": "given", "simulated": true, "source": "FOSDEM 2025 (CC BY 2.0 BE)"}
+  ]
+}
