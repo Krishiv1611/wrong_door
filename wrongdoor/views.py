@@ -203,3 +203,12 @@ def card_to_dict(card: DoorCard) -> Dict[str, Any]:
 def card_fingerprint(card: DoorCard) -> str:
     """sha256 of the canonical card. It includes door_rev and never a clock or an age."""
     return hashlib.sha256(canonical_json(card_to_dict(card)).encode("utf-8")).hexdigest()
+
+
+def classify(card: DoorCard, event_time: datetime) -> Tuple[Optional[CardSession], Optional[CardSession]]:
+    """(here now, up next) at ``event_time``. Pure: the device clock never enters. Mirrored in sign.js."""
+    live = [x for x in card.here if x.status == "scheduled"]
+    now_on = next((x for x in live if x.start <= event_time < x.end), None)
+    upcoming = sorted((x for x in live if x.start > event_time and x is not now_on), key=lambda x: (x.start, x.guid))
+    nxt = upcoming[0] if upcoming else None
+    return now_on, nxt

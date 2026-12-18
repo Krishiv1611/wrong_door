@@ -34,6 +34,7 @@ STATIC_DIR = Path(__file__).with_name("static")
 STATIC_FILES: Dict[str, str] = {
     "/static/desk.js": "desk.js",
     "/static/sign.js": "sign.js",
+    "/static/styles.css": "styles.css",
 }
 CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -201,19 +202,38 @@ def _hold(app: "App", req: Request) -> Response:
                                 str(body["idem_key"]), app.store.event_time(ev)))
 
 
-def _sign_page(app: "App", req: Request) -> Response:
-    return Response(200, (STATIC_DIR / "sign.html").read_bytes(), "text/html; charset=utf-8",
-                    {"Cache-Control": "no-store"})
+def _page(name: str) -> Callable[["App", Request], Response]:
+    def handler(app: "App", req: Request) -> Response:
+        return Response(200, (STATIC_DIR / name).read_bytes(), "text/html; charset=utf-8",
+                        {"Cache-Control": "no-store"})
+    return handler
+
+
+def _wall(app: "App", req: Request) -> Response:
+    """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
+    ev = req.params["event"]
+    try:
+        head = app.store.head(ev)
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+    doors = []
+    for room_id in sorted(head.snapshot.rooms):
+        binding, token = delivery.bind_door(app.store, ev, room_id)
+        doors.append({"door": room_id, "label": head.snapshot.rooms[room_id].label,
+                      "binding": binding, "token": token})
+    return json_response(200, {"event": ev, "doors": doors})
 
 
 ROUTES: List[Route] = [
     Route("GET", "/api/health", _health, "public", True),
-    Route("GET", "/sign", _sign_page, "public", True),
+    Route("GET", "/sign", _page("sign.html"), "public", True),
+    Route("GET", "/wall", _page("wall.html"), "public", False),
     Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
     Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),
     Route("POST", "/api/events/{event}/publish", _publish, "operator", False),
     Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
+    Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
 ]
 
 

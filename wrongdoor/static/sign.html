@@ -4,12 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Door sign · Wrong Door</title>
+<link rel="stylesheet" href="/static/styles.css">
 </head>
-<body>
-<main id="sign">
-  <h1 id="door">Connecting…</h1>
-  <ul id="here"></ul>
-  <p id="status" role="status"></p>
+<body class="sign">
+<main>
+  <header class="sign-head">
+    <h1 id="door">Connecting…</h1>
+    <p id="meta" class="sign-meta"></p>
+  </header>
+  <section id="unavailable" class="sign-unavailable" hidden></section>
+  <section id="now" class="sign-now"></section>
+  <section id="directions" class="sign-directions"></section>
+  <p id="stale" class="sign-stale" role="status" hidden>This sign may be out of date · check the desk</p>
 </main>
 <script type="module" src="/static/sign.js"></script>
 </body>

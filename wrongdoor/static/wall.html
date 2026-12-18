@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door wall · Wrong Door</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="wall">
+<p class="wall-label">Local browser clients on one machine. Each tile is an independent sign with its own pairing.</p>
+<div id="tiles" class="wall-tiles"></div>
+<script type="module">
+const params = new URLSearchParams(location.hash.slice(1));
+const ev = params.get("event"), key = params.get("k");
+const res = await fetch(`/api/events/${encodeURIComponent(ev)}/wall`, {
+  method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": key }, body: "{}",
+});
+const body = await res.json();
+const tiles = document.getElementById("tiles");
+for (const d of body.doors || []) {
+  const src = `/sign#${new URLSearchParams({ event: ev, door: d.door, binding: d.binding, token: d.token })}`;
+  const tile = document.createElement("section");
+  tile.className = "wall-tile";
+  const bar = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = d.door;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "Pause";
+  const frame = document.createElement("iframe");
+  frame.title = `Sign for ${d.door}`;
+  frame.src = src;
+  // Pausing unloads the frame, so the tile sends no requests at all until resumed.
+  btn.addEventListener("click", () => {
+    const paused = btn.textContent === "Resume";
+    frame.src = paused ? src : "about:blank";
+    btn.textContent = paused ? "Pause" : "Resume";
+    tile.classList.toggle("paused", !paused);
+  });
+  bar.append(name, " ", btn);
+  tile.append(bar, frame);
+  tiles.append(tile);
+}
+</script>
+</body>
+</html>

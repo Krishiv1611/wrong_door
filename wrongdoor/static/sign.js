@@ -1,37 +1,105 @@
-// Door sign client (walking skeleton): poll the card, render it with textContent, report it.
+// Door sign. Polls its card, renders it with textContent only, then reports what it rendered.
+// Event time = the server's event_time + performance.now() elapsed since that response. Never Date.now().
 const params = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
 const ev = params.get("event"), door = params.get("door");
 const binding = params.get("binding"), token = params.get("token");
-const POLL_MS = 2000;
+const POLL_MS = 2000, HIDE_AFTER_MS = 8000;
 
-function render(card) {
-  document.getElementById("door").textContent = card.door_label;
-  const list = document.getElementById("here");
-  list.replaceChildren(...card.here.map((s) => {
-    const li = document.createElement("li");
-    li.textContent = `${s.start.slice(11, 16)} ${s.title}`;
-    return li;
-  }));
+let last = null;          // {card, epoch, serve_seq, door_rev, fingerprint, eventTimeMs, at}
+let lastOkAt = -Infinity; // performance.now() of the last successful poll
+let needFresh = false;    // set when the page becomes visible again
+
+const hhmm = (iso) => iso.slice(11, 16);
+const parseMs = (iso) => Date.parse(iso);
+const el = (id) => document.getElementById(id);
+function line(text, cls) { const p = document.createElement("p"); p.textContent = text; if (cls) p.className = cls; return p; }
+
+// Mirror of views.classify: (here now, up next) at event time t (ms).
+export function classify(card, t) {
+  const live = card.here.filter((x) => x.status === "scheduled");
+  const nowOn = live.find((x) => parseMs(x.start) <= t && t < parseMs(x.end)) || null;
+  const next = live.filter((x) => parseMs(x.start) > t && x !== nowOn)
+    .sort((a, b) => parseMs(a.start) - parseMs(b.start) || (a.guid < b.guid ? -1 : 1))[0] || null;
+  return [nowOn, next];
+}
+
+function redirectText(r) {
+  switch (r.state) {
+    case "go_to": return `Looking for ${r.title}? Go to ${r.to_room} · ${hhmm(r.to_start)}`;
+    case "started": return `${r.title} started at ${hhmm(r.to_start)} in ${r.to_room}`;
+    case "ended": return `${r.title} has ended`;
+    case "not_listed": return `${r.title} is no longer on the schedule`;
+    case "on_hold": return `${r.title} · on hold · check the desk`;
+    default: return r.title;
+  }
+}
+
+function eventTimeMs() { return last.eventTimeMs + (performance.now() - last.at); }
+
+// Event-local HH:MM: shift by the offset carried in the server's event_time (e.g. +01:00).
+function localHHMM(ms) {
+  const m = /([+-])(\d\d):(\d\d)$/.exec(last.event_time);
+  const offset = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+  return new Date(ms + offset * 60000).toISOString().slice(11, 16);
+}
+
+function render() {
+  if (!last) return;
+  const card = last.card;
+  el("door").textContent = card.door_label === card.door ? card.door : `${card.door} (${card.door_label})`;
+  el("meta").textContent = `Update ${card.door_rev} · ${localHHMM(eventTimeMs())}`;
+  const un = el("unavailable");
+  un.replaceChildren(...card.unavailable.map(([s, e]) => line(`THIS ROOM IS UNAVAILABLE ${hhmm(s)}–${hhmm(e)}`)));
+  un.hidden = card.unavailable.length === 0;
+  const [nowOn, next] = classify(card, eventTimeMs());
+  const nowLines = [];
+  for (const [label, x] of [["Now", nowOn], ["Next", next]]) {
+    if (!x) continue;
+    nowLines.push(line(`${label} · ${hhmm(x.start)} ${x.title}${x.is_new ? " · New here" : ""}`, "sign-talk"));
+    if (x.previously) nowLines.push(line(`Previously ${x.previously}`, "sign-previously"));
+  }
+  for (const x of card.here.filter((x) => x.status === "held")) nowLines.push(line(`${x.title} · on hold · check the desk`));
+  el("now").replaceChildren(...nowLines);
+  const stale = performance.now() - lastOkAt > HIDE_AFTER_MS || needFresh;
+  const dirs = stale ? [] : [
+    ...card.grouped.map((g) => line(`The ${g.track} devroom is now in ${g.to_room}${g.same_times ? " · same times" : ""}`)),
+    ...card.redirects.map((r) => line(redirectText(r))),
+    ...(card.more_count ? [line(`+${card.more_count} more · see the attendee page`)] : []),
+  ];
+  el("directions").replaceChildren(...dirs);
+  el("stale").hidden = !stale;
 }
 
 async function poll() {
   try {
     const q = new URLSearchParams({ binding, token });
-    const res = await fetch(`/api/doors/${encodeURIComponent(ev)}/${encodeURIComponent(door)}/card?${q}`);
+    const base = `/api/doors/${encodeURIComponent(ev)}/${encodeURIComponent(door)}`;
+    const res = await fetch(`${base}/card?${q}`, { cache: "no-store" });
     if (!res.ok) throw new Error(`card ${res.status}`);
     const body = await res.json();
-    render(body.card);
-    await fetch(`/api/doors/${encodeURIComponent(ev)}/${encodeURIComponent(door)}/receipt`, {
+    last = { ...body, eventTimeMs: parseMs(body.event_time), at: performance.now() };
+    lastOkAt = performance.now();
+    needFresh = false;
+    render();
+    await fetch(`${base}/receipt`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Door-Token": token },
       body: JSON.stringify({ binding, epoch: body.epoch, serve_seq: body.serve_seq,
                              door_rev: body.door_rev, fingerprint: body.fingerprint }),
     });
-    document.getElementById("status").textContent = "";
   } catch (err) {
-    document.getElementById("status").textContent = "Not connected to the desk.";
+    render();
   }
 }
 
-poll();
-setInterval(poll, POLL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { needFresh = true; render(); poll(); }
+});
+
+if (ev && door && binding && token) {
+  poll();
+  setInterval(poll, POLL_MS);
+  setInterval(render, 1000);
+} else {
+  el("door").textContent = "This sign is not paired with a door.";
+}
