@@ -84,8 +84,8 @@ class Seq01(unittest.TestCase):
             return "counted" if verdict == "late" else verdict
 
         with mock.patch.object(delivery, "_verdict", counts_late):
-            found = [r for r in (run_sequence(s) for s in range(100)) if r.disagreements]
-        self.assertTrue(found, "the harness could not tell a planted bug from correct code")
+            found = next((r for r in (run_sequence(s) for s in range(100)) if r.disagreements), None)
+        self.assertIsNotNone(found, "the harness could not tell a planted bug from correct code")
 
 
 if __name__ == "__main__":
