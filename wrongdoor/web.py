@@ -256,7 +256,11 @@ class App:
         length = int(handler.headers.get("Content-Length") or 0)
         cap = route.max_body if route else rules.JSON_CAP
         if length > cap:
-            return json_response(413, {"error": "Request too large."})
+            _drain(handler.rfile, length)
+            handler.close_connection = True
+            resp = json_response(413, {"error": "Request too large."})
+            resp.headers["Connection"] = "close"
+            return resp
         body = handler.rfile.read(length) if length else b""
         if route is None:
             if params_or_methods:
@@ -289,6 +293,22 @@ class App:
         file = STATIC_DIR / name
         ctype = CONTENT_TYPES.get(file.suffix, "application/octet-stream")
         return Response(200, file.read_bytes(), ctype, {"Cache-Control": "no-store"})
+
+
+DRAIN_LIMIT = 2 * rules.UPLOAD_CAP
+
+
+def _drain(rfile: Any, length: int) -> None:
+    """Read and discard an oversized body (bounded) so the client sees the 413 instead of a reset."""
+    remaining = min(length, DRAIN_LIMIT)
+    try:
+        while remaining > 0:
+            chunk = rfile.read(min(1 << 16, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+    except OSError:
+        pass
 
 
 class Handler(BaseHTTPRequestHandler):

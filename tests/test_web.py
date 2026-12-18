@@ -44,9 +44,10 @@ class WebSkeletonTests(unittest.TestCase):
 
     def test_body_cap(self):
         raw = b'{"x": "' + b"a" * (65 * 1024) + b'"}'
-        status, _, _ = self.live.request("POST", "/api/health", raw=raw,
-                                         headers={"Content-Type": "application/json"})
-        self.assertEqual(status, 413)
+        for _ in range(20):  # an early 413 must never abort the client's upload mid-send
+            status, _, _ = self.live.request("POST", "/api/health", raw=raw,
+                                             headers={"Content-Type": "application/json"})
+            self.assertEqual(status, 413)
 
     def test_handler_error_is_visible(self):
         status, body = self.live.json("GET", "/api/test/boom")
