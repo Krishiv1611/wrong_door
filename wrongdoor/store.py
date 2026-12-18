@@ -80,6 +80,10 @@ CREATE TABLE IF NOT EXISTS screen_states (
 CREATE TABLE IF NOT EXISTS chain_heads (
     event_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, last_hash TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS previews (
+    id TEXT PRIMARY KEY, event_id TEXT NOT NULL, base_rev INTEGER NOT NULL, inputs_hash TEXT NOT NULL,
+    event_time TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 

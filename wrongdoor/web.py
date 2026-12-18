@@ -22,7 +22,12 @@ from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from wrongdoor import __version__, delivery, rules, views
+import hashlib
+from datetime import datetime
+
+from wrongdoor import __version__, delivery, publish, rules, views
+from wrongdoor.model import Closure
+from wrongdoor.schedule import canonical_json
 from wrongdoor.store import Store
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -142,6 +147,60 @@ def _door_receipt(app: "App", req: Request) -> Response:
     return Response(204)
 
 
+PUBLISH_STATUS = {"ok": 200, "duplicate": 200, "conflict": 409, "expired": 409, "rejected": 422,
+                  "not_saved": 503}
+
+
+def _result(res: "publish.PublishResult") -> Response:
+    return json_response(PUBLISH_STATUS[res.kind], {"kind": res.kind, "revision": res.revision, "reason": res.reason})
+
+
+def _closures(items: Any) -> List[Closure]:
+    try:
+        return [Closure(c["room"], datetime.fromisoformat(c["start"]), datetime.fromisoformat(c["end"]),
+                        c.get("reason", "")) for c in items or []]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPError(400, f"Each closure needs a room, a start and an end ({exc}).")
+
+
+def _preview(app: "App", req: Request) -> Response:
+    ev = req.params["event"]
+    body = req.json()
+    try:
+        p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), body.get("demands") or {},
+                                    app.store.event_time(ev), body.get("notice_override_reason") or None)
+    except KeyError as exc:
+        raise HTTPError(404, f"Unknown event or session: {exc}")
+    except ValueError as exc:
+        raise HTTPError(422, str(exc))
+    return json_response(200, {"id": p.id, "base_rev": p.base_rev, "event_time": p.event_time.isoformat(),
+                               "outcome": publish.outcome_to_dict(p.outcome) if p.outcome else None})
+
+
+def _digest(body: Any) -> str:
+    return hashlib.sha256(canonical_json(body).encode("utf-8")).hexdigest()
+
+
+def _publish(app: "App", req: Request) -> Response:
+    ev, body = req.params["event"], req.json()
+    if not body.get("preview_id") or not body.get("idem_key"):
+        raise HTTPError(400, "preview_id and idem_key are required.")
+    try:
+        res = publish.publish(app.store, ev, body["preview_id"], str(body["idem_key"]), _digest(body),
+                              str(body.get("actor") or "desk"), app.store.event_time(ev))
+    except KeyError:
+        raise HTTPError(404, "Unknown event or preview. Re-preview.")
+    return _result(res)
+
+
+def _hold(app: "App", req: Request) -> Response:
+    ev, body = req.params["event"], req.json()
+    if not body.get("guid") or not body.get("idem_key"):
+        raise HTTPError(400, "guid and idem_key are required.")
+    return _result(publish.hold(app.store, ev, str(body["guid"]), str(body.get("actor") or "desk"),
+                                str(body["idem_key"]), app.store.event_time(ev)))
+
+
 def _sign_page(app: "App", req: Request) -> Response:
     return Response(200, (STATIC_DIR / "sign.html").read_bytes(), "text/html; charset=utf-8",
                     {"Cache-Control": "no-store"})
@@ -152,6 +211,9 @@ ROUTES: List[Route] = [
     Route("GET", "/sign", _sign_page, "public", True),
     Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
     Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
+    Route("POST", "/api/events/{event}/preview", _preview, "operator", False),
+    Route("POST", "/api/events/{event}/publish", _publish, "operator", False),
+    Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
 ]
 
 

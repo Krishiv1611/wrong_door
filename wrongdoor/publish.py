@@ -1,0 +1,209 @@
+"""Preview and publish: the only way a change reaches the doors.
+
+A preview binds {base_rev, inputs_hash, event_time, plan}. Publish checks, in order:
+1. the idempotency key (same key and digest → the original result; a different digest → rejected);
+2. the head still equals the preview's base (else conflict);
+3. the inputs are unchanged (else expired);
+4. every moved session may still move at the publish time (else expired, naming it);
+then writes one revision in one transaction. A failed write publishes nothing (not_saved).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import sqlite3
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
+from wrongdoor import rules
+from wrongdoor.model import Closure, Schedule
+from wrongdoor.repair import Move, RepairOutcome, repair
+from wrongdoor.schedule import (
+    canonical_json,
+    closures_from_list,
+    closures_to_list,
+    may_move,
+    schedule_from_dict,
+    schedule_to_dict,
+)
+from wrongdoor.store import Store, utc_now
+
+RESULT_KINDS = ("ok", "duplicate", "conflict", "expired", "rejected", "not_saved")
+PUBLISHABLE = ("plan_minimal", "plan_unproven")
+
+
+@dataclass(frozen=True)
+class Preview:
+    id: str
+    base_rev: int
+    inputs_hash: str
+    event_time: datetime
+    outcome: Optional[RepairOutcome]
+    draft: Schedule
+    closures: Tuple[Closure, ...]
+
+
+@dataclass(frozen=True)
+class PublishResult:
+    kind: str
+    revision: Optional[int]
+    reason: str
+
+
+# ---------------------------------------------------------------- inputs and serialisation
+
+
+def _notice(store: Store, event_id: str) -> int:
+    value = store.get_setting(f"{event_id}:notice_min")
+    return int(value) if value is not None else rules.NOTICE_MIN
+
+
+def _inputs_hash(base: Schedule, base_rev: int, inputs: Mapping[str, Any]) -> str:
+    held = sorted(g for g, x in base.sessions.items() if x.status == "held")
+    locked = sorted(g for g, x in base.sessions.items() if x.locked)
+    payload = {"base_rev": base_rev, "held": held, "locked": locked, **inputs}
+    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def outcome_to_dict(o: RepairOutcome) -> Dict[str, Any]:
+    return {"kind": o.kind, "moves": [m.__dict__ for m in o.moves], "tie_break_checked": o.tie_break_checked,
+            "searched_to_k": o.searched_to_k, "explanation": list(o.explanation),
+            "needs_decision": list(o.needs_decision)}
+
+
+def outcome_from_dict(d: Dict[str, Any]) -> RepairOutcome:
+    return RepairOutcome(d["kind"], tuple(Move(**m) for m in d["moves"]), d["tie_break_checked"],
+                         d["searched_to_k"], tuple(d["explanation"]), tuple(d["needs_decision"]))
+
+
+def _save_preview(store: Store, event_id: str, p: Preview, inputs: Mapping[str, Any]) -> None:
+    payload = {"inputs": dict(inputs), "draft": schedule_to_dict(p.draft),
+               "closures": closures_to_list(p.closures),
+               "outcome": outcome_to_dict(p.outcome) if p.outcome else None}
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO previews (id, event_id, base_rev, inputs_hash, event_time, payload, created_at)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (p.id, event_id, p.base_rev, p.inputs_hash, p.event_time.isoformat(),
+                      canonical_json(payload), utc_now()))
+
+
+def load_preview(store: Store, event_id: str, preview_id: str) -> Tuple[Preview, Dict[str, Any]]:
+    with store.read() as conn:
+        row = conn.execute("SELECT * FROM previews WHERE id=? AND event_id=?", (preview_id, event_id)).fetchone()
+    if row is None:
+        raise KeyError(preview_id)
+    payload = json.loads(row["payload"])
+    p = Preview(row["id"], row["base_rev"], row["inputs_hash"], datetime.fromisoformat(row["event_time"]),
+                outcome_from_dict(payload["outcome"]) if payload["outcome"] else None,
+                schedule_from_dict(payload["draft"]), closures_from_list(payload["closures"]))
+    return p, payload["inputs"]
+
+
+# ---------------------------------------------------------------- preview
+
+
+def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], demands: Mapping[str, int],
+                    now: datetime, notice_override_reason: Optional[str] = None) -> Preview:
+    """Plan a repair for new closures on top of the current head. Publishes nothing."""
+    head = store.head(event_id)
+    sessions = dict(head.snapshot.sessions)
+    for guid, demand in demands.items():
+        if guid not in sessions:
+            raise KeyError(f"unknown session {guid}")
+        sessions[guid] = replace(sessions[guid], demand=int(demand), demand_kind="given")
+    base = replace(head.snapshot, sessions=sessions)
+    all_closures = tuple(head.closures) + tuple(closures)
+    notice = 0 if notice_override_reason else _notice(store, event_id)
+    outcome = repair(base, all_closures, now, notice_min=notice)
+    draft = base
+    if outcome.kind in PUBLISHABLE:
+        moved = {m.guid: m.to_room for m in outcome.moves}
+        draft = replace(base, sessions={g: replace(x, room=moved[g]) if g in moved else x
+                                        for g, x in base.sessions.items()})
+    inputs = {"kind": "closure", "closures": closures_to_list(all_closures),
+              "demands": {g: int(d) for g, d in sorted(demands.items())}, "notice": notice,
+              "override": notice_override_reason or None}
+    p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),
+                now, outcome, draft, all_closures)
+    _save_preview(store, event_id, p, inputs)
+    return p
+
+
+# ---------------------------------------------------------------- publish
+
+
+def _idempotent(store: Store, event_id: str, idem_key: str, digest: str) -> Optional[PublishResult]:
+    prior = store.find_by_idem_key(event_id, idem_key)
+    if prior is None:
+        return None
+    if prior.request_digest == digest:
+        return PublishResult("duplicate", prior.number, "Already published.")
+    return PublishResult("rejected", None, "This request key was already used for a different change.")
+
+
+def _write(store: Store, event_id: str, base_rev: int, draft: Schedule, closures: Sequence[Closure],
+           source: str, reason: str, actor: str, idem_key: str, digest: str) -> PublishResult:
+    try:
+        with store.transaction() as conn:
+            head = store.head(event_id, conn)
+            if head.number != base_rev:
+                return PublishResult("conflict", None, "Someone published another change first. Re-preview.")
+            rev = store.append_revision(conn, event_id, draft, closures, parent=base_rev, source=source,
+                                        reason=reason, actor=actor, idem_key=idem_key, request_digest=digest)
+    except sqlite3.IntegrityError:
+        dup = _idempotent(store, event_id, idem_key, digest)
+        return dup or PublishResult("conflict", None, "Someone published another change first. Re-preview.")
+    except (sqlite3.OperationalError, OSError) as exc:
+        return PublishResult("not_saved", None, f"Nothing was published: the desk could not save ({exc}).")
+    return PublishResult("ok", rev.number, reason)
+
+
+def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request_digest: str, actor: str,
+            now: datetime) -> PublishResult:
+    try:
+        dup = _idempotent(store, event_id, idem_key, request_digest)
+        if dup is not None:
+            return dup
+        p, inputs = load_preview(store, event_id, preview_id)
+        head = store.head(event_id)
+    except (sqlite3.OperationalError, OSError) as exc:
+        return PublishResult("not_saved", None, f"Nothing was published: the desk could not read ({exc}).")
+    if head.number != p.base_rev:
+        return PublishResult("conflict", None, "Someone published another change first. Re-preview.")
+    if _inputs_hash(head.snapshot, head.number, inputs) != p.inputs_hash:
+        return PublishResult("expired", None, "The inputs changed since this preview. Re-preview.")
+    if p.outcome is None or p.outcome.kind not in PUBLISHABLE:
+        kind = p.outcome.kind if p.outcome else "none"
+        return PublishResult("rejected", None, f"This preview has no plan to publish ({kind}).")
+    notice = inputs.get("notice", rules.NOTICE_MIN)
+    for m in p.outcome.moves:
+        sess = head.snapshot.sessions[m.guid]
+        verdict = may_move(sess, now, notice)
+        if verdict != "ok":
+            minutes = int((sess.start - now).total_seconds() // 60)
+            why = (f"starts in {minutes} minutes" if verdict == "within_notice"
+                   else "has already started" if verdict == "running" else "is locked")
+            return PublishResult("expired", None, f"{sess.title} now {why}. Re-preview.")
+    reason = "; ".join(p.outcome.explanation[:-1]) or "repair"
+    if inputs.get("override"):
+        reason += f" [notice override: {inputs['override']}]"
+    return _write(store, event_id, p.base_rev, p.draft, p.closures, "repair", reason, actor, idem_key,
+                  request_digest)
+
+
+def hold(store: Store, event_id: str, guid: str, actor: str, idem_key: str, now: datetime) -> PublishResult:
+    """Withdraw a session's directions until it is released. An explicit operator action."""
+    digest = hashlib.sha256(f"hold:{guid}".encode("utf-8")).hexdigest()
+    dup = _idempotent(store, event_id, idem_key, digest)
+    if dup is not None:
+        return dup
+    head = store.head(event_id)
+    if guid not in head.snapshot.sessions:
+        return PublishResult("rejected", None, f"Unknown session {guid}.")
+    sessions = dict(head.snapshot.sessions)
+    sessions[guid] = replace(sessions[guid], status="held")
+    title = sessions[guid].title
+    return _write(store, event_id, head.number, replace(head.snapshot, sessions=sessions), head.closures,
+                  "hold", f"{title} on hold", actor, idem_key, digest)
