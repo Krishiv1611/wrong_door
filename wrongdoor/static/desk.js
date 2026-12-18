@@ -383,6 +383,22 @@ $("reimport-form").addEventListener("submit", async (e) => {
   renderPreview(data.preview);
 });
 
+$("pair-open").addEventListener("click", () => {
+  $("pair-form").hidden = !$("pair-form").hidden;
+  $("pair-door").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
+});
+$("pair-role").addEventListener("change", () => { $("pair-door-wrap").hidden = $("pair-role").value !== "door"; });
+$("pair-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const role = $("pair-role").value;
+  const { status, data } = await api("POST", `/api/events/${eventId}/pairing-code`,
+    { role, door: role === "door" ? $("pair-door").value : null });
+  if (status !== 200) { $("pair-result").textContent = data.error || "Could not make a code."; return; }
+  $("pair-result").textContent = data.lan_url
+    ? `On the phone, open ${data.lan_url} and enter ${data.code}. The code works once, for ${data.expires_in / 60} minutes.`
+    : `Code ${data.code} (works once, for ${data.expires_in / 60} minutes). Phones need Wrong Door started with --lan: python -m wrongdoor --lan`;
+});
+
 $("rooms-open").addEventListener("click", () => {
   $("rooms-form").hidden = !$("rooms-form").hidden;
   if ($("rooms-form").hidden) return;

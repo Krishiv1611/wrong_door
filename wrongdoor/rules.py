@@ -24,6 +24,11 @@ JSON_CAP = 65536  # bytes in a JSON request body
 UPLOAD_CAP = 8 * 2**20  # bytes in an uploaded schedule
 SOCKET_TIMEOUT_S = 15
 
+# Pairing phones and tablets over the LAN
+PAIR_CODE_TTL_S = 120  # a pairing code works for two minutes
+PAIR_FAILS_PER_MIN = 5  # wrong guesses allowed per client per minute
+PAIR_BURN_AFTER = 10  # every active code is burned after this many wrong guesses in total
+
 PER_EVENT = ("notice_min", "assumed_demand_pct")
 
 

@@ -406,6 +406,27 @@ def _create_sheet(app: "App", req: Request) -> Response:
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
 
 
+def _pairing_code(app: "App", req: Request) -> Response:
+    ev, body = req.params["event"], req.json()
+    role, door = str(body.get("role") or ""), body.get("door")
+    if role == "door" and door not in app.store.head(ev).snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    try:
+        code = delivery.create_pairing_code(app.store, ev, role, door)
+    except ValueError as exc:
+        raise HTTPError(400, str(exc))
+    return json_response(200, {"code": code, "expires_in": rules.PAIR_CODE_TTL_S, "lan_url": app.lan_url()})
+
+
+def _pair(app: "App", req: Request) -> Response:
+    code = str(req.json().get("code") or "")[:12]
+    got = delivery.redeem_pairing_code(app.store, code, req.client_ip, time.monotonic())
+    if got is None:
+        raise HTTPError(403, "That code did not work. Codes last two minutes and work once; "
+                             "ask the desk for a new one.")
+    return json_response(200, {"url": got[0]})
+
+
 def _static_site(app: "App", req: Request) -> Response:
     ev = req.params["event"]
     revs = app.store.revisions(ev)
@@ -668,6 +689,9 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/sheets", _create_sheet, "operator", False),
     Route("POST", "/api/events/{event}/start-of-day", _start_of_day, "operator", False),
     Route("POST", "/api/events/{event}/static-site", _static_site, "operator", False),
+    Route("POST", "/api/events/{event}/pairing-code", _pairing_code, "operator", False),
+    Route("POST", "/api/pair", _pair, "public", True),
+    Route("GET", "/pair", _page("pair.html"), "public", True),
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
     Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),
@@ -734,7 +758,11 @@ class App:
         self.request_counts: Dict[str, int] = {}
         self._count_lock = threading.Lock()
 
+    def lan_url(self) -> Optional[str]:
+        return f"http://{self.lan_ip}:{self.port}/pair" if self.lan and getattr(self, "lan_ip", None) else None
+
     def set_port(self, port: int, lan_ip: Optional[str] = None) -> None:
+        self.lan_ip = lan_ip
         hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
         if self.lan and lan_ip:
             hosts.add(f"{lan_ip}:{port}")
@@ -936,6 +964,8 @@ def serve(data_dir: Path, port: Optional[int], lan: bool) -> None:
               f"for example: python -m wrongdoor --port {chosen + 1}", file=sys.stderr)
         raise SystemExit(3)
     print(f"Desk: http://127.0.0.1:{chosen}/desk#k={server.app.operator_key}", flush=True)
+    if lan:
+        print(f"Phones and tablets on this network: {server.app.lan_url() or 'no network address found'}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

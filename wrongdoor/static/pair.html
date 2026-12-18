@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair this device · Wrong Door</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="volunteer">
+<main>
+  <h1>Pair this device</h1>
+  <form id="pair">
+    <label for="code">The 6-digit code shown on the desk</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+    <button type="submit">Pair</button>
+  </form>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+document.getElementById("pair").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: document.getElementById("code").value }) });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) { location.replace(body.url); } else { document.getElementById("msg").textContent = body.error; }
+});
+</script>
+</body>
+</html>

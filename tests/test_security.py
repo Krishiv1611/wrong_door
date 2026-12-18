@@ -91,3 +91,76 @@ class SecurityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PairingTests(unittest.TestCase):
+    def setUp(self):
+        self.live = LiveServer()
+        sample, now = load_sample()
+        self.event = self.live.store.create_event("simulated-incident", sample, now)
+        self.hdr = self.live.operator_headers()
+
+    def tearDown(self):
+        self.live.close()
+
+    def code(self, role="door", door="UD2.218A", mono=None):
+        from wrongdoor import delivery
+        return delivery.create_pairing_code(self.live.store, self.event, role, door if role == "door" else None, mono)
+
+    def test_D07_bruteforce(self):
+        from wrongdoor import delivery
+        real = self.code(mono=1000.0)
+        wrong = "000000" if real != "000000" else "111111"
+        results = [delivery.redeem_pairing_code(self.live.store, wrong, "10.0.0.5", 1000.0 + i) for i in range(5)]
+        self.assertEqual(results, [None] * 5)
+        # A sixth try from the same client within the minute is throttled, even with the right code.
+        self.assertIsNone(delivery.redeem_pairing_code(self.live.store, real, "10.0.0.5", 1010.0))
+        # After a minute the client may try again; the right code still works (5 failures < 10).
+        self.assertIsNotNone(delivery.redeem_pairing_code(self.live.store, real, "10.0.0.5", 1070.0))
+        # Single use.
+        self.assertIsNone(delivery.redeem_pairing_code(self.live.store, real, "10.0.0.6", 1071.0))
+
+    def test_D10_spread_over_clients(self):
+        from wrongdoor import delivery
+        real = self.code(mono=2000.0)
+        wrong = "000000" if real != "000000" else "111111"
+        for i, ip in enumerate(["10.0.0.1"] * 4 + ["10.0.0.2"] * 3 + ["10.0.0.3"] * 3):
+            self.assertIsNone(delivery.redeem_pairing_code(self.live.store, wrong, ip, 2000.0 + i))
+        self.assertIsNone(delivery.redeem_pairing_code(self.live.store, real, "10.0.0.9", 2011.0))
+
+    def test_code_expires(self):
+        from wrongdoor import delivery
+        real = self.code()
+        self.assertIsNone(delivery.redeem_pairing_code(self.live.store, real, "10.0.0.7", 10 ** 9))
+
+    def test_lan_operator_refused(self):
+        from wrongdoor.web import HTTPError, Request
+        app = self.live.app
+        path = f"/api/events/{self.event}/pairing-code"
+        route, _ = app.match("POST", path)
+        lan = Request("POST", path, {"event": self.event}, {}, {"x-operator-key": app.operator_key}, b"",
+                      "192.168.1.20")
+        with self.assertRaises(HTTPError) as ctx:
+            app.check_auth(route, lan)
+        self.assertEqual(ctx.exception.status, 403)
+        pair_route, _ = app.match("POST", "/api/pair")
+        app.check_auth(pair_route, Request("POST", "/api/pair", {}, {}, {}, b"", "192.168.1.20"))  # allowed
+
+    def test_pair_then_card(self):
+        status, made = self.live.json("POST", f"/api/events/{self.event}/pairing-code",
+                                      {"role": "door", "door": "UD2.218A"}, headers=self.hdr)
+        self.assertEqual(status, 200)
+        self.assertRegex(made["code"], r"^\d{6}$")
+        status, paired = self.live.json("POST", "/api/pair", {"code": made["code"]})
+        self.assertEqual(status, 200, paired)
+        frag = dict(p.split("=", 1) for p in paired["url"].split("#", 1)[1].split("&"))
+        self.assertEqual((frag["event"], frag["door"]), (self.event, "UD2.218A"))
+        status, card = self.live.json("GET", f"/api/doors/{self.event}/UD2.218A/card?binding={frag['binding']}"
+                                             f"&token={frag['token']}")
+        self.assertEqual((status, card["card"]["door"]), (200, "UD2.218A"))
+        self.assertEqual(self.live.json("POST", "/api/pair", {"code": made["code"]})[0], 403)
+        status, vol = self.live.json("POST", f"/api/events/{self.event}/pairing-code", {"role": "volunteer"},
+                                     headers=self.hdr)
+        status, paired = self.live.json("POST", "/api/pair", {"code": vol["code"]})
+        self.assertTrue(paired["url"].startswith("/volunteer#event="))
+        self.assertEqual(self.live.request("GET", "/pair")[0], 200)

@@ -40,6 +40,7 @@
       <button type="button" id="import-open">Use my schedule…</button>
       <button type="button" id="rooms-open">Rooms and settings…</button>
       <button type="button" id="reimport-open">Load a newer version…</button>
+      <button type="button" id="pair-open">Pair a phone…</button>
     </div>
     <form id="lose-form" class="lose" hidden>
       <label>Room <select id="lose-room"></select></label>
@@ -64,6 +65,12 @@
       <label><input type="checkbox" id="reimport-confirm"> I accept any seat warning</label>
       <button type="submit">Compare with what is published</button>
       <div id="reimport-summary" role="status"></div>
+    </form>
+    <form id="pair-form" class="panel-form" hidden>
+      <label>For <select id="pair-role"><option value="door">a door sign</option><option value="volunteer">a volunteer</option></select></label>
+      <label id="pair-door-wrap">Door <select id="pair-door"></select></label>
+      <button type="submit">Show a pairing code</button>
+      <p id="pair-result" role="status"></p>
     </form>
     <form id="rooms-form" class="panel-form" hidden>
       <table class="rooms-table"><thead><tr><th scope="col">Room</th><th scope="col">Label</th><th scope="col">Seats</th><th scope="col">Screen</th></tr></thead>
