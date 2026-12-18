@@ -1,0 +1,299 @@
+"""SQLite storage: immutable revisions, every observation, and the history chain.
+
+One connection per operation. Writes go through ``transaction()``, which issues
+``BEGIN IMMEDIATE``. The store records facts; it never decides whether an
+observation is trusted (that is ``delivery``'s job).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+
+from wrongdoor.model import Closure, Schedule
+from wrongdoor.schedule import (
+    canonical_json,
+    closures_from_list,
+    closures_to_list,
+    schedule_from_dict,
+    schedule_to_dict,
+    validate,
+)
+
+ZERO_HASH = "0" * 64
+CHAINED_TABLES = ("revisions", "receipts", "sheet_events", "screen_states")
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    replay_now TEXT, created_at TEXT NOT NULL, head INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS revisions (
+    event_id TEXT NOT NULL, number INTEGER NOT NULL, parent INTEGER,
+    snapshot TEXT NOT NULL, closures TEXT NOT NULL, source TEXT NOT NULL,
+    reason TEXT NOT NULL, actor TEXT NOT NULL, published_at TEXT NOT NULL,
+    idem_key TEXT, request_digest TEXT,
+    chain_seq INTEGER NOT NULL, prev_hash TEXT NOT NULL, row_hash TEXT NOT NULL,
+    PRIMARY KEY (event_id, number)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS revisions_idem ON revisions (event_id, idem_key)
+    WHERE idem_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS bindings (
+    id TEXT PRIMARY KEY, event_id TEXT NOT NULL, door TEXT NOT NULL,
+    token_hash TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS issued_cards (
+    event_id TEXT NOT NULL, door TEXT NOT NULL, binding_id TEXT NOT NULL,
+    epoch TEXT NOT NULL, serve_seq INTEGER NOT NULL, door_rev INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL, issued_mono REAL NOT NULL, issued_at TEXT NOT NULL,
+    PRIMARY KEY (binding_id, epoch, serve_seq)
+);
+CREATE TABLE IF NOT EXISTS receipts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, door TEXT NOT NULL,
+    binding_id TEXT, epoch TEXT, serve_seq INTEGER, door_rev INTEGER, fingerprint TEXT,
+    arrival_mono REAL NOT NULL, verdict TEXT NOT NULL, at TEXT NOT NULL,
+    chain_seq INTEGER NOT NULL, prev_hash TEXT NOT NULL, row_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sheets (
+    sheet_id TEXT NOT NULL, event_id TEXT NOT NULL, door TEXT NOT NULL,
+    door_rev INTEGER NOT NULL, nn INTEGER NOT NULL, check_code TEXT NOT NULL,
+    created_at TEXT NOT NULL, PRIMARY KEY (event_id, sheet_id)
+);
+CREATE TABLE IF NOT EXISTS sheet_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, sheet_id TEXT NOT NULL,
+    action TEXT NOT NULL, actor TEXT NOT NULL, idem_key TEXT, verdict TEXT NOT NULL,
+    via_desk INTEGER NOT NULL DEFAULT 0, desk_reason TEXT, at TEXT NOT NULL,
+    chain_seq INTEGER NOT NULL, prev_hash TEXT NOT NULL, row_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS screen_states (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, door TEXT NOT NULL,
+    state TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL,
+    chain_seq INTEGER NOT NULL, prev_hash TEXT NOT NULL, row_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chain_heads (
+    event_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, last_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@dataclass(frozen=True)
+class Revision:
+    event_id: str
+    number: int
+    snapshot: Schedule
+    closures: Tuple[Closure, ...]
+    parent: Optional[int]
+    source: str
+    reason: str
+    actor: str
+    published_at: str
+    idem_key: Optional[str]
+    request_digest: Optional[str]
+
+
+def _row_to_revision(row: sqlite3.Row) -> Revision:
+    return Revision(
+        event_id=row["event_id"], number=row["number"],
+        snapshot=schedule_from_dict(json.loads(row["snapshot"])),
+        closures=closures_from_list(json.loads(row["closures"])),
+        parent=row["parent"], source=row["source"], reason=row["reason"], actor=row["actor"],
+        published_at=row["published_at"], idem_key=row["idem_key"], request_digest=row["request_digest"],
+    )
+
+
+class Store:
+    def __init__(self, path: Path):
+        self.path = path
+
+    @classmethod
+    def open(cls, path: Path) -> "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        store = cls(path)
+        with store.read() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(_SCHEMA)
+            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        return store
+
+    # ------------------------------------------------------------ connections
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.path), isolation_level=None, timeout=2.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA busy_timeout=2000")
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------ history chain
+
+    def chain_append(self, conn: sqlite3.Connection, event_id: str, table: str, row: Dict[str, Any]) -> str:
+        """Insert ``row`` into a chained table, linking it to the event's previous chained row."""
+        if table not in CHAINED_TABLES:
+            raise ValueError(f"{table} is not a chained table")
+        head = conn.execute("SELECT seq, last_hash FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
+        seq, prev = (head["seq"] + 1, head["last_hash"]) if head else (1, ZERO_HASH)
+        row_hash = hashlib.sha256((prev + canonical_json(row)).encode("utf-8")).hexdigest()
+        full = dict(row, chain_seq=seq, prev_hash=prev, row_hash=row_hash)
+        cols = ", ".join(full)
+        marks = ", ".join("?" for _ in full)
+        conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", tuple(full.values()))
+        conn.execute(
+            "INSERT INTO chain_heads (event_id, seq, last_hash) VALUES (?, ?, ?) "
+            "ON CONFLICT(event_id) DO UPDATE SET seq=excluded.seq, last_hash=excluded.last_hash",
+            (event_id, seq, row_hash))
+        return row_hash
+
+    def chain_rows(self, event_id: str, table: str) -> List[Dict[str, Any]]:
+        if table not in CHAINED_TABLES:
+            raise ValueError(f"{table} is not a chained table")
+        with self.read() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM {table} WHERE event_id=? ORDER BY chain_seq", (event_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------ events and revisions
+
+    def create_event(self, kind: str, schedule: Schedule, replay_now: Optional[datetime],
+                     name: str = "") -> str:
+        event_id = "ev_" + secrets.token_hex(6)
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO events (id, kind, name, replay_now, created_at, head) VALUES (?, ?, ?, ?, ?, 0)",
+                (event_id, kind, name, replay_now.isoformat() if replay_now else None, utc_now()))
+            self.append_revision(conn, event_id, schedule, (), parent=None, source="create",
+                                 reason="event created", actor="desk", idem_key=None, request_digest=None)
+        return event_id
+
+    def append_revision(self, conn: sqlite3.Connection, event_id: str, snapshot: Schedule,
+                        closures: Sequence[Closure], parent: Optional[int], source: str, reason: str,
+                        actor: str, idem_key: Optional[str], request_digest: Optional[str]) -> Revision:
+        number = conn.execute("SELECT head FROM events WHERE id=?", (event_id,)).fetchone()["head"] + 1
+        row = {
+            "event_id": event_id, "number": number, "parent": parent,
+            "snapshot": canonical_json(schedule_to_dict(snapshot)),
+            "closures": canonical_json(closures_to_list(closures)),
+            "source": source, "reason": reason, "actor": actor, "published_at": utc_now(),
+            "idem_key": idem_key, "request_digest": request_digest,
+        }
+        self.chain_append(conn, event_id, "revisions", row)
+        conn.execute("UPDATE events SET head=? WHERE id=?", (number, event_id))
+        return Revision(event_id, number, snapshot, tuple(closures), parent, source, reason, actor,
+                        row["published_at"], idem_key, request_digest)
+
+    def head(self, event_id: str, conn: Optional[sqlite3.Connection] = None) -> Revision:
+        def query(c: sqlite3.Connection) -> Revision:
+            row = c.execute(
+                "SELECT r.* FROM revisions r JOIN events e ON e.id=r.event_id AND e.head=r.number "
+                "WHERE e.id=?", (event_id,)).fetchone()
+            if row is None:
+                raise KeyError(event_id)
+            return _row_to_revision(row)
+        if conn is not None:
+            return query(conn)
+        with self.read() as c:
+            return query(c)
+
+    def revisions(self, event_id: str) -> List[Revision]:
+        with self.read() as conn:
+            rows = conn.execute(
+                "SELECT * FROM revisions WHERE event_id=? ORDER BY number", (event_id,)).fetchall()
+        return [_row_to_revision(r) for r in rows]
+
+    def raw_snapshot(self, event_id: str, number: int) -> str:
+        with self.read() as conn:
+            row = conn.execute("SELECT snapshot FROM revisions WHERE event_id=? AND number=?",
+                               (event_id, number)).fetchone()
+        return row["snapshot"]
+
+    def find_by_idem_key(self, event_id: str, idem_key: str) -> Optional[Revision]:
+        with self.read() as conn:
+            row = conn.execute("SELECT * FROM revisions WHERE event_id=? AND idem_key=?",
+                               (event_id, idem_key)).fetchone()
+        return _row_to_revision(row) if row else None
+
+    def event(self, event_id: str) -> Dict[str, Any]:
+        with self.read() as conn:
+            row = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+        if row is None:
+            raise KeyError(event_id)
+        return dict(row)
+
+    # ------------------------------------------------------------ settings
+
+    def get_setting(self, key: str) -> Optional[str]:
+        with self.read() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.transaction() as conn:
+            conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def check_invariants(store: Store, event_id: str) -> List[str]:
+    """Structural health checks. An empty list means healthy."""
+    problems: List[str] = []
+    revs = store.revisions(event_id)
+    if not revs:
+        return [f"event {event_id} has no revisions"]
+    for expected, rev in enumerate(revs, start=1):
+        if rev.number != expected:
+            problems.append(f"history: revision {rev.number} found where {expected} was expected")
+        if expected > 1 and rev.parent is not None and rev.parent >= rev.number:
+            problems.append(f"history: revision {rev.number} has parent {rev.parent}")
+    head = store.head(event_id)
+    if head.number != revs[-1].number:
+        problems.append(f"head is {head.number} but the latest revision is {revs[-1].number}")
+    problems += [f"head invalid: {v.code} {v.subject}: {v.message}"
+                 for v in validate(head.snapshot, head.closures)]
+    with store.read() as conn:
+        orphans = conn.execute(
+            "SELECT COUNT(*) FROM receipts r WHERE r.event_id=? AND r.verdict IN ('counted', 'late') "
+            "AND NOT EXISTS (SELECT 1 FROM issued_cards i WHERE i.binding_id=r.binding_id "
+            "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq)", (event_id,)).fetchone()[0]
+        if orphans:
+            problems.append(f"receipts: {orphans} counted or late receipts point to no issued card")
+        unknown = conn.execute(
+            "SELECT COUNT(*) FROM sheet_events e WHERE e.event_id=? AND e.verdict='recorded' "
+            "AND NOT EXISTS (SELECT 1 FROM sheets s WHERE s.event_id=e.event_id AND s.sheet_id=e.sheet_id)",
+            (event_id,)).fetchone()[0]
+        if unknown:
+            problems.append(f"sheets: {unknown} recorded sheet events name no printed sheet")
+    return problems

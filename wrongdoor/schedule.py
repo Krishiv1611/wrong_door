@@ -1,12 +1,13 @@
 """The rules of a valid schedule. Pure functions: no SQL, HTTP or HTML."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta
-from typing import List, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 from wrongdoor import rules
-from wrongdoor.model import Closure, Schedule, ScheduleDiff, Session, Violation
+from wrongdoor.model import Closure, Room, Schedule, ScheduleDiff, Session, Violation
 
 _NICKNAME = re.compile(r"^\s*(?P<id>[^()]+?)\s*\((?P<label>[^()]+)\)\s*$")
 
@@ -94,3 +95,54 @@ def diff(a: Schedule, b: Schedule) -> ScheduleDiff:
         added=tuple(sorted(in_b - in_a)),
         removed=tuple(sorted(in_a - in_b)),
     )
+
+
+# ---------------------------------------------------------------- canonical JSON codec
+
+
+def canonical_json(data: Any) -> str:
+    """Stable JSON: sorted keys, no extra spaces, non-ASCII kept as is."""
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def schedule_to_dict(s: Schedule) -> Dict[str, Any]:
+    rooms = [
+        {"id": r.id, "label": r.label, "seats": r.seats, "tags": sorted(r.tags), "has_screen": r.has_screen}
+        for r in sorted(s.rooms.values(), key=lambda r: r.id)
+    ]
+    sessions = [
+        {"guid": x.guid, "title": x.title, "room": x.room, "start": x.start.isoformat(),
+         "end": x.end.isoformat(), "demand": x.demand, "demand_kind": x.demand_kind,
+         "locked": x.locked, "status": x.status, "track": x.track, "aliases": list(x.aliases)}
+        for x in sorted(s.sessions.values(), key=lambda x: x.guid)
+    ]
+    return {"rooms": rooms, "sessions": sessions}
+
+
+def schedule_from_dict(data: Dict[str, Any]) -> Schedule:
+    rooms = {
+        r["id"]: Room(id=r["id"], label=r.get("label", r["id"]), seats=r.get("seats"),
+                      tags=frozenset(r.get("tags", ())), has_screen=r.get("has_screen", True))
+        for r in data["rooms"]
+    }
+    sessions = {
+        x["guid"]: Session(
+            guid=x["guid"], title=x["title"], room=x["room"],
+            start=datetime.fromisoformat(x["start"]), end=datetime.fromisoformat(x["end"]),
+            demand=x.get("demand"), demand_kind=x.get("demand_kind"),
+            locked=x.get("locked", False), status=x.get("status", "scheduled"),
+            track=x.get("track"), aliases=tuple(x.get("aliases", ())))
+        for x in data["sessions"]
+    }
+    return Schedule(rooms=rooms, sessions=sessions)
+
+
+def closures_to_list(closures: Sequence[Closure]) -> List[Dict[str, str]]:
+    return [{"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat(), "reason": c.reason}
+            for c in closures]
+
+
+def closures_from_list(items: Sequence[Dict[str, str]]) -> Tuple[Closure, ...]:
+    return tuple(Closure(room=c["room"], start=datetime.fromisoformat(c["start"]),
+                         end=datetime.fromisoformat(c["end"]), reason=c.get("reason", ""))
+                 for c in items)
