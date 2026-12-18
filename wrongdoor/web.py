@@ -29,7 +29,7 @@ from wrongdoor import __version__, delivery, publish, rules, templates, views
 from wrongdoor.templates import esc
 from wrongdoor.model import Closure
 from wrongdoor.schedule import canonical_json
-from wrongdoor.store import Store
+from wrongdoor.store import Store, UnknownEvent
 
 STATIC_DIR = Path(__file__).with_name("static")
 STATIC_FILES: Dict[str, str] = {
@@ -61,9 +61,13 @@ class Request:
     client_ip: str
 
     def json(self) -> Any:
+        """The body as a JSON object. Anything else is the client's mistake (400), never a crash."""
         if not self.body:
             return {}
-        return json.loads(self.body.decode("utf-8"))
+        data = json.loads(self.body.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise HTTPError(400, "The request body must be a JSON object.")
+        return data
 
 
 @dataclass
@@ -596,10 +600,11 @@ class App:
             return Response(421, b"", "text/plain")
         split = urlsplit(handler.path)
         path = split.path
-        if path.startswith("/static/"):
-            return self._static(path) if method == "GET" else Response(405)
         route, params_or_methods = self.match(method, path)
-        length = int(handler.headers.get("Content-Length") or 0)
+        try:
+            length = int(handler.headers.get("Content-Length") or 0)
+        except ValueError:
+            return json_response(400, {"error": "Bad Content-Length."})
         cap = route.max_body if route else rules.JSON_CAP
         if length > cap:
             _drain(handler.rfile, length)
@@ -607,7 +612,9 @@ class App:
             resp = json_response(413, {"error": "Request too large."})
             resp.headers["Connection"] = "close"
             return resp
-        body = handler.rfile.read(length) if length else b""
+        body = handler.rfile.read(length) if length > 0 else b""
+        if path.startswith("/static/"):
+            return self._static(path) if method == "GET" else json_response(405, {"error": "Method not allowed."})
         if route is None:
             if params_or_methods:
                 return json_response(405, {"error": "Method not allowed."})
@@ -622,6 +629,8 @@ class App:
             return route.handler(self, req)
         except HTTPError as exc:
             return json_response(exc.status, exc.payload)
+        except UnknownEvent:
+            return json_response(404, {"error": "Unknown event."})
         except (json.JSONDecodeError, UnicodeDecodeError):
             return json_response(400, {"error": "The request body is not valid UTF-8 JSON."})
         except Exception as exc:  # noqa: BLE001 - every failure must be visible, never fatal

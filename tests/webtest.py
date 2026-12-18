@@ -19,7 +19,7 @@ class LiveServer:
         self.server = make_server(self.store, 0, False, extra_routes=extra_routes)
         self.port = self.server.server_address[1]
         self.app = self.server.app
-        self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self._thread.start()
 
     def close(self) -> None:

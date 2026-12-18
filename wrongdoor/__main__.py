@@ -23,7 +23,14 @@ def check_python(version_info: tuple[int, int]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wrongdoor", description="Wrong Door change desk")
+    parser.add_argument("command", nargs="?", choices=["serve", "verify"], default="serve",
+                        help="serve the desk (default) or run the verify scorecard")
     parser.add_argument("--version", action="version", version=f"wrongdoor {__version__}")
+    parser.add_argument("--full", action="store_true", help="verify: also run the slow sections")
+    parser.add_argument("--record", action="store_true", help="verify: write stamped evidence (clean tree only)")
+    parser.add_argument("--quick", action="store_true", help="verify: a 5 s load check")
+    parser.add_argument("--load-seconds", type=float, default=None, help="verify: load check duration")
+    parser.add_argument("--sections", default=None, help="verify: comma-separated sections to run")
     parser.add_argument("--port", type=int, default=None,
                         help=f"port to serve on (default: the last one used, else {rules.DEFAULT_PORT})")
     parser.add_argument("--lan", action="store_true",
@@ -36,6 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     check_python(sys.version_info[:2])
     args = build_parser().parse_args(argv)
+    if args.command == "verify":
+        from wrongdoor import verify
+
+        sections = args.sections.split(",") if args.sections else None
+        return verify.main(args.full, args.record, args.quick, args.load_seconds, sections)
     from wrongdoor.web import serve
 
     serve(Path(args.data_dir), args.port, args.lan)

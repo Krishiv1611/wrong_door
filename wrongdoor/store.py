@@ -122,6 +122,10 @@ def _row_to_revision(row: sqlite3.Row) -> Revision:
     )
 
 
+class UnknownEvent(KeyError):
+    """No event has this ID."""
+
+
 FAULT_ENV = "WRONGDOOR_FAULT"
 KILL_FAULTS = ("before_commit", "after_commit_before_response", "mid_receipt", "mid_sheet_event")
 
@@ -250,7 +254,7 @@ class Store:
                 "SELECT r.* FROM revisions r JOIN events e ON e.id=r.event_id AND e.head=r.number "
                 "WHERE e.id=?", (event_id,)).fetchone()
             if row is None:
-                raise KeyError(event_id)
+                raise UnknownEvent(event_id)
             return _row_to_revision(row)
         if conn is not None:
             return query(conn)
@@ -261,6 +265,8 @@ class Store:
         with self.read() as conn:
             rows = conn.execute(
                 "SELECT * FROM revisions WHERE event_id=? ORDER BY number", (event_id,)).fetchall()
+        if not rows:
+            raise UnknownEvent(event_id)
         return [_row_to_revision(r) for r in rows]
 
     def raw_snapshot(self, event_id: str, number: int) -> str:
@@ -279,7 +285,7 @@ class Store:
         with self.read() as conn:
             row = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         if row is None:
-            raise KeyError(event_id)
+            raise UnknownEvent(event_id)
         return dict(row)
 
     def list_events(self) -> List[Dict[str, Any]]:

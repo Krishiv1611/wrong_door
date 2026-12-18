@@ -1,0 +1,47 @@
+"""A scripted door client, shared by the load check (LD01) and the soak (SOAK01). Labelled simulated."""
+from __future__ import annotations
+
+import http.client
+import json
+import time
+from typing import Optional
+from urllib.parse import urlsplit
+
+
+class HeadlessDoor:
+    """Polls one door's card like a sign would, and reports it. Every request is a real HTTP call."""
+
+    def __init__(self, base_url: str, event_id: str, door: str, token: str, binding: str):
+        parts = urlsplit(base_url)
+        self.host, self.port = parts.hostname or "127.0.0.1", parts.port or 80
+        self.event_id, self.door, self.token, self.binding = event_id, door, token, binding
+        self.actor = f"simulated-door:{door}"
+        self.last_door_rev: Optional[int] = None
+
+    def _call(self, method: str, path: str, body: Optional[dict] = None, headers: Optional[dict] = None):
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=10)
+        try:
+            hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"}
+            hdrs.update(headers or {})
+            conn.request(method, path, json.dumps(body) if body is not None else None, hdrs)
+            resp = conn.getresponse()
+            raw = resp.read()
+            return resp.status, (json.loads(raw) if raw else None)
+        finally:
+            conn.close()
+
+    def poll_once(self) -> float:
+        """Fetch the card, then post its receipt. Returns the card latency in seconds; raises on any error."""
+        base = f"/api/doors/{self.event_id}/{self.door}"
+        start = time.perf_counter()
+        status, card = self._call("GET", f"{base}/card?binding={self.binding}&token={self.token}")
+        latency = time.perf_counter() - start
+        if status != 200:
+            raise RuntimeError(f"{self.door}: card returned {status}")
+        receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
+        receipt["binding"] = self.binding
+        status, _ = self._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": self.token})
+        if status != 204:
+            raise RuntimeError(f"{self.door}: receipt returned {status}")
+        self.last_door_rev = card["door_rev"]
+        return latency
