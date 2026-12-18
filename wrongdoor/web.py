@@ -1,0 +1,328 @@
+"""HTTP server: the single route table, access rules, Host allowlist, caps and static files.
+
+``web`` holds no state of its own; everything lives in the store. Write rules
+are enforced again at the domain boundary (``publish``, ``delivery``).
+"""
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import re
+import secrets
+import socket
+import sys
+import threading
+import traceback
+from collections import deque
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from wrongdoor import __version__, rules
+from wrongdoor.store import Store
+
+STATIC_DIR = Path(__file__).with_name("static")
+STATIC_FILES: Dict[str, str] = {
+    "/static/desk.js": "desk.js",
+}
+CONTENT_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+}
+AUTH_KINDS = ("operator", "door", "volunteer", "public")
+MAX_HANDLERS = 64
+
+
+# ---------------------------------------------------------------- requests and responses
+
+
+@dataclass
+class Request:
+    method: str
+    path: str
+    params: Dict[str, str]
+    query: Dict[str, str]
+    headers: Dict[str, str]
+    body: bytes
+    client_ip: str
+
+    def json(self) -> Any:
+        if not self.body:
+            return {}
+        return json.loads(self.body.decode("utf-8"))
+
+
+@dataclass
+class Response:
+    status: int
+    body: bytes = b""
+    content_type: str = "application/json"
+    headers: Dict[str, str] = field(default_factory=dict)
+
+
+class HTTPError(Exception):
+    """Raise from a handler to answer with a JSON error."""
+
+    def __init__(self, status: int, message: str, **extra: Any):
+        super().__init__(message)
+        self.status = status
+        self.payload = {"error": message, **extra}
+
+
+def json_response(status: int, payload: Any) -> Response:
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return Response(status, body, "application/json; charset=utf-8")
+
+
+def html_response(status: int, html_text: str) -> Response:
+    return Response(status, html_text.encode("utf-8"), "text/html; charset=utf-8")
+
+
+# ---------------------------------------------------------------- routes
+
+
+@dataclass(frozen=True)
+class Route:
+    method: str
+    pattern: str
+    handler: Callable[["App", Request], Response]
+    auth: str
+    lan_ok: bool
+    max_body: int = rules.JSON_CAP
+
+    def __post_init__(self) -> None:
+        if self.auth not in AUTH_KINDS:
+            raise ValueError(f"unknown auth kind {self.auth}")
+
+    @property
+    def regex(self) -> "re.Pattern[str]":
+        parts = re.split(r"(\{[a-z_]+\})", self.pattern)
+        out = "".join(
+            f"(?P<{p[1:-1]}>[^/]+)" if p.startswith("{") else re.escape(p) for p in parts)
+        return re.compile(f"^{out}$")
+
+
+def _health(app: "App", req: Request) -> Response:
+    return json_response(200, {"ok": True, "version": __version__})
+
+
+ROUTES: List[Route] = [
+    Route("GET", "/api/health", _health, "public", True),
+]
+
+
+# ---------------------------------------------------------------- the application
+
+
+def operator_key(store: Store) -> str:
+    """The desk's operator key: 32 URL-safe characters, kept across restarts."""
+    key = store.get_setting("operator_key")
+    if key is None:
+        key = secrets.token_urlsafe(24)
+        store.set_setting("operator_key", key)
+    return key
+
+
+def resolve_port(store: Store, requested: Optional[int]) -> int:
+    """The requested port, else the saved one, else the default. The result is saved."""
+    saved = store.get_setting("port")
+    port = requested if requested is not None else (int(saved) if saved else rules.DEFAULT_PORT)
+    store.set_setting("port", str(port))
+    return port
+
+
+def _is_loopback(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+class App:
+    def __init__(self, store: Store, lan: bool, extra_routes: Sequence[Route] = ()):
+        self.store = store
+        self.lan = lan
+        self.routes: List[Route] = list(ROUTES) + list(extra_routes)
+        self.operator_key = operator_key(store)
+        self.allowed_hosts: set = set()
+        self.log_lines: Deque[str] = deque(maxlen=2000)
+        self.slots = threading.BoundedSemaphore(MAX_HANDLERS)
+        self.request_counts: Dict[str, int] = {}
+        self._count_lock = threading.Lock()
+
+    def set_port(self, port: int, lan_ip: Optional[str] = None) -> None:
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        if self.lan and lan_ip:
+            hosts.add(f"{lan_ip}:{port}")
+        self.allowed_hosts = hosts
+        self.port = port
+
+    def log(self, line: str) -> None:
+        self.log_lines.append(line)
+        print(line, file=sys.stderr, flush=True)
+
+    def count(self, key: str) -> None:
+        with self._count_lock:
+            self.request_counts[key] = self.request_counts.get(key, 0) + 1
+
+    # ------------------------------------------------------------ dispatch
+
+    def match(self, method: str, path: str):
+        allowed_methods = []
+        for route in self.routes:
+            m = route.regex.match(path)
+            if m:
+                if route.method == method:
+                    return route, {k: unquote(v) for k, v in m.groupdict().items()}
+                allowed_methods.append(route.method)
+        return None, allowed_methods
+
+    def check_auth(self, route: Route, req: Request) -> None:
+        if not route.lan_ok and not _is_loopback(req.client_ip):
+            raise HTTPError(403, "This page is only available on the desk computer.")
+        if route.auth == "operator":
+            if not _is_loopback(req.client_ip):
+                raise HTTPError(403, "This page is only available on the desk computer.")
+            given = req.headers.get("x-operator-key", "")
+            if not hmac.compare_digest(given.encode("utf-8"), self.operator_key.encode("utf-8")):
+                raise HTTPError(
+                    403, "Missing or wrong desk key. Open the desk from the link printed at start.")
+            origin = req.headers.get("origin")
+            if origin is not None and urlsplit(origin).netloc not in self.allowed_hosts:
+                raise HTTPError(403, "Requests from other sites are refused.")
+
+    def handle(self, handler: "Handler", method: str) -> None:
+        if not self.slots.acquire(timeout=5):
+            handler.send(Response(503, b'{"error":"busy"}'))
+            return
+        try:
+            handler.send(self._dispatch(handler, method))
+        finally:
+            self.slots.release()
+
+    def _dispatch(self, handler: "Handler", method: str) -> Response:
+        host = handler.headers.get("Host", "")
+        if host not in self.allowed_hosts:
+            return Response(421, b"", "text/plain")
+        split = urlsplit(handler.path)
+        path = split.path
+        if path.startswith("/static/"):
+            return self._static(path) if method == "GET" else Response(405)
+        route, params_or_methods = self.match(method, path)
+        length = int(handler.headers.get("Content-Length") or 0)
+        cap = route.max_body if route else rules.JSON_CAP
+        if length > cap:
+            return json_response(413, {"error": "Request too large."})
+        body = handler.rfile.read(length) if length else b""
+        if route is None:
+            if params_or_methods:
+                return json_response(405, {"error": "Method not allowed."})
+            return json_response(404, {"error": "Not found."})
+        req = Request(
+            method=method, path=path, params=params_or_methods,
+            query={k: v[-1] for k, v in parse_qs(split.query).items()},
+            headers={k.lower(): v for k, v in handler.headers.items()},
+            body=body, client_ip=handler.client_address[0])
+        try:
+            self.check_auth(route, req)
+            return route.handler(self, req)
+        except HTTPError as exc:
+            return json_response(exc.status, exc.payload)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return json_response(400, {"error": "The request body is not valid UTF-8 JSON."})
+        except Exception as exc:  # noqa: BLE001 - every failure must be visible, never fatal
+            return self._internal(exc)
+
+    def _internal(self, exc: BaseException) -> Response:
+        error_id = secrets.token_hex(4)
+        self.log(f"ERROR {error_id}: {exc!r}\n" + traceback.format_exc())
+        return json_response(500, {"error": "internal", "error_id": error_id})
+
+    def _static(self, path: str) -> Response:
+        name = STATIC_FILES.get(path)
+        if name is None:
+            return json_response(404, {"error": "Not found."})
+        file = STATIC_DIR / name
+        ctype = CONTENT_TYPES.get(file.suffix, "application/octet-stream")
+        return Response(200, file.read_bytes(), ctype, {"Cache-Control": "no-store"})
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "WrongDoor"
+    sys_version = ""
+    timeout = rules.SOCKET_TIMEOUT_S
+
+    def send(self, resp: Response) -> None:
+        self.send_response(resp.status)
+        if resp.body or resp.status not in (204, 421):
+            self.send_header("Content-Type", resp.content_type)
+        self.send_header("Content-Length", str(len(resp.body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in resp.headers.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if resp.body and self.command != "HEAD":
+            self.wfile.write(resp.body)
+
+    def do_GET(self) -> None:  # noqa: N802 - http.server naming
+        self.server.app.handle(self, "GET")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self.server.app.handle(self, "POST")
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows, SO_REUSEADDR lets two servers share a port; use exclusive binding instead.
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def make_server(store: Store, port: int, lan: bool, extra_routes: Sequence[Route] = ()) -> Server:
+    app = App(store, lan, extra_routes)
+    bind_host = "0.0.0.0" if lan else "127.0.0.1"
+    server = Server((bind_host, port), Handler)
+    server.app = app
+    app.set_port(server.server_address[1], lan_ip=_lan_ip() if lan else None)
+    return server
+
+
+def _lan_ip() -> Optional[str]:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("192.0.2.1", 9))  # TEST-NET address: no packet is sent for UDP connect
+        return probe.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        probe.close()
+
+
+def serve(data_dir: Path, port: Optional[int], lan: bool) -> None:
+    store = Store.open(Path(data_dir) / "wrongdoor.db")
+    chosen = resolve_port(store, port)
+    try:
+        server = make_server(store, chosen, lan)
+    except OSError:
+        print(f"Port {chosen} is already in use. Start on another one with --port, "
+              f"for example: python -m wrongdoor --port {chosen + 1}", file=sys.stderr)
+        raise SystemExit(3)
+    print(f"Desk: http://127.0.0.1:{chosen}/desk#k={server.app.operator_key}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.", flush=True)
+    finally:
+        server.server_close()

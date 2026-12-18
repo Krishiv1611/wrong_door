@@ -33,6 +33,14 @@ class EntrypointTests(unittest.TestCase):
             check_python((3, 9))
         self.assertIn("Python 3.10", buf.getvalue())
 
+    def test_cli_parses_serve_options(self):
+        from wrongdoor.__main__ import build_parser
+
+        args = build_parser().parse_args(["--port", "9100", "--lan", "--data-dir", "x"])
+        self.assertEqual((args.port, args.lan, args.data_dir), (9100, True, "x"))
+        defaults = build_parser().parse_args([])
+        self.assertEqual((defaults.port, defaults.lan), (None, False))
+
     def test_supported_python_passes(self):
         from wrongdoor.__main__ import check_python
 
