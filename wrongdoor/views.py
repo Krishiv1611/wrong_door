@@ -212,3 +212,91 @@ def classify(card: DoorCard, event_time: datetime) -> Tuple[Optional[CardSession
     upcoming = sorted((x for x in live if x.start > event_time and x is not now_on), key=lambda x: (x.start, x.guid))
     nxt = upcoming[0] if upcoming else None
     return now_on, nxt
+
+
+# ---------------------------------------------------------------- shared wording (sign, print, static site)
+
+
+def _hm(dt: Optional[datetime]) -> str:
+    return dt.strftime("%H:%M") if dt else ""
+
+
+def redirect_text(r: Redirect) -> str:
+    if r.state == "go_to":
+        return f"Looking for {r.title}? Go to {r.to_room} · {_hm(r.to_start)}"
+    if r.state == "started":
+        return f"{r.title} started at {_hm(r.to_start)} in {r.to_room}"
+    if r.state == "ended":
+        return f"{r.title} has ended"
+    if r.state == "not_listed":
+        return f"{r.title} is no longer on the schedule"
+    if r.state == "on_hold":
+        return f"{r.title} · on hold · check the desk"
+    return r.title
+
+
+def card_lines(card: DoorCard) -> List[Tuple[str, str]]:
+    """Every line a door says, as (kind, text), in display order. Used by print and the static site."""
+    lines: List[Tuple[str, str]] = []
+    for start, end in card.unavailable:
+        lines.append(("unavailable", f"THIS ROOM IS UNAVAILABLE {_hm(start)}–{_hm(end)}"))
+    for x in card.here:
+        if x.status == "held":
+            lines.append(("here", f"{x.title} · on hold · check the desk"))
+            continue
+        text = f"{_hm(x.start)} {x.title}" + (" · New here" if x.is_new else "")
+        if x.previously:
+            text += f" · Previously {x.previously}"
+        lines.append(("here", text))
+    for g in card.grouped:
+        same = " · same times" if g.same_times else ""
+        lines.append(("redirect", f"The {g.track} devroom is now in {g.to_room}{same}"))
+    for r in card.redirects:
+        lines.append(("redirect", redirect_text(r)))
+    if card.more_count:
+        lines.append(("redirect", f"+{card.more_count} more · see the attendee page"))
+    return lines
+
+
+# ---------------------------------------------------------------- attendee lookup
+
+
+@dataclass(frozen=True)
+class AttendeeAnswer:
+    guid: str
+    title: str
+    room: Optional[str]
+    start: Optional[datetime]
+    state: str
+
+
+def attendee_lookup(revs: Sequence[Revision], query: str, baseline_rev: int, now: datetime) -> List[AttendeeAnswer]:
+    """Find talks by title, any earlier title, any room they were published in, or GUID."""
+    q = query.strip().casefold()
+    if not q:
+        return []
+    hist = published_history(revs, baseline_rev)
+    titles: Dict[str, set] = {}
+    for rev in revs:
+        for guid, x in rev.snapshot.sessions.items():
+            titles.setdefault(guid, set()).update({x.title, *x.aliases})
+    current = revs[-1].snapshot.sessions
+    answers = []
+    for guid in sorted(set(hist) | set(current)):
+        rooms = {p.room.casefold() for p in hist.get(guid, [])}
+        hit = (q == guid.casefold() or q in rooms
+               or any(q in t.casefold() for t in titles.get(guid, ())))
+        if not hit:
+            continue
+        x = current.get(guid)
+        title = x.title if x is not None else sorted(titles.get(guid, {guid}))[0]
+        r = _redirect(x, guid, title, now)
+        answers.append(AttendeeAnswer(guid, r.title, r.to_room, r.to_start, r.state))
+    answers.sort(key=lambda a: (a.start is None, a.start or now, a.title))
+    return answers
+
+
+def answer_text(a: AttendeeAnswer) -> str:
+    if a.state == "go_to":
+        return f"{a.title}: {a.room} · {_hm(a.start)}"
+    return redirect_text(Redirect(a.guid, a.title, a.room, a.start, a.state))

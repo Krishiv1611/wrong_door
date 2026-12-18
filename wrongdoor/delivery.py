@@ -22,6 +22,8 @@ from typing import Any, Dict, Optional, Tuple
 from wrongdoor import rules
 from wrongdoor.store import Store, utc_now
 
+CHECK_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0, O, 1, I or L
+CHECK_LENGTH = 4
 SCREEN_KINDS = ("current", "behind", "no_contact", "waiting", "unassigned", "unknown_since_restart")
 
 _EPOCH = secrets.token_hex(8)
@@ -56,6 +58,24 @@ class ScreenStatus:
     kind: str
     last_door_rev: Optional[int]
     age_s: Optional[float]
+
+
+@dataclass(frozen=True)
+class SheetTicket:
+    sheet_id: str
+    check_code: str
+
+
+def create_sheet(store: Store, event_id: str, door: str, door_rev: int, mono: float) -> SheetTicket:
+    """Register a printed sheet. Printing alone never changes paper status (E08)."""
+    code = "".join(secrets.choice(CHECK_ALPHABET) for _ in range(CHECK_LENGTH))
+    with store.transaction() as conn:
+        nn = conn.execute("SELECT COUNT(*) FROM sheets WHERE event_id=? AND door=? AND door_rev=?",
+                          (event_id, door, door_rev)).fetchone()[0] + 1
+        sheet_id = f"S-{door}-{door_rev}-{nn:02d}"
+        conn.execute("INSERT INTO sheets (sheet_id, event_id, door, door_rev, nn, check_code, created_at)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?)", (sheet_id, event_id, door, door_rev, nn, code, utc_now()))
+    return SheetTicket(sheet_id, code)
 
 
 # ---------------------------------------------------------------- bindings

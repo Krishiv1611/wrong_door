@@ -66,7 +66,13 @@ function renderState() {
     screen.textContent = words;
     const paper = document.createElement("td");
     paper.textContent = d.paper.kind === "none" ? "—" : d.paper.kind;
-    tr.append(room, here, screen, paper);
+    const act = document.createElement("td");
+    const print = document.createElement("button");
+    print.type = "button";
+    print.textContent = "Print sheet";
+    print.addEventListener("click", () => printSheet(d.door));
+    act.append(print);
+    tr.append(room, here, screen, paper, act);
     return tr;
   }));
   const last = state.history[state.history.length - 1];
@@ -105,6 +111,16 @@ function renderPreview(p) {
 }
 
 // ---------------------------------------------------------------- actions
+
+// The print page needs the desk key, so fetch it here and open it from memory.
+async function printSheet(door) {
+  const { status, data } = await api("POST", `/api/events/${eventId}/sheets`, { door });
+  if (status !== 200) { showError(data.error || `Could not create a sheet (${status})`); return; }
+  const res = await fetch(data.url, { headers: { "X-Operator-Key": KEY } });
+  const page = await res.blob();
+  const win = window.open(URL.createObjectURL(page), "_blank");
+  if (!win) { showError(`Sheet ${data.sheet_id} is ready, but the browser blocked the new window.`); }
+}
 
 function closureFor(room, from, to) {
   const day = state.event_time.slice(0, 10);

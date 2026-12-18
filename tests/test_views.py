@@ -6,7 +6,7 @@ from tests.helpers import t
 from tests.scenarios import A, B, C, D, GO, ICEBERG, SPEGEL, close, scenario, talk
 from wrongdoor.model import Room, Schedule
 from wrongdoor.store import Revision
-from wrongdoor.views import card_fingerprint, door_card, door_rev, published_history
+from wrongdoor.views import attendee_lookup, card_fingerprint, door_card, door_rev, published_history
 
 DAY = date(2025, 2, 1)
 
@@ -132,6 +132,30 @@ class DoorCardTests(unittest.TestCase):
         _, _, revs = r01_revs()
         hist = published_history(revs, 1)
         self.assertEqual([(p.room, p.rev) for p in hist[GO]], [(A, 1), (B, 2)])
+
+
+class AttendeeLookupTests(unittest.TestCase):
+    def test_lookup_by_old_room(self):
+        _, _, revs = r01_revs()
+        found = {a.guid: (a.room, a.state) for a in attendee_lookup(revs, "ud2.218a", 1, t("10:20"))}
+        self.assertEqual(found[SPEGEL], (C, "go_to"))
+        self.assertEqual(found[GO], (B, "go_to"))
+
+    def test_E13_title_change(self):
+        base, rev2, _ = r01_revs()
+        renamed = replace(rev2, sessions={**rev2.sessions, GO: replace(rev2.sessions[GO], title="Go in 2025")})
+        revs = revs_of((base, []), (rev2, [close(A)]), (renamed, [close(A)]))
+        by_old = attendee_lookup(revs, "state of go", 1, t("10:20"))
+        self.assertEqual([(a.guid, a.title) for a in by_old], [(GO, "Go in 2025")])
+        self.assertEqual([a.guid for a in attendee_lookup(revs, GO, 1, t("10:20"))], [GO])
+
+    def test_lookup_removed_and_started(self):
+        _, rev2, revs = r01_revs()
+        self.assertEqual([a.state for a in attendee_lookup(revs, "spegel", 1, t("10:40"))], ["started"])
+        gone = replace(rev2, sessions={**rev2.sessions, SPEGEL: replace(rev2.sessions[SPEGEL], status="removed")})
+        revs3 = revs + [Revision("ev", 3, gone, (), 2, "t", "", "t", "", None, None)]
+        self.assertEqual([(a.state, a.room) for a in attendee_lookup(revs3, "spegel", 1, t("10:20"))],
+                         [("not_listed", None)])
 
 
 if __name__ == "__main__":

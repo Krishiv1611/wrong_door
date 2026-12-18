@@ -5,3 +5,6 @@ One entry per gate: time (IST), commit SHA, what a non-author verified, and what
 | Gate | Time | SHA | Verified by a non-author | Failed / notes |
 |---|---|---|---|---|
 | Kickoff | Fri 18 Dec 23:30 | — | — | Repository created after kickoff (first commit 18:01 UTC). |
+| G1 (L0) | Fri 18 Dec ~23:59 | 2d6ceef | Not yet by a non-author. Author check: `python -m wrongdoor` serves the desk and a sign; a sign in Chromium rendered the stored card and 4 receipts were counted | CI was not connected until Task 10 |
+| CI | Sat 19 Dec 00:00 | 570a6ea | GitHub Actions run 50360018263: 6/6 jobs green (ubuntu, windows, macos × Python 3.10, 3.13) | — |
+| G2 (L1) | pending | — | **Needs a non-author on a fresh Windows clone:** preview → pause B → publish → B outstanding → reconnect, then R01, R07 and one invalid edit | — |

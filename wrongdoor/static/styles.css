@@ -44,3 +44,6 @@ table.doors th, table.doors td { text-align: left; padding: .4rem; border-bottom
 .why { color: #333; }
 .note { color: #555; font-size: .9rem; }
 button { font: inherit; padding: .35rem .7rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.attendee main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+.attendee .answer { font-size: 1.3rem; font-weight: 600; }

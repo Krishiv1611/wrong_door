@@ -95,5 +95,82 @@ class WallTests(unittest.TestCase):
         self.assertEqual(self.live.request("GET", "/wall")[0], 200)
 
 
+class SheetAndAttendeeTests(unittest.TestCase):
+    def setUp(self):
+        self.live = LiveServer()
+        sample, now = load_sample()
+        self.event = self.live.store.create_event("simulated-incident", sample, now)
+        self.hdr = self.live.operator_headers()
+
+    def tearDown(self):
+        self.live.close()
+
+    def publish_r01(self):
+        body = {"closures": [{"room": "UD2.120", "start": "2025-02-01T10:30:00+01:00",
+                              "end": "2025-02-01T11:00:00+01:00"}], "demands": {}}
+        _, prev = self.live.json("POST", f"/api/events/{self.event}/preview", body, headers=self.hdr)
+        self.live.json("POST", f"/api/events/{self.event}/publish", {"preview_id": prev["id"], "idem_key": "k"},
+                       headers=self.hdr)
+
+    def test_sheet_ids_increment(self):
+        self.publish_r01()
+        ids = [self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)[1]
+               for _ in range(2)]
+        self.assertEqual([i["sheet_id"] for i in ids], ["S-UD2.218A-2-01", "S-UD2.218A-2-02"])
+        self.assertNotIn("check_code", ids[0])
+        self.assertEqual(ids[0]["url"], f"/print/{self.event}/S-UD2.218A-2-01")
+
+    def test_print_has_id_and_revision(self):
+        self.publish_r01()
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        status, body, _ = self.live.request("GET", sheet["url"], headers=self.hdr)
+        self.assertEqual(status, 200)
+        html = body.decode("utf-8")
+        with self.live.store.read() as conn:
+            code = conn.execute("SELECT check_code FROM sheets WHERE sheet_id=?", (sheet["sheet_id"],)).fetchone()[0]
+        self.assertIn('class="sheet-id">S-UD2.218A-2-01<', html)
+        self.assertIn(f'class="sheet-code">{code}<', html)
+        self.assertIn("Update 2", html)
+        self.assertIn("Printed", html)
+        self.assertIn("Looking for Cache me if you can", html)
+        self.assertEqual(self.live.request("GET", sheet["url"])[0], 403)
+
+    def test_check_code_alphabet(self):
+        from wrongdoor.delivery import CHECK_ALPHABET, create_sheet
+
+        codes = [create_sheet(self.live.store, self.event, B, 1, 0.0).check_code for _ in range(200)]
+        self.assertTrue(all(len(c) == 4 and set(c) <= set(CHECK_ALPHABET) for c in codes))
+        self.assertFalse(set("".join(codes)) & set("0O1IL"))
+        self.assertEqual(CHECK_ALPHABET, "23456789ABCDEFGHJKMNPQRSTUVWXYZ")
+
+    def test_attendee_pages(self):
+        self.publish_r01()
+        status, body, _ = self.live.request("GET", "/find?q=UD2.218A")
+        self.assertEqual(status, 200)
+        self.assertIn("UB5.132", body.decode("utf-8"))
+        status, body, _ = self.live.request("GET", "/t/d7a77218-472c-5728-9fb6-a94cfa31c603")
+        self.assertEqual(status, 200)
+        self.assertIn("UB5.132", body.decode("utf-8"))
+        self.assertNotIn(b"<script", body)
+
+    def test_E10_html_title_literal(self):
+        from dataclasses import replace
+
+        head = self.live.store.head(self.event)
+        go = "10fe3dac-5ae0-526e-b23a-e5fac70816ee"
+        evil = replace(head.snapshot, sessions={**head.snapshot.sessions,
+                                                go: replace(head.snapshot.sessions[go],
+                                                            title="<script>alert(1)</script>")})
+        with self.live.store.transaction() as conn:
+            self.live.store.append_revision(conn, self.event, evil, (), 1, "test", "rename", "t", "x", "x")
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": "UD2.120"},
+                                  headers=self.hdr)
+        pages = [self.live.request("GET", sheet["url"], headers=self.hdr)[1],
+                 self.live.request("GET", "/find?q=script")[1], self.live.request("GET", f"/t/{go}")[1]]
+        for page in pages:
+            self.assertNotIn(b"<script>alert(1)</script>", page)
+            self.assertIn(b"&lt;script&gt;alert(1)&lt;/script&gt;", page)
+
+
 if __name__ == "__main__":
     unittest.main()

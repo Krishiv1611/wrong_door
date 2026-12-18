@@ -25,7 +25,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import hashlib
 from datetime import datetime, timedelta
 
-from wrongdoor import __version__, delivery, publish, rules, views
+from wrongdoor import __version__, delivery, publish, rules, templates, views
+from wrongdoor.templates import esc
 from wrongdoor.model import Closure
 from wrongdoor.schedule import canonical_json
 from wrongdoor.store import Store
@@ -272,6 +273,82 @@ def _clock(app: "App", req: Request) -> Response:
     return json_response(200, {"replay_now": when.isoformat()})
 
 
+def _latest_event_with(app: "App", guid: Optional[str] = None) -> Optional[str]:
+    for e in app.store.list_events():
+        if guid is None:
+            return e["id"]
+        for rev in app.store.revisions(e["id"]):
+            if guid in rev.snapshot.sessions:
+                return e["id"]
+    return None
+
+
+def _answers_html(answers: Sequence["views.AttendeeAnswer"]) -> str:
+    if not answers:
+        return '<p class="answer">No talk matches that. Try part of the title or the room on your ticket.</p>'
+    items = "".join(f'<li><a href="/t/{esc(a.guid)}">{esc(views.answer_text(a))}</a></li>' for a in answers)
+    return f'<ul class="answers">{items}</ul>'
+
+
+def _find(app: "App", req: Request) -> Response:
+    ev = req.query.get("e") or _latest_event_with(app)
+    query = req.query.get("q", "")[:200]
+    if ev is None:
+        raise HTTPError(404, "No event yet.")
+    revs = app.store.revisions(ev)
+    now = app.store.event_time(ev)
+    answers = views.attendee_lookup(revs, query, 1, now) if query else []
+    page = templates.render("attendee_search.html", {
+        "query": esc(query), "results": _answers_html(answers) if query else "",
+        "update": esc(revs[-1].number), "generated": esc(now.strftime("%a %d %b %H:%M"))})
+    return html_response(200, page)
+
+
+def _talk(app: "App", req: Request) -> Response:
+    guid = req.params["guid"]
+    ev = _latest_event_with(app, guid)
+    if ev is None:
+        return html_response(404, "<!doctype html><title>Not found</title><p>No talk has this link.</p>")
+    revs = app.store.revisions(ev)
+    now = app.store.event_time(ev)
+    found = [a for a in views.attendee_lookup(revs, guid, 1, now) if a.guid == guid]
+    a = found[0]
+    page = templates.render("attendee_talk.html", {
+        "title": esc(a.title), "answer": esc(views.answer_text(a)), "update": esc(revs[-1].number),
+        "generated": esc(now.strftime("%a %d %b %H:%M"))})
+    return html_response(200, page)
+
+
+def _create_sheet(app: "App", req: Request) -> Response:
+    ev, body = req.params["event"], req.json()
+    door = str(body.get("door") or "")
+    head = app.store.head(ev)
+    if door not in head.snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    revs = app.store.revisions(ev)
+    ticket = delivery.create_sheet(app.store, ev, door, views.door_rev(revs, door, 1), time.monotonic())
+    return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
+
+
+def _print_sheet(app: "App", req: Request) -> Response:
+    ev, sheet_id = req.params["event"], req.params["sheet"]
+    with app.store.read() as conn:
+        row = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=?", (ev, sheet_id)).fetchone()
+    if row is None:
+        raise HTTPError(404, "Unknown sheet.")
+    revs = [r for r in app.store.revisions(ev) if r.number <= row["door_rev"]]
+    now = app.store.event_time(ev)
+    card = views.door_card(revs, row["door"], 1, now.date(), now=now)
+    lines = "".join(f'<p class="line {esc(kind)}">{esc(text)}</p>' for kind, text in views.card_lines(card))
+    room = revs[-1].snapshot.rooms.get(row["door"])
+    label = row["door"] if room is None or room.label == row["door"] else f"{row['door']} ({room.label})"
+    page = templates.render("print_sheet.html", {
+        "sheet_id": esc(sheet_id), "check_code": esc(row["check_code"]), "room": esc(label),
+        "lines": lines or '<p class="line">No changes at this door.</p>', "update": esc(row["door_rev"]),
+        "generated": esc(f"{now.strftime('%a %d %b %H:%M')} (event time)")})
+    return html_response(200, page)
+
+
 def _wall(app: "App", req: Request) -> Response:
     """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
     ev = req.params["event"]
@@ -295,6 +372,10 @@ ROUTES: List[Route] = [
     Route("GET", "/api/events", _events, "operator", False),
     Route("GET", "/api/events/{event}/state", _state, "operator", False),
     Route("POST", "/api/events/{event}/clock", _clock, "operator", False),
+    Route("GET", "/find", _find, "public", True),
+    Route("GET", "/t/{guid}", _talk, "public", True),
+    Route("POST", "/api/events/{event}/sheets", _create_sheet, "operator", False),
+    Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
     Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
     Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),

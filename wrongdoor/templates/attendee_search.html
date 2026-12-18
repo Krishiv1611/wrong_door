@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find your talk · Wrong Door</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="attendee">
+<main>
+  <h1>Find your talk</h1>
+  <form action="/find" method="get">
+    <label for="q">Title, old room, or link code</label>
+    <input id="q" name="q" value="$query" autocomplete="off">
+    <button type="submit">Find</button>
+  </form>
+  $results
+  <p class="note">Updated to update $update · $generated</p>
+</main>
+</body>
+</html>
