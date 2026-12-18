@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Incident report · update $head · Wrong Door</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #111; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #ccc; padding: .45rem; vertical-align: top; text-align: left; }
+  .status { font-weight: 700; }
+  .open { color: #8a5a00; } .done { color: #1f6b2e; }
+  ul { margin: 0; padding-left: 1.1rem; }
+</style>
+</head>
+<body>
+<h1>Incident report · $event_name</h1>
+<p class="status $status_class">$status · update $head · generated $generated</p>
+<p><a id="download" href="#" download="wrong-door-report-update-$head.html">Download HTML</a></p>
+<table>
+  <thead><tr><th scope="col">Room</th><th scope="col">Before</th><th scope="col">Now</th><th scope="col">Screen</th><th scope="col">Sheets up</th><th scope="col">Still to do</th><th scope="col">Updates</th></tr></thead>
+  <tbody>$rows</tbody>
+</table>
+<script>
+  const link = document.getElementById("download");
+  link.href = URL.createObjectURL(new Blob(["<!doctype html>\n" + document.documentElement.outerHTML], { type: "text/html" }));
+</script>
+</body>
+</html>

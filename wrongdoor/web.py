@@ -433,6 +433,30 @@ def _desk_screen_off(app: "App", req: Request) -> Response:
     return json_response(200, {"ok": True})
 
 
+def _ul(items: Sequence[str]) -> str:
+    return "<ul>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>" if items else "—"
+
+
+def _report(app: "App", req: Request) -> Response:
+    ev = req.params["event"]
+    try:
+        info = app.store.event(ev)
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+    rep = views.report(app.store, ev, time.monotonic())
+    rows = "".join(
+        f"<tr><th scope=\"row\">{esc(r.door)}</th><td>{_ul(r.old_assignment)}</td><td>{_ul(r.new_assignment)}</td>"
+        f"<td>{esc(r.latest_counted)}</td><td>{_ul(r.sheets_up + r.sheet_notes)}</td><td>{_ul(r.action_needed)}</td>"
+        f"<td>{esc(', '.join(str(n) for n in r.revisions))}</td></tr>" for r in rep.rows)
+    page = templates.render("report.html", {
+        "event_name": esc(info["name"] or ev), "head": esc(rep.head),
+        "status": "All doors done" if rep.closed else "Not done yet",
+        "status_class": "done" if rep.closed else "open",
+        "generated": esc(app.store.event_time(ev).strftime("%a %d %b %H:%M")),
+        "rows": rows or '<tr><td colspan="7">No door has changed yet.</td></tr>'})
+    return html_response(200, page)
+
+
 def _wall(app: "App", req: Request) -> Response:
     """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
     ev = req.params["event"]
@@ -462,6 +486,7 @@ ROUTES: List[Route] = [
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
     Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),
+    Route("GET", "/report/{event}", _report, "operator", False),
     Route("POST", "/api/events/{event}/volunteer-link", _volunteer_link, "operator", False),
     Route("GET", "/volunteer", _page("volunteer.html"), "public", True),
     Route("GET", "/api/vol/{event}/tasks", _vol_tasks, "volunteer", True),

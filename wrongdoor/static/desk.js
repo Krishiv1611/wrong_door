@@ -201,6 +201,12 @@ $("publish").addEventListener("click", async () => {
   await refresh();
 });
 
+$("report").addEventListener("click", async () => {
+  const res = await fetch(`/report/${eventId}`, { headers: { "X-Operator-Key": KEY } });
+  const win = window.open(URL.createObjectURL(await res.blob()), "_blank");
+  if (!win) { showError("The browser blocked the report window."); }
+});
+
 $("volunteer").addEventListener("click", async () => {
   const { data } = await api("POST", `/api/events/${eventId}/volunteer-link`, {});
   window.open(data.url, "_blank");

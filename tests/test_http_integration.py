@@ -216,6 +216,14 @@ class VolunteerTests(unittest.TestCase):
         self.assertEqual(door["paper"]["kind"], "current")
         self.assertIn("closed", state)
 
+    def test_report_page(self):
+        status, body, _ = self.live.request("GET", f"/report/{self.event}", headers=self.hdr)
+        self.assertEqual(status, 200)
+        page = body.decode("utf-8")
+        self.assertIn("Download HTML", page)
+        self.assertIn("UD2.218A", page)
+        self.assertEqual(self.live.request("GET", f"/report/{self.event}")[0], 403)
+
     def test_volunteer_needs_token(self):
         self.assertEqual(self.live.json("GET", f"/api/vol/{self.event}/tasks")[0], 403)
         bad = {"X-Volunteer-Token": "nope"}

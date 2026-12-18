@@ -158,5 +158,35 @@ class AttendeeLookupTests(unittest.TestCase):
                          [("not_listed", None)])
 
 
+class ReportTests(unittest.TestCase):
+    def test_report_after_E17_midpoint(self):
+        import tempfile
+        from pathlib import Path
+
+        from wrongdoor import delivery
+        from wrongdoor.fixtures import load_sample
+        from wrongdoor.publish import preview_closure, publish
+        from wrongdoor.store import Store
+        from wrongdoor.views import report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store.open(Path(tmp) / "wd.db")
+            sample, now = load_sample()
+            ev = store.create_event("simulated-incident", sample, now)
+            publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "r2", "d", "desk", now)
+            ticket = delivery.create_sheet(store, ev, B, 2, 0.0)
+            publish(store, ev, preview_closure(store, ev, [close(B)], {}, now, reopen=[A]).id, "r3", "d", "desk", now)
+            delivery.record_sheet_event(store, ev, ticket.sheet_id, "posted", "vol:sam", "p", ticket.check_code)
+            rep = report(store, ev, 0.0)
+            row = next(r for r in rep.rows if r.door == B)
+            self.assertIn("S-UD2.218A-2-01 (old)", row.sheets_up)
+            self.assertTrue(any("remove" in a.lower() for a in row.action_needed), row.action_needed)
+            self.assertIn("Cache me if you can", " ".join(row.old_assignment))
+            self.assertEqual(row.revisions, (2, 3))
+            self.assertEqual(row.latest_counted, "No screen paired")
+            self.assertFalse(rep.closed)
+            self.assertEqual({r.door for r in rep.rows}, {A, B, C, D})
+
+
 if __name__ == "__main__":
     unittest.main()

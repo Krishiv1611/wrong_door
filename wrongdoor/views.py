@@ -300,3 +300,68 @@ def answer_text(a: AttendeeAnswer) -> str:
     if a.state == "go_to":
         return f"{a.title}: {a.room} · {_hm(a.start)}"
     return redirect_text(Redirect(a.guid, a.title, a.room, a.start, a.state))
+
+
+# ---------------------------------------------------------------- incident report
+
+
+@dataclass(frozen=True)
+class ReportRow:
+    door: str
+    old_assignment: Tuple[str, ...]
+    new_assignment: Tuple[str, ...]
+    latest_counted: str
+    sheets_up: Tuple[str, ...]
+    action_needed: Tuple[str, ...]
+    revisions: Tuple[int, ...]
+    sheet_notes: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Report:
+    event_id: str
+    head: int
+    closed: bool
+    rows: Tuple[ReportRow, ...]
+
+
+def door_revisions(revs: Sequence[Revision], door: str, baseline_rev: int = 1) -> Tuple[int, ...]:
+    """Every revision after the baseline that changed this door's card."""
+    changed, previous = [], None
+    for i in range(len(revs)):
+        key = _content_key(revs[: i + 1], door, baseline_rev)
+        if previous is not None and key != previous:
+            changed.append(revs[i].number)
+        previous = key
+    return tuple(changed)
+
+
+def report(store: Any, event_id: str, mono: float) -> Report:
+    """One row per affected door: what it said, what it says, what it reported, and what is left to do."""
+    from wrongdoor import delivery  # delivery imports views lazily too; keep the layers acyclic at import time
+
+    revs = store.revisions(event_id)
+    incident = delivery.incident_state(store, event_id, mono)
+    base = revs[0].snapshot
+    head = revs[-1].snapshot
+    rows = []
+    for door, ds in sorted(incident.doors.items()):
+        if not ds.affected:
+            continue
+        old = tuple(f"{_hm(x.start)} {x.title}" for x in sorted(base.sessions.values(), key=lambda x: x.start)
+                    if x.room == door and x.status == "scheduled")
+        new = tuple(f"{_hm(x.start)} {x.title}" for x in sorted(head.sessions.values(), key=lambda x: x.start)
+                    if x.room == door and x.status == "scheduled")
+        s = ds.screen
+        if s.last_door_rev is None:
+            seen = "No screen has reported" if s.kind != "unassigned" else "No screen paired"
+        else:
+            seen = f"Reported update {s.last_door_rev} ({int(s.age_s or 0)} s ago)"
+        if ds.screen_off_confirmed:
+            seen += " · screen covered/off"
+        sheets = tuple(f"{sid} (old)" if sid in ds.paper.stale_sheets else sid for sid in ds.paper.posted_sheets)
+        notes = tuple(f"{sid}: {h['label']} ({h['actor']})" for sid in ds.paper.posted_sheets + ds.paper.stale_sheets
+                      for h in delivery.sheet_history(store, event_id, sid) if "desk" in h["label"])
+        actions = tuple(a for a in incident.actions if a.endswith(f"at {door}") or a.startswith(f"{door}:"))
+        rows.append(ReportRow(door, old, new, seen, sheets, actions, door_revisions(revs, door), notes))
+    return Report(event_id, revs[-1].number, incident.closed, tuple(rows))
