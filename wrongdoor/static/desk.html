@@ -12,6 +12,7 @@
   <h1>WRONG DOOR · <span id="event-name">…</span></h1>
   <p id="scenario" class="desk-scenario"></p>
   <p class="desk-clock"><span id="clock"></span> <button type="button" id="advance">Advance 1 min ▸</button></p>
+  <label class="desk-events">Event <select id="event-switch"></select></label>
 </header>
 <main class="desk-main">
   <section aria-labelledby="doors-h" class="panel">
@@ -33,6 +34,8 @@
       <button type="button" id="change-open">Make a change…</button>
       <button type="button" id="volunteer">Open volunteer view</button>
       <button type="button" id="report">Incident report</button>
+      <button type="button" id="import-open">Use my schedule…</button>
+      <button type="button" id="rooms-open">Rooms and settings…</button>
     </div>
     <form id="lose-form" class="lose" hidden>
       <label>Room <select id="lose-room"></select></label>
@@ -40,6 +43,25 @@
       <label>To <input id="lose-to" type="time" required></label>
       <fieldset id="reopen-box" hidden><legend>In the same update, reopen</legend><div id="reopen"></div></fieldset>
       <button type="submit">Preview the fix</button>
+    </form>
+    <form id="import-form" class="panel-form" hidden>
+      <p>Upload <code>schedule.xml</code> from pretalx, or the CSV template exported from a spreadsheet.
+        <a href="/template.csv">Download the template</a> · <a href="/template-rooms.csv">rooms template</a></p>
+      <label>Event name <input id="import-name" maxlength="120"></label>
+      <label>Schedule (.xml or .csv) <input id="import-file" type="file" accept=".xml,.csv,text/csv" required></label>
+      <label>Rooms and seats (optional .csv) <input id="import-rooms" type="file" accept=".csv,text/csv"></label>
+      <button type="submit">Import</button>
+      <div id="import-summary" role="status"></div>
+    </form>
+    <form id="rooms-form" class="panel-form" hidden>
+      <table class="rooms-table"><thead><tr><th scope="col">Room</th><th scope="col">Label</th><th scope="col">Seats</th><th scope="col">Screen</th></tr></thead>
+        <tbody id="rooms-body"></tbody></table>
+      <label>Event name <input id="set-name" maxlength="120"></label>
+      <label>Notice (minutes) <input id="set-notice" type="number" min="0" max="120"></label>
+      <label>Assumed demand (% of room) <input id="set-pct" type="number" min="10" max="100"></label>
+      <label id="rooms-confirm-wrap" hidden><input type="checkbox" id="rooms-confirm"> I accept the seat warning</label>
+      <button type="submit">Save rooms and settings</button>
+      <p id="rooms-result" role="status"></p>
     </form>
     <form id="change-form" class="lose" hidden>
       <label>Change <select id="change-kind">

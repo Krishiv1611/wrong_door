@@ -265,6 +265,84 @@ $("advance").addEventListener("click", async () => {
   await refresh();
 });
 
+// ---------------------------------------------------------------- events, import, rooms and settings
+
+async function loadEvents() {
+  const { status, data } = await api("GET", "/api/events");
+  if (status !== 200) return;
+  $("event-switch").replaceChildren(...data.events.map((e) => new Option(e.name || e.id, e.id)));
+  if (eventId) { $("event-switch").value = eventId; }
+}
+
+function switchTo(id) {
+  eventId = id;
+  sessionStorage.setItem("wd-event", id);
+  $("wall-frame").removeAttribute("src");
+  $("preview").hidden = true;
+  $("lose-room").replaceChildren();
+  $("try-title").textContent = "";
+  refresh();
+}
+$("event-switch").addEventListener("change", () => switchTo($("event-switch").value));
+
+$("import-open").addEventListener("click", () => { $("import-form").hidden = !$("import-form").hidden; });
+$("import-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = new FormData();
+  form.append("schedule", $("import-file").files[0]);
+  if ($("import-rooms").files[0]) { form.append("rooms", $("import-rooms").files[0]); }
+  form.append("name", $("import-name").value);
+  const res = await fetch("/api/events/import", { method: "POST", headers: { "X-Operator-Key": KEY }, body: form });
+  const data = await res.json().catch(() => ({}));
+  const box = $("import-summary");
+  const lines = [];
+  if (data.summary) {
+    const s = data.summary;
+    lines.push(`Rows read ${s.rows_read} = imported ${s.imported} + rejected ${s.rejected} + blank ${s.blank}.`);
+    if (s.ignored_columns.length) lines.push(`Ignored columns: ${s.ignored_columns.join(", ")}.`);
+    if (s.unknown_seat_rooms.length) lines.push(`Enter seats for: ${s.unknown_seat_rooms.join(", ")} (the planner skips them until then).`);
+    if (s.derived_ids) lines.push(`${s.derived_ids} talks have no id column; editing those rows later will look like new talks.`);
+    if (s.needs_review.length) lines.push(`${s.needs_review.length} titles mention "cancel": check them, they were imported as scheduled.`);
+  }
+  for (const err of data.errors || []) lines.push(`${err.where}: ${err.message}`);
+  if (data.error) lines.push(data.error);
+  box.replaceChildren(...lines.map((t) => { const p = document.createElement("p"); p.textContent = t; return p; }));
+  if (res.ok && data.event_id) { await loadEvents(); switchTo(data.event_id); }
+});
+
+$("rooms-open").addEventListener("click", () => {
+  $("rooms-form").hidden = !$("rooms-form").hidden;
+  if ($("rooms-form").hidden) return;
+  $("rooms-body").replaceChildren(...state.rooms.map((r) => {
+    const tr = document.createElement("tr");
+    tr.dataset.room = r.id;
+    const id = document.createElement("th"); id.scope = "row"; id.textContent = r.id;
+    const label = document.createElement("td"); const li = document.createElement("input"); li.value = r.label; li.name = "label"; li.setAttribute("aria-label", `Label for ${r.id}`); label.append(li);
+    const seats = document.createElement("td"); const si = document.createElement("input"); si.type = "number"; si.min = "1"; si.name = "seats"; si.value = r.seats ?? ""; si.setAttribute("aria-label", `Seats in ${r.id}`); seats.append(si);
+    const screen = document.createElement("td"); const ci = document.createElement("input"); ci.type = "checkbox"; ci.name = "screen"; ci.checked = r.has_screen; ci.setAttribute("aria-label", `${r.id} has a screen`); screen.append(ci);
+    tr.append(id, label, seats, screen);
+    return tr;
+  }));
+  $("set-name").value = state.name || "";
+  $("set-notice").value = state.settings.notice_min;
+  $("set-pct").value = state.settings.assumed_demand_pct;
+});
+$("rooms-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const rooms = [...document.querySelectorAll("#rooms-body tr")].map((tr) => ({
+    id: tr.dataset.room, label: tr.querySelector("[name=label]").value,
+    seats: tr.querySelector("[name=seats]").value || null, has_screen: tr.querySelector("[name=screen]").checked,
+  }));
+  const r1 = await api("POST", `/api/events/${eventId}/rooms`, { rooms, confirm_shortfall: $("rooms-confirm").checked });
+  $("rooms-confirm-wrap").hidden = !(r1.status === 422 && (r1.data.reason || "").startsWith("Seat warning"));
+  const r2 = await api("POST", `/api/events/${eventId}/settings`, {
+    name: $("set-name").value, notice_min: Number($("set-notice").value), assumed_demand_pct: Number($("set-pct").value),
+  });
+  $("rooms-result").textContent = [r1.data.reason, r2.data.reason].filter(Boolean).join(" · ");
+  await loadEvents();
+  refresh();
+});
+
 // ---------------------------------------------------------------- polling and the lost-contact banner (K5)
 
 async function refresh() {
@@ -303,6 +381,6 @@ async function health() {
   }
 }
 
-refresh();
+refresh().then(loadEvents);
 setInterval(() => { if ($("lost").hidden) refresh(); }, 2000);
 setInterval(health, 2000);

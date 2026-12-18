@@ -36,7 +36,8 @@ SCHEMA_VERSION = 1
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
-    replay_now TEXT, created_at TEXT NOT NULL, head INTEGER NOT NULL
+    replay_now TEXT, created_at TEXT NOT NULL, head INTEGER NOT NULL,
+    notice_min INTEGER, assumed_demand_pct INTEGER
 );
 CREATE TABLE IF NOT EXISTS revisions (
     event_id TEXT NOT NULL, number INTEGER NOT NULL, parent INTEGER,
@@ -360,8 +361,10 @@ def check_invariants(store: Store, event_id: str) -> List[str]:
     head = store.head(event_id)
     if head.number != revs[-1].number:
         problems.append(f"head is {head.number} but the latest revision is {revs[-1].number}")
+    # Capacity is a confirmed warning, not a structural fault (Review Focus 5): the desk can accept a
+    # shortfall; previews then refuse to plan until it is resolved.
     problems += [f"head invalid: {v.code} {v.subject}: {v.message}"
-                 for v in validate(head.snapshot, head.closures)]
+                 for v in validate(head.snapshot, head.closures) if v.code != "over_capacity"]
     with store.read() as conn:
         orphans = conn.execute(
             "SELECT COUNT(*) FROM receipts r WHERE r.event_id=? AND r.verdict IN ('counted', 'late') "

@@ -19,10 +19,11 @@ from collections import deque
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import hashlib
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from wrongdoor import __version__, delivery, publish, rules, templates, views
@@ -40,6 +41,7 @@ STATIC_FILES: Dict[str, str] = {
     "/static/drill.js": "drill.js",
 }
 CONTENT_TYPES = {
+    ".csv": "text/csv; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".html": "text/html; charset=utf-8",
@@ -251,6 +253,13 @@ def _hold(app: "App", req: Request) -> Response:
                                 str(body["idem_key"]), app.store.event_time(ev)), app)
 
 
+def _page_file(name: str) -> Callable[["App", Request], Response]:
+    def handler(app: "App", req: Request) -> Response:
+        return Response(200, (STATIC_DIR / name).read_bytes(), CONTENT_TYPES[Path(name).suffix],
+                        {"Content-Disposition": f'attachment; filename="{name}"'})
+    return handler
+
+
 def _page(name: str) -> Callable[["App", Request], Response]:
     def handler(app: "App", req: Request) -> Response:
         return Response(200, (STATIC_DIR / name).read_bytes(), "text/html; charset=utf-8",
@@ -263,6 +272,7 @@ SCENARIO_LABELS = {
     "historical-real": "Real schedule history",
     "teaching": "Teaching sandbox",
     "live": "Live event",
+    "rehearsal": "Your schedule · rehearsal clock (advance it by hand)",
 }
 
 
@@ -306,6 +316,10 @@ def _state(app: "App", req: Request) -> Response:
             {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
         "doors": doors, "sessions": sessions, "closed": incident.closed, "actions": list(incident.actions),
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
+        "settings": {"notice_min": publish.event_settings(app.store, ev).notice_min,
+                     "assumed_demand_pct": publish.event_settings(app.store, ev).assumed_demand_pct},
+        "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
+                  for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
         "history": [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs],
     })
 
@@ -496,6 +510,81 @@ def _report(app: "App", req: Request) -> Response:
     return html_response(200, page)
 
 
+def _multipart(req: Request) -> Dict[str, Tuple[Optional[str], bytes]]:
+    """Parse multipart/form-data with the standard email package (cgi left Python in 3.13)."""
+    import email
+    import email.policy
+
+    ctype = req.headers.get("content-type", "")
+    if not ctype.lower().startswith("multipart/form-data"):
+        raise HTTPError(400, "Send the file as multipart/form-data.")
+    msg = email.message_from_bytes(b"Content-Type: " + ctype.encode("latin-1") + b"\r\n\r\n" + req.body,
+                                   policy=email.policy.HTTP)
+    if not msg.is_multipart():
+        raise HTTPError(400, "The upload could not be read.")
+    fields: Dict[str, Tuple[Optional[str], bytes]] = {}
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name:
+            fields[str(name)] = (part.get_filename(), part.get_payload(decode=True) or b"")
+    return fields
+
+
+def _summary_json(res: Any) -> Dict[str, Any]:
+    from dataclasses import asdict
+
+    return {"summary": asdict(res.summary), "errors": [{"where": e.where, "message": e.message} for e in res.errors]}
+
+
+def _import(app: "App", req: Request) -> Response:
+    from wrongdoor.formats import parse_csv, parse_frab
+
+    fields = _multipart(req)
+    if "schedule" not in fields:
+        raise HTTPError(400, "Choose a schedule.xml or CSV file.")
+    filename, data = fields["schedule"]
+    is_xml = (filename or "").lower().endswith(".xml") or data.lstrip()[:1] == b"<"
+    rooms = fields.get("rooms", (None, b""))[1] or None
+    res = parse_frab(data) if is_xml else parse_csv(data, rooms)
+    if res.schedule is None:
+        return json_response(422, _summary_json(res))
+    schedule = res.schedule
+    if is_xml and rooms:  # seats for a schedule.xml come from the rooms CSV too
+        from wrongdoor.formats.csvtemplate import _rooms
+        extra, _ = _rooms(rooms)
+        merged = dict(schedule.rooms)
+        for rid, r in extra.items():
+            if rid in merged:
+                merged[rid] = replace(merged[rid], seats=r.seats, has_screen=r.has_screen)
+        schedule = replace(schedule, rooms=merged)
+    name = (fields.get("name", (None, b""))[1].decode("utf-8", "replace").strip() or (filename or "My event"))[:120]
+    # Live clock on the event's own day; otherwise a labelled rehearsal clock 30 minutes before the first talk.
+    first = min(schedule.sessions.values(), key=lambda x: x.start, default=None)
+    days = {x.start.date() for x in schedule.sessions.values()}
+    today = datetime.now(first.start.tzinfo).date() if first else None
+    if first is None or today in days:
+        ev = app.store.create_event("live", schedule, None, name=name)
+    else:
+        ev = app.store.create_event("rehearsal", schedule, first.start - timedelta(minutes=30), name=name)
+    out = _summary_json(res)
+    out["summary"]["unknown_seat_rooms"] = sorted(r for r, x in schedule.rooms.items() if x.seats is None)
+    out["event_id"] = ev
+    return json_response(200, out)
+
+
+def _rooms_route(app: "App", req: Request) -> Response:
+    body = req.json()
+    edits = body.get("rooms")
+    if not isinstance(edits, list) or not all(isinstance(e, dict) for e in edits):
+        raise HTTPError(400, "rooms must be a list of objects.")
+    return _result(publish.update_rooms(app.store, req.params["event"], edits, bool(body.get("confirm_shortfall")),
+                                        "desk"), app)
+
+
+def _settings_route(app: "App", req: Request) -> Response:
+    return _result(publish.update_settings(app.store, req.params["event"], req.json(), "desk"), app)
+
+
 def _invariants(app: "App", req: Request) -> Response:
     from wrongdoor.store import check_invariants
 
@@ -539,6 +628,11 @@ ROUTES: List[Route] = [
     Route("GET", "/report/{event}", _report, "operator", False),
     Route("GET", "/api/events/{event}/drill", _drill, "operator", False),
     Route("GET", "/api/events/{event}/invariants", _invariants, "operator", False),
+    Route("POST", "/api/events/import", _import, "operator", False, max_body=rules.UPLOAD_CAP + 65536),
+    Route("POST", "/api/events/{event}/rooms", _rooms_route, "operator", False),
+    Route("POST", "/api/events/{event}/settings", _settings_route, "operator", False),
+    Route("GET", "/template.csv", _page_file("template.csv"), "public", True),
+    Route("GET", "/template-rooms.csv", _page_file("template-rooms.csv"), "public", True),
     Route("POST", "/api/events/{event}/volunteer-link", _volunteer_link, "operator", False),
     Route("GET", "/volunteer", _page("volunteer.html"), "public", True),
     Route("GET", "/api/vol/{event}/tasks", _vol_tasks, "volunteer", True),

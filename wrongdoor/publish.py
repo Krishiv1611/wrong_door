@@ -57,9 +57,79 @@ class PublishResult:
 # ---------------------------------------------------------------- inputs and serialisation
 
 
+def event_settings(store: Store, event_id: str) -> rules.EventSettings:
+    e = store.event(event_id)
+    return rules.EventSettings(
+        name=e["name"] or "",
+        notice_min=e["notice_min"] if e["notice_min"] is not None else rules.NOTICE_MIN,
+        assumed_demand_pct=e["assumed_demand_pct"] if e["assumed_demand_pct"] is not None
+        else rules.ASSUMED_DEMAND_PCT)
+
+
 def _notice(store: Store, event_id: str) -> int:
-    value = store.get_setting(f"{event_id}:notice_min")
-    return int(value) if value is not None else rules.NOTICE_MIN
+    return event_settings(store, event_id).notice_min
+
+
+def update_settings(store: Store, event_id: str, changes: Mapping[str, Any], actor: str) -> PublishResult:
+    """Event name, notice minutes and assumed-demand % (K9). Recorded as a revision so history shows it."""
+    current = event_settings(store, event_id)
+    name = str(changes.get("name", current.name))[:120]
+    try:
+        notice = int(changes.get("notice_min", current.notice_min))
+        pct = int(changes.get("assumed_demand_pct", current.assumed_demand_pct))
+    except (TypeError, ValueError):
+        return PublishResult("rejected", None, "Notice minutes and demand % must be whole numbers.")
+    if not 0 <= notice <= 120 or not 10 <= pct <= 100:
+        return PublishResult("rejected", None, "Notice must be 0-120 minutes and assumed demand 10-100%.")
+    said = []
+    if name != current.name:
+        said.append(f"name '{name}'")
+    if notice != current.notice_min:
+        said.append(f"notice {notice} min")
+    if pct != current.assumed_demand_pct:
+        said.append(f"assumed demand {pct}%")
+    if not said:
+        return PublishResult("duplicate", store.head(event_id).number, "Nothing changed.")
+    try:
+        with store.transaction() as conn:
+            conn.execute("UPDATE events SET name=?, notice_min=?, assumed_demand_pct=? WHERE id=?",
+                         (name, notice, pct, event_id))
+            head = store.head(event_id, conn)
+            rev = store.append_revision(conn, event_id, head.snapshot, head.closures, head.number, "settings",
+                                        "Settings: " + ", ".join(said), actor, None, None)
+    except (sqlite3.OperationalError, OSError) as exc:
+        return PublishResult("not_saved", None, f"Nothing was published: the desk could not save ({exc}).")
+    return PublishResult("ok", rev.number, "Settings: " + ", ".join(said))
+
+
+def update_rooms(store: Store, event_id: str, edits: Sequence[Mapping[str, Any]], confirm_shortfall: bool,
+                 actor: str) -> PublishResult:
+    """Seats, label and screen per room. Seats below a given demand need an explicit confirmation."""
+    head = store.head(event_id)
+    rooms = dict(head.snapshot.rooms)
+    for e in edits:
+        rid = str(e.get("id", ""))
+        if rid not in rooms:
+            return PublishResult("rejected", None, f"Unknown room {rid!r}.")
+        r = rooms[rid]
+        seats = e.get("seats", r.seats)
+        try:
+            seats = None if seats in (None, "") else int(seats)
+        except (TypeError, ValueError):
+            return PublishResult("rejected", None, f"Seats for {rid} must be a whole number.")
+        if seats is not None and seats <= 0:
+            return PublishResult("rejected", None, f"Seats for {rid} must be above zero.")
+        rooms[rid] = replace(r, seats=seats, label=str(e.get("label") or r.label)[:80],
+                             has_screen=bool(e.get("has_screen", r.has_screen)))
+    draft = replace(head.snapshot, rooms=rooms)
+    short = [v.message for v in validate(draft) if v.code == "over_capacity"]
+    if short and not confirm_shortfall:
+        return PublishResult("rejected", None, "Seat warning: " + "; ".join(short) + ". Confirm to save anyway.")
+    reason = "Rooms: " + ", ".join(sorted(str(e.get("id")) for e in edits))
+    if short:
+        reason += " (confirmed seat shortfall: " + "; ".join(short) + ")"
+    return _write(store, event_id, head.number, draft, head.closures, "rooms", reason, actor,
+                  f"rooms-{secrets.token_hex(6)}", "rooms")
 
 
 def _inputs_hash(base: Schedule, base_rev: int, inputs: Mapping[str, Any]) -> str:
@@ -120,14 +190,16 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
     base = replace(head.snapshot, sessions=sessions)
     reopened = set(reopen)
     all_closures = tuple(c for c in head.closures if c.room not in reopened) + tuple(closures)
-    notice = 0 if notice_override_reason else _notice(store, event_id)
-    outcome = repair(base, all_closures, now, notice_min=notice)
+    settings = event_settings(store, event_id)
+    notice = 0 if notice_override_reason else settings.notice_min
+    outcome = repair(base, all_closures, now, notice_min=notice, assumed_pct=settings.assumed_demand_pct)
     draft = base
     if outcome.kind in PUBLISHABLE:
         moved = {m.guid: m.to_room for m in outcome.moves}
         draft = replace(base, sessions={g: replace(x, room=moved[g]) if g in moved else x
                                         for g, x in base.sessions.items()})
     inputs = {"kind": "closure", "closures": closures_to_list(all_closures), "reopen": sorted(reopened),
+              "pct": settings.assumed_demand_pct,
               "demands": {g: int(d) for g, d in sorted(demands.items())}, "notice": notice,
               "override": notice_override_reason or None}
     p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),

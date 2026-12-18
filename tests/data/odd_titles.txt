@@ -1,0 +1,12 @@
+@scale: lessons from big systems
++1 for Rust
+=, == and ===
+-O3 flags and why they lie
+C++ <templates> & you
+Café ☕ talk
+تعلم الآلة للجميع
+Ångström and Åström: a combining accent
+Rescheduled, not cancelled: the story of a talk
+Zero-width​joiners in names
+"Quotes" and 'apostrophes'
+Avery long title that keeps going very long title that keeps going very long title that keeps going very long title that keeps going very long title that keeps going very long title that keeps going very long title that keeps going very long title that keeps going very long title that keeps going ve

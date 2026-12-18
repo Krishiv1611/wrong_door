@@ -55,14 +55,14 @@ class _Interrupted(Exception):
     pass
 
 
-def demand_for(sess: Session, s: Schedule) -> int:
-    """Given demand if present, otherwise the assumed share of its current room's seats."""
+def demand_for(sess: Session, s: Schedule, pct: int = rules.ASSUMED_DEMAND_PCT) -> int:
+    """Given demand if present, otherwise the assumed share (pct) of its current room's seats."""
     if sess.demand is not None:
         return sess.demand
     room = s.rooms.get(sess.room)
     if room is None or room.seats is None:
         raise LookupError(f"{sess.title} has no demand and {sess.room} has no seat count")
-    return assumed_demand(room.seats)
+    return assumed_demand(room.seats, pct)
 
 
 def _hhmm(dt: datetime) -> str:
@@ -71,7 +71,7 @@ def _hhmm(dt: datetime) -> str:
 
 class _Planner:
     def __init__(self, s: Schedule, closures: Sequence[Closure], now: datetime, notice_min: int,
-                 time_limit_s: float, clock: Callable[[], float]):
+                 time_limit_s: float, clock: Callable[[], float], assumed_pct: int = rules.ASSUMED_DEMAND_PCT):
         self.s = s
         self.closures = list(closures)
         self.now = now
@@ -86,11 +86,12 @@ class _Planner:
         self.demand: Dict[str, Optional[int]] = {}
         for g, x in self.live.items():
             try:
-                self.demand[g] = demand_for(x, s)
+                self.demand[g] = demand_for(x, s, assumed_pct)
             except LookupError:
                 self.demand[g] = None
         self.movable: Set[str] = {g for g, x in self.live.items() if may_move(x, now, notice_min) == "ok"}
         self.dead: Dict[Tuple[FrozenSet, FrozenSet], int] = {}
+        self.assumed_pct = assumed_pct
 
     # ------------------------------------------------------------ static eligibility
 
@@ -169,11 +170,12 @@ def _spare_key(planner: _Planner, solution: Dict[str, Optional[str]]):
 
 def repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min: int = rules.NOTICE_MIN,
            max_moves: int = rules.MAX_MOVES, time_limit_s: float = rules.TIME_LIMIT_S,
-           clock: Callable[[], float] = time.monotonic) -> RepairOutcome:
+           clock: Callable[[], float] = time.monotonic, assumed_pct: int = rules.ASSUMED_DEMAND_PCT) -> RepairOutcome:
     base_problems = [v for v in validate(s) if v.code != "room_closed"]
     if base_problems:
-        raise ValueError("the schedule is invalid before the closure: " + base_problems[0].message)
-    p = _Planner(s, closures, now, notice_min, time_limit_s, clock)
+        v = base_problems[0]
+        raise ValueError(f"the schedule is invalid before the closure ({v.code}): {v.message}")
+    p = _Planner(s, closures, now, notice_min, time_limit_s, clock, assumed_pct)
     displaced = sorted(g for g, x in p.live.items() if not p.room_open(x.room, x))
     if not displaced:
         return RepairOutcome("plan_minimal", (), True, 0, ("Nothing is affected by this closure.",), ())
@@ -249,7 +251,7 @@ def _needs_decision(s, closures, now, notice_min, max_moves, time_limit_s, clock
     names = set(blocked)
     if all(may_move(p.live[g], now, notice_min) == "within_notice" for g in blocked):
         with_override = repair(s, closures, now, notice_min=0, max_moves=max_moves,
-                               time_limit_s=time_limit_s, clock=clock)
+                               time_limit_s=time_limit_s, clock=clock, assumed_pct=p.assumed_pct)
         if with_override.moves:
             names |= {m.guid for m in with_override.moves}
             lines.append("A notice override recorded for this incident would move: "

@@ -155,6 +155,23 @@ class BrowserE17(unittest.TestCase):
         expect(self.sign(B).locator("#directions")).to_contain_text("Spegel? Go to UB5.132", timeout=10000)
         expect(self.sign("UB5.132").locator("#directions")).to_contain_text("Iceberg", timeout=10000)
 
+    def test_import_template_in_browser(self):
+        """L3 use-my-schedule: the downloadable template and rooms file import cleanly from the desk."""
+        root = Path(__file__).resolve().parents[2] / "wrongdoor" / "static"
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#import-open").click()
+        page.locator("#import-name").fill("Campus Fest")
+        page.locator("#import-file").set_input_files(str(root / "template.csv"))
+        page.locator("#import-rooms").set_input_files(str(root / "template-rooms.csv"))
+        page.get_by_role("button", name="Import").click()
+        expect(page.locator("#import-summary")).to_contain_text("Rows read 2 = imported 2 + rejected 0 + blank 0")
+        expect(page.locator("#event-name")).to_have_text("Campus Fest", timeout=10000)
+        expect(page.locator("#scenario")).to_contain_text("rehearsal")
+        expect(self.row("Main hall")).to_contain_text("Opening keynote", timeout=10000)
+
     def test_sign_classify_matches_python(self):
         """sign.js mirrors views.classify on the R01 and R12 cards at several event times."""
         import json
