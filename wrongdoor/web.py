@@ -462,6 +462,12 @@ def _report(app: "App", req: Request) -> Response:
     return html_response(200, page)
 
 
+def _invariants(app: "App", req: Request) -> Response:
+    from wrongdoor.store import check_invariants
+
+    return json_response(200, {"errors": check_invariants(app.store, req.params["event"])})
+
+
 def _drill(app: "App", req: Request) -> Response:
     checks = delivery.drill_checks(app.store, req.params["event"], time.monotonic())
     return json_response(200, {"steps": [{"step": c.step, "text": c.text, "ok": c.ok, "why": c.why} for c in checks]})
@@ -498,6 +504,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),
     Route("GET", "/report/{event}", _report, "operator", False),
     Route("GET", "/api/events/{event}/drill", _drill, "operator", False),
+    Route("GET", "/api/events/{event}/invariants", _invariants, "operator", False),
     Route("POST", "/api/events/{event}/volunteer-link", _volunteer_link, "operator", False),
     Route("GET", "/volunteer", _page("volunteer.html"), "public", True),
     Route("GET", "/api/vol/{event}/tasks", _vol_tasks, "volunteer", True),
