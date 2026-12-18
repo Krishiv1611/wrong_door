@@ -154,7 +154,9 @@ PUBLISH_STATUS = {"ok": 200, "duplicate": 200, "conflict": 409, "expired": 409, 
                   "not_saved": 503}
 
 
-def _result(res: "publish.PublishResult") -> Response:
+def _result(res: "publish.PublishResult", app: Optional["App"] = None) -> Response:
+    if res.kind == "not_saved" and app is not None:
+        app.log(f"PUBLISH NOT SAVED: {res.reason}")  # never a silent failure (K5)
     return json_response(PUBLISH_STATUS[res.kind], {"kind": res.kind, "revision": res.revision, "reason": res.reason})
 
 
@@ -197,7 +199,9 @@ def _publish(app: "App", req: Request) -> Response:
                               str(body.get("actor") or "desk"), app.store.event_time(ev))
     except KeyError:
         raise HTTPError(404, "Unknown event or preview. Re-preview.")
-    return _result(res)
+    if res.kind == "ok":
+        app.store.fault("after_commit_before_response")
+    return _result(res, app)
 
 
 def _hold(app: "App", req: Request) -> Response:
@@ -205,7 +209,7 @@ def _hold(app: "App", req: Request) -> Response:
     if not body.get("guid") or not body.get("idem_key"):
         raise HTTPError(400, "guid and idem_key are required.")
     return _result(publish.hold(app.store, ev, str(body["guid"]), str(body.get("actor") or "desk"),
-                                str(body["idem_key"]), app.store.event_time(ev)))
+                                str(body["idem_key"]), app.store.event_time(ev)), app)
 
 
 def _page(name: str) -> Callable[["App", Request], Response]:

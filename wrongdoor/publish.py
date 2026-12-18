@@ -188,6 +188,7 @@ def _write(store: Store, event_id: str, base_rev: int, draft: Schedule, closures
             head = store.head(event_id, conn)
             if head.number != base_rev:
                 return PublishResult("conflict", None, "Someone published another change first. Re-preview.")
+            store.fault("write_fails")
             rev = store.append_revision(conn, event_id, draft, closures, parent=base_rev, source=source,
                                         reason=reason, actor=actor, idem_key=idem_key, request_digest=digest)
     except sqlite3.IntegrityError:

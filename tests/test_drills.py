@@ -1,0 +1,263 @@
+"""Crash and restart drills against a real server process (spec E07, E23, E24; Review Focus 4)."""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+ROOT = Path(__file__).resolve().parent.parent
+A, B = "UD2.120", "UD2.218A"
+KILL_FAULTS = ("before_commit", "after_commit_before_response", "mid_receipt", "mid_sheet_event")
+R01_BODY = {"closures": [{"room": A, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"}],
+            "demands": {}}
+
+
+class Server:
+    """``python -m wrongdoor`` in a subprocess, on a data directory that survives restarts."""
+
+    def __init__(self, data_dir: Path, port: Optional[int] = None, fault: Optional[str] = None):
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        env.pop("WRONGDOOR_FAULT", None)
+        if fault:
+            env["WRONGDOOR_FAULT"] = fault
+        self.stderr_path = data_dir / f"stderr-{time.monotonic_ns()}.log"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
+        if port is not None:
+            args += ["--port", str(port)]
+        self._err = open(self.stderr_path, "w", encoding="utf-8")
+        self.proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=self._err,
+                                     text=True, encoding="utf-8")
+        line = self.proc.stdout.readline()
+        m = re.search(r"http://127\.0\.0\.1:(\d+)/desk#k=(\S+)", line)
+        if not m:
+            self.stop()
+            raise RuntimeError(f"server did not start: {line!r} {self.stderr()}")
+        self.port, self.key = int(m.group(1)), m.group(2)
+        self.wait_healthy()
+
+    def wait_healthy(self) -> None:
+        for _ in range(100):
+            try:
+                if self.call("GET", "/api/health")[0] == 200:
+                    return
+            except OSError:
+                pass
+            time.sleep(0.05)
+        raise RuntimeError("server never became healthy")
+
+    def call(self, method: str, path: str, body: Any = None, headers: Optional[Dict[str, str]] = None,
+             operator: bool = False) -> Tuple[int, Any]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"}
+        if operator:
+            hdrs.update({"X-Operator-Key": self.key, "Origin": f"http://127.0.0.1:{self.port}"})
+        hdrs.update(headers or {})
+        conn.request(method, path, json.dumps(body) if body is not None else None, hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, (json.loads(raw) if raw and raw[:1] in b"{[" else raw)
+
+    def died(self, timeout: float = 10.0) -> bool:
+        try:
+            self.proc.wait(timeout=timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
+    def stderr(self) -> str:
+        self._err.flush()
+        return self.stderr_path.read_text(encoding="utf-8", errors="replace")
+
+    def stop(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(timeout=10)
+        self.proc.stdout.close()
+        self._err.close()
+
+
+def event_id(srv: Server) -> str:
+    return srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+
+
+def preview_r01(srv: Server, ev: str) -> str:
+    return srv.call("POST", f"/api/events/{ev}/preview", R01_BODY, operator=True)[1]["id"]
+
+
+def report_all(srv: Server, ev: str, doors: Dict[str, Dict[str, str]]) -> Dict[str, Any]:
+    out = {}
+    for door, pair in doors.items():
+        q = f"binding={pair['binding']}&token={pair['token']}"
+        _, card = srv.call("GET", f"/api/doors/{ev}/{door}/card?{q}")
+        body = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
+        body["binding"] = pair["binding"]
+        out[door] = srv.call("POST", f"/api/doors/{ev}/{door}/receipt", body,
+                             headers={"X-Door-Token": pair["token"]})[0]
+    return out
+
+
+def screens(srv: Server, ev: str) -> Dict[str, str]:
+    state = srv.call("GET", f"/api/events/{ev}/state", operator=True)[1]
+    return {d["door"]: d["screen"]["kind"] for d in state["doors"]}
+
+
+def db_facts(data_dir: Path, ev: str) -> Dict[str, Any]:
+    sys.path.insert(0, str(ROOT))
+    from wrongdoor.store import Store, check_invariants
+
+    store = Store.open(data_dir / "wrongdoor.db")
+    with store.read() as conn:
+        dupes = conn.execute("SELECT COUNT(*) FROM (SELECT idem_key FROM revisions WHERE event_id=? AND idem_key "
+                             "IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1)", (ev,)).fetchone()[0]
+    return {"head": store.head(ev).number, "problems": check_invariants(store, ev), "dupes": dupes}
+
+
+class Drills(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = Path(self.tmp.name) / "data"
+        self.servers = []
+
+    def tearDown(self):
+        for s in self.servers:
+            s.stop()
+        self.tmp.cleanup()
+
+    def start(self, **kw) -> Server:
+        srv = Server(self.data, **kw)
+        self.servers.append(srv)
+        return srv
+
+    def test_E07_before_commit(self):
+        first = self.start()
+        ev, port = event_id(first), first.port
+        first.stop()
+        crashing = self.start(fault="before_commit")
+        pid = preview_r01(crashing, ev)
+        with self.assertRaises(OSError):
+            crashing.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "k1"}, operator=True)
+        self.assertTrue(crashing.died())
+        again = self.start()
+        self.assertEqual(again.port, port)
+        self.assertEqual(again.call("GET", f"/api/events/{ev}/state", operator=True)[1]["head"], 1)
+
+    def test_E07_after_commit(self):
+        crashing = self.start(fault="after_commit_before_response")
+        ev = event_id(crashing)
+        pid = preview_r01(crashing, ev)
+        with self.assertRaises(OSError):
+            crashing.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "k1"}, operator=True)
+        self.assertTrue(crashing.died())
+        again = self.start()
+        status, res = again.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "k1"},
+                                 operator=True)
+        self.assertEqual((status, res["kind"], res["revision"]), (200, "duplicate", 2))
+
+    def test_E07_mid_receipt(self):
+        first = self.start()
+        ev, port = event_id(first), first.port
+        doors = {d["door"]: d for d in first.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        self.assertEqual(set(report_all(first, ev, doors).values()), {204})
+        self.assertEqual(set(screens(first, ev).values()), {"current"})
+        first.stop()
+        crashing = self.start(fault="mid_receipt")
+        with self.assertRaises(OSError):
+            report_all(crashing, ev, doors)
+        self.assertTrue(crashing.died())
+        again = self.start()
+        self.assertEqual(again.port, port)
+        self.assertEqual(set(screens(again, ev).values()), {"unknown_since_restart"})
+        report_all(again, ev, doors)
+        self.assertEqual(set(screens(again, ev).values()), {"current"})
+        self.assertEqual(db_facts(self.data, ev)["problems"], [])
+
+    def test_unicode_data_dir(self):
+        self.data = Path(self.tmp.name) / "Kŕish dir" / "data"
+        srv = self.start()
+        ev = event_id(srv)
+        pid = preview_r01(srv, ev)
+        self.assertEqual(srv.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "u"},
+                                  operator=True)[0], 200)
+        srv.stop()
+        again = self.start()
+        self.assertEqual(again.call("GET", f"/api/events/{ev}/state", operator=True)[1]["head"], 2)
+
+    def test_E23_write_fails_http(self):
+        srv = self.start(fault="write_fails")
+        ev = event_id(srv)
+        pid = preview_r01(srv, ev)
+        status, res = srv.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "w"},
+                               operator=True)
+        self.assertEqual(status, 503)
+        self.assertIn("Nothing was published", res["reason"])
+        status, state = srv.call("GET", f"/api/events/{ev}/state", operator=True)
+        self.assertEqual((status, state["head"]), (200, 1))
+        lines = [ln for ln in srv.stderr().splitlines() if "disk is full" in ln]
+        self.assertEqual(len(lines), 1, srv.stderr())
+
+    def test_E24_random_kills(self):
+        seeds = range(50) if os.environ.get("WRONGDOOR_FULL") == "1" else range(5)
+        results = [run_kill_drill(seed, Path(self.tmp.name) / f"seed-{seed}") for seed in seeds]
+        ok = [r for r in results if r.head_ok and r.partial_writes == 0 and r.duplicate_revisions == 0 and r.same_port]
+        print(f"\nE24: {len(ok)}/{len(results)} recovered")
+        self.assertEqual(len(ok), len(results), [r for r in results if r not in ok])
+
+
+@dataclass(frozen=True)
+class KillResult:
+    seed: int
+    fault: str
+    head_ok: bool
+    partial_writes: int
+    duplicate_revisions: int
+    same_port: bool
+
+
+def run_kill_drill(seed: int, data_dir: Path) -> KillResult:
+    """Pick a fault point with random.Random(seed), crash there, restart, and check what survived."""
+    rng = random.Random(seed)
+    fault = rng.choice(KILL_FAULTS)
+    first = Server(data_dir)
+    ev, port = event_id(first), first.port
+    doors = {d["door"]: d for d in first.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+    pid = preview_r01(first, ev)
+    _, sheet = first.call("POST", f"/api/events/{ev}/sheets", {"door": B}, operator=True)
+    first.stop()
+    crashing = Server(data_dir, fault=fault)
+    try:
+        if fault in ("before_commit", "after_commit_before_response"):
+            crashing.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "k"}, operator=True)
+        elif fault == "mid_receipt":
+            report_all(crashing, ev, doors)
+        else:
+            crashing.call("POST", f"/api/events/{ev}/sheets/{sheet['sheet_id']}/events",
+                          {"action": "posted", "reason": "drill", "idem_key": "s"}, operator=True)
+    except OSError:
+        pass
+    crashed = crashing.died()
+    crashing.stop()
+    again = Server(data_dir)
+    try:
+        same_port = again.port == port and crashed
+        again.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "k"}, operator=True)
+        facts = db_facts(data_dir, ev)
+    finally:
+        again.stop()
+    return KillResult(seed, fault, facts["head"] == 2 and not facts["problems"], len(facts["problems"]),
+                      facts["dupes"], same_port)
+
+
+if __name__ == "__main__":
+    unittest.main()

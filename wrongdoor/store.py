@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -120,9 +122,27 @@ def _row_to_revision(row: sqlite3.Row) -> Revision:
     )
 
 
+FAULT_ENV = "WRONGDOOR_FAULT"
+KILL_FAULTS = ("before_commit", "after_commit_before_response", "mid_receipt", "mid_sheet_event")
+
+
 class Store:
     def __init__(self, path: Path):
         self.path = path
+
+    def fault(self, name: str) -> None:
+        """Crash-drill hook. Does nothing unless WRONGDOOR_FAULT names this point AND the data lives in
+        the system temp directory, so it can never fire on a real event's data."""
+        if os.environ.get(FAULT_ENV) != name:
+            return
+        try:
+            Path(self.path).resolve().relative_to(Path(tempfile.gettempdir()).resolve())
+        except ValueError:
+            return
+        if name == "write_fails":
+            raise sqlite3.OperationalError("database or disk is full")
+        if name in KILL_FAULTS:
+            os._exit(137)  # die exactly here: no commit, no cleanup, like a power cut
 
     @classmethod
     def open(cls, path: Path) -> "Store":
@@ -220,6 +240,7 @@ class Store:
         }
         self.chain_append(conn, event_id, "revisions", row)
         conn.execute("UPDATE events SET head=? WHERE id=?", (number, event_id))
+        self.fault("before_commit")
         return Revision(event_id, number, snapshot, tuple(closures), parent, source, reason, actor,
                         row["published_at"], idem_key, request_digest)
 

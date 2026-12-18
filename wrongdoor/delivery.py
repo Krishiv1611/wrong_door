@@ -163,6 +163,7 @@ def accept_receipt(store: Store, event_id: str, door: str, receipt: Dict[str, An
             "door_rev": rev if isinstance(rev, int) else None, "fingerprint": receipt.get("fingerprint"),
             "arrival_mono": mono, "verdict": verdict, "at": utc_now(),
         })
+        store.fault("mid_receipt")
     return verdict
 
 
@@ -258,6 +259,7 @@ def record_sheet_event(store: Store, event_id: str, sheet_id: str, action: str, 
             "idem_key": idem_key, "verdict": verdict, "via_desk": int(check_code is None),
             "desk_reason": desk_reason if check_code is None else None, "at": utc_now(),
         })
+        store.fault("mid_sheet_event")
     return verdict
 
 
