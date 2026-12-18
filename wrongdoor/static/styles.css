@@ -47,3 +47,10 @@ button { font: inherit; padding: .35rem .7rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .attendee main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
 .attendee .answer { font-size: 1.3rem; font-weight: 600; }
+.paper.stale { background: var(--amber-bg); color: var(--amber); font-weight: 700; }
+.paper.done { color: var(--green); font-weight: 600; }
+.incident.open { color: var(--amber); font-weight: 700; }
+.incident.done { color: var(--green); font-weight: 700; }
+.volunteer main { max-width: 36rem; margin: 0 auto; padding: 1rem; }
+.volunteer label { display: block; margin: .4rem 0; }
+.volunteer input, .volunteer select { font: inherit; padding: .3rem; width: 100%; }

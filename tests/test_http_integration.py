@@ -172,5 +172,64 @@ class SheetAndAttendeeTests(unittest.TestCase):
             self.assertIn(b"&lt;script&gt;alert(1)&lt;/script&gt;", page)
 
 
+class VolunteerTests(unittest.TestCase):
+    def setUp(self):
+        self.live = LiveServer()
+        sample, now = load_sample()
+        self.event = self.live.store.create_event("simulated-incident", sample, now)
+        self.hdr = self.live.operator_headers()
+        body = {"closures": [{"room": "UD2.120", "start": "2025-02-01T10:30:00+01:00",
+                              "end": "2025-02-01T11:00:00+01:00"}], "demands": {}}
+        _, prev = self.live.json("POST", f"/api/events/{self.event}/preview", body, headers=self.hdr)
+        self.live.json("POST", f"/api/events/{self.event}/publish", {"preview_id": prev["id"], "idem_key": "k"},
+                       headers=self.hdr)
+        _, link = self.live.json("POST", f"/api/events/{self.event}/volunteer-link", {}, headers=self.hdr)
+        self.token = link["url"].split("token=")[1]
+        self.vol = {"X-Volunteer-Token": self.token}
+
+    def tearDown(self):
+        self.live.close()
+
+    def test_tasks_never_expose_codes(self):
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        with self.live.store.read() as conn:
+            code = conn.execute("SELECT check_code FROM sheets").fetchone()[0]
+        status, body, _ = self.live.request("GET", f"/api/vol/{self.event}/tasks", headers=self.vol)
+        self.assertEqual(status, 200)
+        self.assertNotIn(code.encode(), body)
+        self.assertIn(b"UD2.218A", body)
+
+    def test_volunteer_sheet_flow_over_http(self):
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        with self.live.store.read() as conn:
+            code = conn.execute("SELECT check_code FROM sheets").fetchone()[0]
+        path = f"/api/vol/{self.event}/sheet"
+        status, res = self.live.json("POST", path, {"sheet_id": sheet["sheet_id"], "action": "posted", "code": "ZZZZ",
+                                                    "actor": "Sam", "idem_key": "v1"}, headers=self.vol)
+        self.assertEqual((status, res["verdict"]), (422, "rejected:code"))
+        self.assertIn("check the sheet in your hand", res["error"])
+        status, res = self.live.json("POST", path, {"sheet_id": sheet["sheet_id"], "action": "posted", "code": code,
+                                                    "actor": "Sam", "idem_key": "v2"}, headers=self.vol)
+        self.assertEqual((status, res["verdict"]), (200, "recorded"))
+        status, state = self.live.json("GET", f"/api/events/{self.event}/state", headers=self.hdr)
+        door = next(d for d in state["doors"] if d["door"] == B)
+        self.assertEqual(door["paper"]["kind"], "current")
+        self.assertIn("closed", state)
+
+    def test_volunteer_needs_token(self):
+        self.assertEqual(self.live.json("GET", f"/api/vol/{self.event}/tasks")[0], 403)
+        bad = {"X-Volunteer-Token": "nope"}
+        self.assertEqual(self.live.json("GET", f"/api/vol/{self.event}/tasks", headers=bad)[0], 403)
+
+    def test_screen_off_from_desk_and_volunteer(self):
+        status, _ = self.live.json("POST", f"/api/events/{self.event}/screen-off", {"door": B}, headers=self.hdr)
+        self.assertEqual(status, 204 if status == 204 else 200)
+        status, _ = self.live.json("POST", f"/api/vol/{self.event}/screen", {"door": B, "actor": "Sam"},
+                                   headers=self.vol)
+        self.assertEqual(status, 200)
+        _, state = self.live.json("GET", f"/api/events/{self.event}/state", headers=self.hdr)
+        self.assertTrue(next(d for d in state["doors"] if d["door"] == B)["screen_off_confirmed"])
+
+
 if __name__ == "__main__":
     unittest.main()

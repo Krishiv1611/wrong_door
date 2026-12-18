@@ -65,18 +65,36 @@ function renderState() {
     screen.className = `screen ${cls}`;
     screen.textContent = words;
     const paper = document.createElement("td");
-    paper.textContent = d.paper.kind === "none" ? "—" : d.paper.kind;
+    if (d.paper.stale.length) {
+      paper.className = "paper stale";
+      paper.textContent = `⚠ OLD SHEET STILL UP · ${d.paper.stale.join(", ")} · remove it`;
+    } else if (d.affected && d.covered) {
+      paper.className = "paper done";
+      paper.textContent = "Done";
+    } else if (d.paper.kind === "current") {
+      paper.textContent = `Sheet up (${d.paper.posted.join(", ")})`;
+    } else {
+      paper.textContent = "—";
+    }
+    if (d.screen_off_confirmed) { screen.textContent += " · covered/off"; }
     const act = document.createElement("td");
     const print = document.createElement("button");
     print.type = "button";
     print.textContent = "Print sheet";
     print.addEventListener("click", () => printSheet(d.door));
-    act.append(print);
+    const off = document.createElement("button");
+    off.type = "button";
+    off.textContent = "Screen covered/off";
+    off.addEventListener("click", async () => { await api("POST", `/api/events/${eventId}/screen-off`, { door: d.door }); refresh(); });
+    act.append(print, " ", off);
     tr.append(room, here, screen, paper, act);
     return tr;
   }));
   const last = state.history[state.history.length - 1];
   $("happening").textContent = state.head === 1 ? "Nothing has changed yet." : `Update ${last.update}: ${last.reason}`;
+  $("incident").textContent = state.head === 1 ? "" : (state.closed ? "All doors done" : "Not done yet");
+  $("incident").className = state.closed ? "incident done" : "incident open";
+  $("todo").replaceChildren(...state.actions.map((a) => { const li = document.createElement("li"); li.textContent = a; return li; }));
   if (!$("lose-room").options.length) {
     $("lose-room").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
   }
@@ -167,6 +185,11 @@ $("publish").addEventListener("click", async () => {
   $("publish-result").textContent = status === 200 ? `Published as update ${data.revision}.` : `${data.reason} `;
   if (status === 200) { $("publish").hidden = true; }
   await refresh();
+});
+
+$("volunteer").addEventListener("click", async () => {
+  const { data } = await api("POST", `/api/events/${eventId}/volunteer-link`, {});
+  window.open(data.url, "_blank");
 });
 
 $("advance").addEventListener("click", async () => {

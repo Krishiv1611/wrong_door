@@ -84,6 +84,9 @@ CREATE TABLE IF NOT EXISTS previews (
     id TEXT PRIMARY KEY, event_id TEXT NOT NULL, base_rev INTEGER NOT NULL, inputs_hash TEXT NOT NULL,
     event_time TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS volunteer_tokens (
+    token_hash TEXT PRIMARY KEY, event_id TEXT NOT NULL, created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 

@@ -36,6 +36,7 @@ STATIC_FILES: Dict[str, str] = {
     "/static/desk.js": "desk.js",
     "/static/sign.js": "sign.js",
     "/static/styles.css": "styles.css",
+    "/static/volunteer.js": "volunteer.js",
 }
 CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -233,16 +234,21 @@ def _state(app: "App", req: Request) -> Response:
     head = revs[-1]
     now = app.store.event_time(ev)
     mono = time.monotonic()
+    incident = delivery.incident_state(app.store, ev, mono)
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         card = views.door_card(revs, room_id, 1, now.date(), now=now)
-        screen = delivery.screen_status(app.store, ev, room_id, card.door_rev, mono)
+        ds = incident.doors[room_id]
+        screen = ds.screen
         doors.append({
             "door": room_id, "label": head.snapshot.rooms[room_id].label, "update": card.door_rev,
+            "has_screen": head.snapshot.rooms[room_id].has_screen,
             "here": [{"guid": x.guid, "title": x.title, "start": x.start.isoformat()} for x in card.here],
             "redirects": len(card.redirects) + card.more_count + sum(g.count for g in card.grouped),
             "screen": {"kind": screen.kind, "last_update": screen.last_door_rev, "age_s": screen.age_s},
-            "paper": {"kind": "none", "posted": [], "stale": []},
+            "paper": {"kind": ds.paper.kind, "posted": list(ds.paper.posted_sheets),
+                      "stale": list(ds.paper.stale_sheets)},
+            "screen_off_confirmed": ds.screen_off_confirmed, "covered": ds.covered, "affected": ds.affected,
         })
     sessions = [{"guid": x.guid, "title": x.title, "room": x.room, "start": x.start.isoformat(),
                  "end": x.end.isoformat(), "demand": x.demand, "demand_kind": x.demand_kind, "status": x.status}
@@ -251,7 +257,7 @@ def _state(app: "App", req: Request) -> Response:
         "event": ev, "name": info["name"], "head": head.number, "replay_now": info["replay_now"],
         "event_time": now.isoformat(), "closures": [
             {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
-        "doors": doors, "sessions": sessions,
+        "doors": doors, "sessions": sessions, "closed": incident.closed, "actions": list(incident.actions),
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
         "history": [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs],
     })
@@ -349,6 +355,76 @@ def _print_sheet(app: "App", req: Request) -> Response:
     return html_response(200, page)
 
 
+SHEET_MESSAGES = {
+    "rejected:code": "That code doesn't match {sheet}; check the sheet in your hand.",
+    "rejected:reason_required": "Say why you are recording this without the sheet's code.",
+    "rejected:unknown_sheet": "There is no sheet {sheet}. Check the ID printed at the top.",
+    "rejected:action": "A sheet can only be posted or removed.",
+}
+
+
+def _sheet_result(verdict: str, sheet_id: str) -> Response:
+    if verdict.startswith("rejected"):
+        return json_response(422, {"verdict": verdict, "error": SHEET_MESSAGES[verdict].format(sheet=sheet_id)})
+    return json_response(200, {"verdict": verdict})
+
+
+def _require_volunteer(app: "App", req: Request) -> str:
+    ev = req.params["event"]
+    if not delivery.volunteer_token_ok(app.store, ev, req.headers.get("x-volunteer-token", "")):
+        raise HTTPError(403, "This volunteer link is not valid for this event. Ask the desk for a new one.")
+    return ev
+
+
+def _volunteer_link(app: "App", req: Request) -> Response:
+    return json_response(200, {"url": delivery.create_volunteer_link(app.store, req.params["event"])})
+
+
+def _vol_tasks(app: "App", req: Request) -> Response:
+    ev = _require_volunteer(app, req)
+    incident = delivery.incident_state(app.store, ev, time.monotonic())
+    doors = [{"door": d, "paper": {"posted": list(s.paper.posted_sheets), "stale": list(s.paper.stale_sheets)},
+              "screen_needs_cover": s.affected and not s.covered and s.screen.kind != "current"}
+             for d, s in sorted(incident.doors.items())]
+    return json_response(200, {"tasks": list(incident.actions), "doors": doors, "closed": incident.closed})
+
+
+def _vol_sheet(app: "App", req: Request) -> Response:
+    ev = _require_volunteer(app, req)
+    body = req.json()
+    sheet_id = str(body.get("sheet_id") or "").strip().upper().replace("S-", "S-", 1)
+    actor = str(body.get("actor") or "volunteer")[:80]
+    verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), actor,
+                                         str(body.get("idem_key") or ""), str(body.get("code") or ""))
+    return _sheet_result(verdict, sheet_id)
+
+
+def _vol_screen(app: "App", req: Request) -> Response:
+    ev = _require_volunteer(app, req)
+    body = req.json()
+    door = str(body.get("door") or "")
+    if door not in app.store.head(ev).snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    delivery.confirm_screen_off(app.store, ev, door, str(body.get("actor") or "volunteer")[:80])
+    return json_response(200, {"ok": True})
+
+
+def _desk_sheet_event(app: "App", req: Request) -> Response:
+    ev, sheet_id, body = req.params["event"], req.params["sheet"], req.json()
+    verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), "desk",
+                                         str(body.get("idem_key") or ""), None, str(body.get("reason") or ""))
+    return _sheet_result(verdict, sheet_id)
+
+
+def _desk_screen_off(app: "App", req: Request) -> Response:
+    ev, body = req.params["event"], req.json()
+    door = str(body.get("door") or "")
+    if door not in app.store.head(ev).snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    delivery.confirm_screen_off(app.store, ev, door, "desk")
+    return json_response(200, {"ok": True})
+
+
 def _wall(app: "App", req: Request) -> Response:
     """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
     ev = req.params["event"]
@@ -376,6 +452,13 @@ ROUTES: List[Route] = [
     Route("GET", "/t/{guid}", _talk, "public", True),
     Route("POST", "/api/events/{event}/sheets", _create_sheet, "operator", False),
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
+    Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
+    Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),
+    Route("POST", "/api/events/{event}/volunteer-link", _volunteer_link, "operator", False),
+    Route("GET", "/volunteer", _page("volunteer.html"), "public", True),
+    Route("GET", "/api/vol/{event}/tasks", _vol_tasks, "volunteer", True),
+    Route("POST", "/api/vol/{event}/sheet", _vol_sheet, "volunteer", True),
+    Route("POST", "/api/vol/{event}/screen", _vol_screen, "volunteer", True),
     Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
     Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),

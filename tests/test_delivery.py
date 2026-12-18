@@ -112,3 +112,163 @@ class DeliveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SheetLifecycleTests(unittest.TestCase):
+    """Sheets, screens and derived incident closure (spec §3), on the sandbox after R01 (update 2)."""
+
+    def setUp(self):
+        from tests.scenarios import A, C, D, GO, ICEBERG, SPEGEL
+        from wrongdoor.publish import preview_closure, publish
+        from tests.scenarios import close
+        from tests.helpers import t
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.open(Path(self.tmp.name) / "wd.db")
+        sample, now = load_sample()
+        self.event = self.store.create_event("simulated-incident", sample, now)
+        self.doors = [A, B, C, D]
+        self.bindings = {d: delivery.bind_door(self.store, self.event, d)[0] for d in self.doors}
+        self.mono = 100.0
+        self.report_all()  # every door reports update 1
+        p = preview_closure(self.store, self.event, [close(A)], {}, t("10:20"))
+        publish(self.store, self.event, p.id, "k-r01", "d", "desk", t("10:20"))
+        self.ids = (GO, SPEGEL, ICEBERG)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def report(self, door):
+        revs = self.store.revisions(self.event)
+        card = door_card(revs, door, 1, date(2025, 2, 1))
+        self.mono += 0.1
+        issued = delivery.issue_card(self.store, self.event, door, self.bindings[door], card,
+                                     card_fingerprint(card), self.mono)
+        body = {"binding": self.bindings[door], "epoch": issued.epoch, "serve_seq": issued.serve_seq,
+                "door_rev": issued.door_rev, "fingerprint": issued.fingerprint}
+        return delivery.accept_receipt(self.store, self.event, door, body, self.mono + 0.1)
+
+    def report_all(self, skip=()):
+        for d in self.doors:
+            if d not in skip:
+                self.assertEqual(self.report(d), "counted")
+
+    def state(self):
+        self.mono += 0.1
+        return delivery.incident_state(self.store, self.event, self.mono)
+
+    def sheet(self, door=B):
+        from wrongdoor.views import door_rev as dr
+        return delivery.create_sheet(self.store, self.event, door, dr(self.store.revisions(self.event), door, 1),
+                                     self.mono)
+
+    def post(self, ticket, action="posted", key=None, code="__right__"):
+        return delivery.record_sheet_event(self.store, self.event, ticket.sheet_id, action, "vol:sam",
+                                           key or f"{ticket.sheet_id}:{action}:{self.mono}",
+                                           ticket.check_code if code == "__right__" else code)
+
+    def test_E08_print_does_nothing(self):
+        self.sheet()
+        self.assertEqual(self.state().doors[B].paper.kind, "none")
+
+    def test_posted_current(self):
+        ticket = self.sheet()
+        self.assertEqual(ticket.sheet_id, "S-UD2.218A-2-01")
+        self.assertEqual(self.post(ticket), "recorded")
+        paper = self.state().doors[B].paper
+        self.assertEqual((paper.kind, paper.posted_sheets), ("current", ("S-UD2.218A-2-01",)))
+
+    def test_E18_two_sheets(self):
+        from tests.scenarios import A
+        old = self.sheet()
+        self.post(old)
+        self._rev3()
+        new = self.sheet()
+        self.assertEqual(new.sheet_id, "S-UD2.218A-3-01")
+        self.post(new)
+        self.post(new, "removed")
+        paper = self.state().doors[B].paper
+        self.assertEqual((paper.kind, paper.stale_sheets), ("stale_present", ("S-UD2.218A-2-01",)))
+        self.assertEqual(self.post(old, key="again"), "duplicate")
+        self.assertIsNotNone(A)
+
+    def _rev3(self):
+        from dataclasses import replace
+        from tests.scenarios import A, B as door_b, GO, close
+        head = self.store.head(self.event)
+        rev3 = replace(head.snapshot, sessions={**head.snapshot.sessions,
+                                                GO: replace(head.snapshot.sessions[GO], room=A)})
+        with self.store.transaction() as conn:
+            self.store.append_revision(conn, self.event, rev3, (close(door_b),), 2, "test", "reopen A, close B",
+                                       "desk", "k-r12", "d")
+
+    def test_duplicate_post_idempotent(self):
+        ticket = self.sheet()
+        self.assertEqual(self.post(ticket, key="same"), "recorded")
+        self.assertEqual(self.post(ticket, key="same"), "duplicate")
+
+    def test_E19_sheet_does_not_cover_live_behind_screen(self):
+        ticket = self.sheet()
+        self.post(ticket)
+        st = self.state().doors[B]
+        self.assertEqual((st.screen.kind, st.covered), ("behind", False))
+        delivery.confirm_screen_off(self.store, self.event, B, "vol:sam")
+        st = self.state().doors[B]
+        self.assertEqual((st.screen_off_confirmed, st.covered), (True, True))
+        self.assertEqual(self.report(B), "counted")  # the screen reports again: confirmation ends
+        self.assertFalse(self.state().doors[B].screen_off_confirmed)
+
+    def test_closed_only_when_all_covered_and_no_stale(self):
+        # Stage 2: B paused before publish → B owes update 2.
+        self.report_all(skip=(B,))
+        s = self.state()
+        self.assertEqual((s.doors[B].screen.kind, s.closed), ("behind", False))
+        old = self.sheet()                      # printing changes nothing
+        self.assertFalse(self.state().closed)
+        # Stage 3: reopen A and close B in one publish; B still dark; the old sheet is posted late.
+        self._rev3()
+        self.report_all(skip=(B,))
+        self.post(old)
+        s = self.state()
+        self.assertEqual((s.doors[B].paper.kind, s.closed), ("stale_present", False))
+        self.assertTrue(any("S-UD2.218A-2-01" in a and "Remove" in a for a in s.actions), s.actions)
+        # B reconnects and reports update 3; the stale sheet still blocks closure.
+        self.assertEqual(self.report(B), "counted")
+        s = self.state()
+        self.assertEqual((s.doors[B].screen.kind, s.closed), ("current", False))
+        # The volunteer removes the old sheet → closed, derived.
+        self.assertEqual(self.post(old, "removed"), "recorded")
+        self.assertTrue(self.state().closed)
+
+    def test_E21_wrong_code_rejected(self):
+        old = self.sheet()
+        self.post(old)
+        self._rev3()
+        self.report_all()
+        self.assertEqual(self.post(old, "removed", code="ZZZZ"), "rejected:code")
+        s = self.state()
+        self.assertEqual((s.doors[B].paper.kind, s.closed), ("stale_present", False))
+        with self.store.read() as conn:
+            verdicts = [r[0] for r in conn.execute("SELECT verdict FROM sheet_events ORDER BY id")]
+        self.assertEqual(verdicts, ["recorded", "rejected:code"])
+
+    def test_E21_right_code_removes(self):
+        old = self.sheet()
+        self.post(old)
+        self._rev3()
+        self.report_all()
+        typed = f"{old.check_code[:2].lower()} {old.check_code[2:].lower()}"
+        self.assertEqual(self.post(old, "removed", code=typed), "recorded")
+        self.assertEqual(self.state().doors[B].paper.kind, "none")
+        self.assertTrue(self.state().closed)
+
+    def test_E21_desk_override_needs_reason(self):
+        old = self.sheet()
+        self.post(old)
+        no_reason = delivery.record_sheet_event(self.store, self.event, old.sheet_id, "removed", "desk", "d1", None)
+        self.assertEqual(no_reason, "rejected:reason_required")
+        ok = delivery.record_sheet_event(self.store, self.event, old.sheet_id, "removed", "desk", "d2", None,
+                                         desk_reason="volunteer phoned it in")
+        self.assertEqual(ok, "recorded")
+        labels = [h["label"] for h in delivery.sheet_history(self.store, self.event, old.sheet_id)]
+        self.assertIn("removed · marked at the desk without the code", labels)

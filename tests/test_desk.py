@@ -10,7 +10,7 @@ from wrongdoor.delivery import SCREEN_KINDS
 from wrongdoor.fixtures import load_sample
 
 STATIC = Path(__file__).resolve().parent.parent / "wrongdoor" / "static"
-UI_FILES = ["desk.html", "desk.js", "sign.html", "sign.js", "wall.html"]
+UI_FILES = ["desk.html", "desk.js", "sign.html", "sign.js", "wall.html", "volunteer.html", "volunteer.js"]
 BANNED = ["door_rev", "epoch", "serve_seq", "ledger", "binding", "fingerprint"]
 
 

@@ -17,7 +17,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from wrongdoor import rules
 from wrongdoor.store import Store, utc_now
@@ -187,3 +187,177 @@ def screen_status(store: Store, event_id: str, door: str, current_door_rev: int,
         return ScreenStatus("no_contact", row["door_rev"], age)
     kind = "current" if row["door_rev"] == current_door_rev else "behind"
     return ScreenStatus(kind, row["door_rev"], age)
+
+
+# ---------------------------------------------------------------- volunteers
+
+
+def create_volunteer_token(store: Store, event_id: str) -> str:
+    token = secrets.token_urlsafe(24)
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO volunteer_tokens (token_hash, event_id, created_at) VALUES (?, ?, ?)",
+                     (_hash_token(token), event_id, utc_now()))
+    return token
+
+
+def create_volunteer_link(store: Store, event_id: str) -> str:
+    """A local URL for the volunteer view, with its token in the #fragment (never sent to the server)."""
+    return f"/volunteer#event={event_id}&token={create_volunteer_token(store, event_id)}"
+
+
+def volunteer_token_ok(store: Store, event_id: str, token: str) -> bool:
+    if not token:
+        return False
+    with store.read() as conn:
+        row = conn.execute("SELECT event_id FROM volunteer_tokens WHERE token_hash=?",
+                           (_hash_token(token),)).fetchone()
+    return row is not None and row["event_id"] == event_id
+
+
+# ---------------------------------------------------------------- sheets and screens
+
+
+def _normalise_code(code: str) -> str:
+    return "".join(code.split()).upper()
+
+
+def _sheet_state(conn: Any, event_id: str, sheet_id: str) -> Optional[str]:
+    row = conn.execute("SELECT action FROM sheet_events WHERE event_id=? AND sheet_id=? AND verdict='recorded' "
+                       "ORDER BY chain_seq DESC LIMIT 1", (event_id, sheet_id)).fetchone()
+    return row["action"] if row else None
+
+
+def record_sheet_event(store: Store, event_id: str, sheet_id: str, action: str, actor: str, idem_key: str,
+                       check_code: Optional[str], desk_reason: Optional[str] = None) -> str:
+    """Record a sheet being posted or removed. Returns recorded, duplicate, or rejected:<why>.
+
+    A report counts only with the code printed on the sheet (K4), so a mis-tap on the wrong
+    row, or someone who never held the sheet, cannot close an incident. The desk may record
+    without the code only with a reason, and the event is marked as such.
+    """
+    if action not in ("posted", "removed"):
+        return "rejected:action"
+    with store.transaction() as conn:
+        sheet = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=?", (event_id, sheet_id)).fetchone()
+        if sheet is None:
+            verdict = "rejected:unknown_sheet"
+        elif idem_key and conn.execute(
+                "SELECT 1 FROM sheet_events WHERE event_id=? AND sheet_id=? AND idem_key=? AND verdict='recorded'",
+                (event_id, sheet_id, idem_key)).fetchone():
+            return "duplicate"
+        elif check_code is None and not (desk_reason or "").strip():
+            verdict = "rejected:reason_required"
+        elif check_code is not None and _normalise_code(check_code) != sheet["check_code"]:
+            verdict = "rejected:code"
+        elif _sheet_state(conn, event_id, sheet_id) == action:
+            return "duplicate"
+        else:
+            verdict = "recorded"
+        store.chain_append(conn, event_id, "sheet_events", {
+            "event_id": event_id, "sheet_id": sheet_id, "action": action, "actor": actor,
+            "idem_key": idem_key, "verdict": verdict, "via_desk": int(check_code is None),
+            "desk_reason": desk_reason if check_code is None else None, "at": utc_now(),
+        })
+    return verdict
+
+
+def sheet_history(store: Store, event_id: str, sheet_id: str) -> List[Dict[str, Any]]:
+    with store.read() as conn:
+        rows = conn.execute("SELECT * FROM sheet_events WHERE event_id=? AND sheet_id=? ORDER BY chain_seq",
+                            (event_id, sheet_id)).fetchall()
+    out = []
+    for r in rows:
+        label = r["action"]
+        if r["verdict"] != "recorded":
+            label += f" · refused ({r['verdict'].split(':', 1)[-1]})"
+        elif r["via_desk"]:
+            label += " · marked at the desk without the code"
+        out.append({"label": label, "actor": r["actor"], "at": r["at"], "reason": r["desk_reason"]})
+    return out
+
+
+def confirm_screen_off(store: Store, event_id: str, door: str, actor: str) -> None:
+    """A person says this door's screen is covered or switched off. Holds until the screen reports again."""
+    with store.transaction() as conn:
+        store.chain_append(conn, event_id, "screen_states", {
+            "event_id": event_id, "door": door, "state": "off", "actor": actor, "at": utc_now()})
+
+
+# ---------------------------------------------------------------- derived incident state
+
+
+@dataclass(frozen=True)
+class PaperStatus:
+    kind: str  # none, current, stale_present
+    posted_sheets: Tuple[str, ...]
+    stale_sheets: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DoorState:
+    screen: ScreenStatus
+    paper: PaperStatus
+    screen_off_confirmed: bool
+    covered: bool
+    affected: bool = False
+    door_rev: int = 1
+
+
+@dataclass(frozen=True)
+class IncidentState:
+    doors: Mapping[str, DoorState]
+    closed: bool
+    actions: Tuple[str, ...]
+
+
+def _paper(conn: Any, event_id: str, door: str, door_rev: int) -> PaperStatus:
+    sheets = conn.execute("SELECT sheet_id, door_rev FROM sheets WHERE event_id=? AND door=? ORDER BY sheet_id",
+                          (event_id, door)).fetchall()
+    posted = [(s["sheet_id"], s["door_rev"]) for s in sheets if _sheet_state(conn, event_id, s["sheet_id"]) == "posted"]
+    stale = tuple(sid for sid, rev in posted if rev < door_rev)
+    current = any(rev == door_rev for _, rev in posted)
+    kind = "stale_present" if stale else "current" if current else "none"
+    return PaperStatus(kind, tuple(sid for sid, _ in posted), stale)
+
+
+def _screen_off(conn: Any, event_id: str, door: str) -> bool:
+    off = conn.execute("SELECT MAX(chain_seq) AS s FROM screen_states WHERE event_id=? AND door=? AND state='off'",
+                       (event_id, door)).fetchone()["s"]
+    if off is None:
+        return False
+    seen = conn.execute("SELECT MAX(chain_seq) AS s FROM receipts WHERE event_id=? AND door=? AND verdict='counted'",
+                        (event_id, door)).fetchone()["s"]
+    return seen is None or off > seen
+
+
+def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int = 1) -> IncidentState:
+    """Derive, never declare: is every affected door covered, with no stale sheet anywhere?"""
+    from wrongdoor import views  # local import: views is a pure projection layer above the store
+
+    revs = store.revisions(event_id)
+    head = revs[-1]
+    doors: Dict[str, DoorState] = {}
+    actions: List[str] = []
+    with store.read() as conn:
+        for door in sorted(head.snapshot.rooms):
+            rev = views.door_rev(revs, door, baseline_rev)
+            screen = screen_status(store, event_id, door, rev, mono)
+            paper = _paper(conn, event_id, door, rev)
+            off = _screen_off(conn, event_id, door)
+            has_screen = head.snapshot.rooms[door].has_screen
+            current_sheet = paper.kind == "current" or (
+                paper.kind == "stale_present" and len(paper.posted_sheets) > len(paper.stale_sheets))
+            covered = (screen.kind == "current" and has_screen) or (current_sheet and (off or not has_screen))
+            affected = rev > baseline_rev
+            doors[door] = DoorState(screen, paper, off, covered, affected, rev)
+            for sid in paper.stale_sheets:
+                actions.append(f"Remove old sheet {sid} at {door}")
+            if affected and not covered:
+                if has_screen and screen.kind != "current":
+                    actions.append(f"{door}: the screen hasn't shown update {rev}. Cover it or switch it off, "
+                                   "and post a current sheet")
+                elif not has_screen:
+                    actions.append(f"{door}: post a sheet for update {rev}")
+    any_stale = any(d.paper.stale_sheets for d in doors.values())
+    closed = all(d.covered for d in doors.values() if d.affected) and not any_stale
+    return IncidentState(doors, closed, tuple(actions))
