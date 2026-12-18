@@ -30,3 +30,19 @@ jobs:
         shell: bash
         run: |
           if grep -q "^Ran 0 tests" test-output.txt; then echo "No tests were collected"; exit 1; fi
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dev tools
+        run: |
+          python -m pip install --quiet -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Browser tests (E17, E22, classify parity, hidden tab)
+        env:
+          WRONGDOOR_E2E: "1"
+        run: python -m unittest discover -s tests/e2e -t . -v

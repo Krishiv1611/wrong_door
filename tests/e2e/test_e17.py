@@ -1,0 +1,190 @@
+"""E17 and the lost-contact banner in a real browser (dev and CI only).
+
+Run: WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v
+(needs requirements-dev.txt and `python -m playwright install chromium`)
+"""
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tests.test_drills import Server  # noqa: E402
+
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ImportError:  # pragma: no cover - the e2e job installs it
+    sync_playwright = None
+
+B = "UD2.218A"
+
+
+@unittest.skipIf(sync_playwright is None or os.environ.get("WRONGDOOR_E2E") != "1",
+                 "optional: browser tests run with WRONGDOOR_E2E=1 and playwright installed")
+class BrowserE17(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = Path(self.tmp.name) / "data"
+        self.servers = []
+        self.context = self.browser.new_context(viewport={"width": 1400, "height": 1000})
+        self.page = self.context.new_page()
+
+    def tearDown(self):
+        self.context.close()
+        for s in self.servers:
+            s.stop()
+        self.tmp.cleanup()
+
+    def start(self, **kw):
+        srv = Server(self.data, **kw)
+        self.servers.append(srv)
+        return srv
+
+    def row(self, door):
+        return self.page.locator("#doors tr", has=self.page.locator("th", has_text=door))
+
+    def sign(self, door):
+        return self.page.frame_locator("#wall-frame").frame_locator(f'iframe[title="Sign for {door}"]')
+
+    def tile_button(self, door):
+        return self.page.frame_locator("#wall-frame").locator(".wall-tile", has_text=door).get_by_role("button")
+
+    def test_e17(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        # 1-2. Pause B, then preview and publish the R01 repair (update 2).
+        self.tile_button(B).click()
+        expect(self.tile_button(B)).to_have_text("Resume")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)")
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.")
+        expect(self.row(B)).to_contain_text("Screen hasn't updated (last: update 1)", timeout=10000)
+        # 3. Print S-B-2-01; read its check code from the print view.
+        with page.expect_popup() as pop:
+            self.row(B).get_by_role("button", name="Print sheet").click()
+        sheet = pop.value
+        sheet_id = sheet.locator(".sheet-id").inner_text()
+        code = sheet.locator(".sheet-code").inner_text()
+        self.assertEqual(sheet_id, "S-UD2.218A-2-01")
+        self.assertRegex(code, r"^[2-9A-HJKMNP-Z]{4}$")
+        # 4. Reopen A and close B in one publish (update 3).
+        page.locator("#lose-open").click()
+        page.locator("#lose-room").select_option(B)
+        page.locator("#reopen input[value='UD2.120']").check()
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-moves")).to_contain_text("UD2.218A → UD2.120")
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 3.")
+        # 5. The volunteer reports S-B-2-01 posted, using the code: the desk shows it amber, never green.
+        with page.expect_popup() as vpop:
+            page.locator("#volunteer").click()
+        vol = vpop.value
+        vol.locator("#actor").fill("Sam")
+        vol.locator("#sheet-id").fill(sheet_id)
+        vol.locator("#code").fill(code.lower())
+        vol.get_by_role("button", name="I put it up").click()
+        expect(vol.locator("#sheet-result")).to_have_text("Recorded. Thank you.")
+        expect(self.row(B)).to_contain_text("OLD SHEET STILL UP · S-UD2.218A-2-01 · remove it", timeout=10000)
+        expect(page.locator("#incident")).to_have_text("Not done yet")
+        # 6. Resume B: it shows update 3 with both directions; the incident is still not closed.
+        self.tile_button(B).click()
+        sign = self.sign(B)
+        expect(sign.locator("#unavailable")).to_contain_text("THIS ROOM IS UNAVAILABLE 10:30–11:00", timeout=10000)
+        expect(sign.locator("#directions")).to_contain_text("Looking for The state of Go? Go to UD2.120 · 10:30")
+        expect(sign.locator("#directions")).to_contain_text("Spegel? Go to UB5.132 · 10:30")
+        expect(sign.locator("#meta")).to_contain_text("Update 3")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=10000)
+        expect(page.locator("#incident")).to_have_text("Not done yet")
+        expect(self.sign("UD2.120").locator("#directions")).not_to_contain_text("The state of Go")
+        # 7. The volunteer removes the sheet: closed, derived.
+        vol.locator("#code").fill(code)
+        vol.get_by_role("button", name="I took it down").click()
+        expect(page.locator("#incident")).to_have_text("All doors done", timeout=10000)
+        # 8-9. Kill the server mid-receipt; restart on the same port; doors report again; closed again.
+        srv.stop()
+        expect(page.locator("#lost")).to_be_visible(timeout=10000)
+        again = self.start()
+        self.assertEqual(again.port, srv.port)
+        expect(page.locator("#lost")).to_be_hidden(timeout=10000)
+        expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+
+    def test_E22_lost_contact_banner(self):
+        srv = self.start()
+        self.page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        srv.stop()
+        banner = self.page.locator("#lost")
+        expect(banner).to_be_visible(timeout=5000)
+        expect(banner).to_contain_text("Lost contact with Wrong Door")
+        expect(banner).to_contain_text("python -m wrongdoor")
+        self.start()
+        expect(banner).to_be_hidden(timeout=5000)
+        self.assertTrue(re.search(r"/desk$", self.page.url))  # no reload: the key fragment was removed once
+
+    def test_sign_classify_matches_python(self):
+        """sign.js mirrors views.classify on the R01 and R12 cards at several event times."""
+        import json
+        from datetime import date, datetime, timedelta, timezone
+
+        from tests.test_views import r01_revs, revs_of, moved, close, A as RA, B as RB
+        from wrongdoor.views import card_to_dict, classify, door_card
+
+        base, rev2, revs = r01_revs()
+        rev3 = moved(rev2, **{"10fe3dac-5ae0-526e-b23a-e5fac70816ee": RA})
+        r12 = revs_of((base, []), (rev2, [close(RA)]), (rev3, [close(RB)]))
+        srv = self.start()
+        self.page.goto(f"http://127.0.0.1:{srv.port}/sign")
+        tz = timezone(timedelta(hours=1))
+        for revisions in (revs, r12):
+            for door in (RA, RB, "UB5.132", "UA2.220"):
+                card = door_card(revisions, door, 1, date(2025, 2, 1))
+                for hhmm in ("10:20", "10:30", "10:45", "11:00", "11:30"):
+                    t = datetime(2025, 2, 1, int(hhmm[:2]), int(hhmm[3:]), tzinfo=tz)
+                    now_on, nxt = classify(card, t)
+                    want = [now_on.guid if now_on else None, nxt.guid if nxt else None]
+                    got = self.page.evaluate(
+                        """async ([card, ms]) => {
+                            const m = await import("/static/sign.js");
+                            const [a, b] = m.classify(card, ms);
+                            return [a ? a.guid : null, b ? b.guid : null];
+                        }""", [json.loads(json.dumps(card_to_dict(card))), t.timestamp() * 1000])
+                    self.assertEqual(got, want, f"{door} at {hhmm}")
+
+    def test_hidden_tab_return_hides_directions_until_fresh(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#try-go").click()
+        page.locator("#publish").click()
+        sign = self.sign(B)
+        expect(sign.locator("#directions")).to_contain_text("Go to UB5.132", timeout=10000)
+        srv.stop()  # no fresh card can arrive now
+        frame = next(f for f in page.frames if "door=UD2.218A" in f.url)
+        frame.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(sign.locator("#stale")).to_be_visible(timeout=3000)
+        expect(sign.locator("#directions")).to_have_text("")
+        self.start()
+        expect(sign.locator("#stale")).to_be_hidden(timeout=10000)
+        expect(sign.locator("#directions")).to_contain_text("Go to UB5.132")
+
+
+if __name__ == "__main__":
+    unittest.main()
