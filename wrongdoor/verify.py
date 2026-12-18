@@ -41,8 +41,9 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "e17_http": ["tests.test_e17_http"],
     "security": ["tests.test_security"],
     "wording": ["tests.test_desk"],
+    "sequences": ["tests.test_sequences"],
 }
-DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "load", "security", "wording"]
+DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "load", "security", "wording"]
 
 
 @dataclass(frozen=True)

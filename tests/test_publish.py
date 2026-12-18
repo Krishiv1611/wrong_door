@@ -27,7 +27,7 @@ class FailingStore(Store):
 class PublishTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.store = FailingStore.open(Path(self.tmp.name) / "wd.db")
+        self.store = FailingStore.open(Path(self.tmp.name) / "wd.db", durable=False)
         sample, now = load_sample()
         self.event = self.store.create_event("simulated-incident", sample, now)
 

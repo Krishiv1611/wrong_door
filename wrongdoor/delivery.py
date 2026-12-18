@@ -169,18 +169,24 @@ def accept_receipt(store: Store, event_id: str, door: str, receipt: Dict[str, An
 
 def screen_status(store: Store, event_id: str, door: str, current_door_rev: int, mono: float) -> ScreenStatus:
     """What the desk may claim about one door's screen."""
-    binding = active_binding(store, event_id, door)
-    if binding is None:
-        return ScreenStatus("unassigned", None, None)
-    epoch = current_epoch()
     with store.read() as conn:
-        row = conn.execute(
-            "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
-            "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
-            "AND r.verdict='counted' ORDER BY r.serve_seq DESC LIMIT 1", (binding, epoch)).fetchone()
-        earlier = conn.execute(
-            "SELECT 1 FROM receipts WHERE event_id=? AND door=? AND verdict='counted' AND epoch<>? LIMIT 1",
-            (event_id, door, epoch)).fetchone()
+        return _screen_status(conn, event_id, door, current_door_rev, mono)
+
+
+def _screen_status(conn: Any, event_id: str, door: str, current_door_rev: int, mono: float) -> ScreenStatus:
+    active = conn.execute("SELECT id FROM bindings WHERE event_id=? AND door=? AND active=1",
+                          (event_id, door)).fetchone()
+    if active is None:
+        return ScreenStatus("unassigned", None, None)
+    binding = active["id"]
+    epoch = current_epoch()
+    row = conn.execute(
+        "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
+        "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
+        "AND r.verdict='counted' ORDER BY r.serve_seq DESC LIMIT 1", (binding, epoch)).fetchone()
+    earlier = conn.execute(
+        "SELECT 1 FROM receipts WHERE event_id=? AND door=? AND verdict='counted' AND epoch<>? LIMIT 1",
+        (event_id, door, epoch)).fetchone()
     if row is None:
         return ScreenStatus("unknown_since_restart" if earlier else "waiting", None, None)
     age = mono - row["issued_mono"]
@@ -343,7 +349,7 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
     with store.read() as conn:
         for door in sorted(head.snapshot.rooms):
             rev = views.door_rev(revs, door, baseline_rev)
-            screen = screen_status(store, event_id, door, rev, mono)
+            screen = _screen_status(conn, event_id, door, rev, mono)
             paper = _paper(conn, event_id, door, rev)
             off = _screen_off(conn, event_id, door)
             has_screen = head.snapshot.rooms[door].has_screen

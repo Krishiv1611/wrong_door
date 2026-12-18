@@ -116,6 +116,18 @@ class CasebookTests(unittest.TestCase):
         held = repair(scenario(changes={GO: {"status": "held"}}), [close(A), close(B)], NOW)
         self.assertEqual((held.kind, moves(held)), ("plan_minimal", {(SPEGEL, C), (ICEBERG, D)}))
 
+    def test_held_talk_keeps_its_room(self):
+        """Found by SEQ01 seed 0: a held talk is paused, not gone; nothing may be moved on top of it."""
+        out = repair(scenario(changes={ICEBERG: {"status": "held"}}), [close(A)], NOW)
+        # Go needs UD2.218A; Spegel could only go to UB5.132, which held Iceberg still occupies.
+        self.assertEqual((out.kind, out.moves), ("impossible", ()))
+        lighter = repair(scenario({SPEGEL: 250}, changes={ICEBERG: {"status": "held"}}), [close(A)], NOW)
+        self.assertNotIn(C, {m.to_room for m in lighter.moves})
+
+    def test_held_talk_in_closed_room_is_valid(self):
+        from wrongdoor.schedule import validate
+        self.assertEqual(validate(scenario(changes={GO: {"status": "held"}}), [close(A)]), [])
+
     def test_R22(self):
         x = talk("x-in-e-prime", "UB4.136", "10:30", "11:00", 310)
         out = repair(scenario(rooms=[Room("UB4.136", "E prime", 320)], sessions=[x]), [close(A)], NOW)
@@ -172,7 +184,7 @@ class SecondChangeTests(unittest.TestCase):
         from wrongdoor.store import Store
 
         self.tmp = tempfile.TemporaryDirectory()
-        self.store = Store.open(Path(self.tmp.name) / "wd.db")
+        self.store = Store.open(Path(self.tmp.name) / "wd.db", durable=False)
         sample, _ = load_sample()
         self.event = self.store.create_event("simulated-incident", sample, NOW)
 

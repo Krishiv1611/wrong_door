@@ -56,8 +56,13 @@ def brute_force_min_moves(rooms, sessions, closures, now, notice) -> Optional[in
     best: List[Optional[int]] = [None]
     chosen: Dict[int, str] = {}
 
+    held = [x for x in sessions if x.status == "held"]
+
     def clashes(i: int, room_id: str) -> bool:
         x = live[i]
+        for h in held:  # a held talk keeps its room
+            if h.room == room_id and x.start < h.end and h.start < x.end:
+                return True
         for j, other_room in chosen.items():
             y = live[j]
             if other_room == room_id and x.start < y.end and y.start < x.end:

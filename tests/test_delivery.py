@@ -13,7 +13,7 @@ from wrongdoor.views import card_fingerprint, door_card
 class DeliveryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.store = Store.open(Path(self.tmp.name) / "wd.db")
+        self.store = Store.open(Path(self.tmp.name) / "wd.db", durable=False)
         sample, now = load_sample()
         self.event = self.store.create_event("simulated-incident", sample, now)
         self.binding, _ = delivery.bind_door(self.store, self.event, B)
@@ -124,7 +124,7 @@ class SheetLifecycleTests(unittest.TestCase):
         from tests.helpers import t
 
         self.tmp = tempfile.TemporaryDirectory()
-        self.store = Store.open(Path(self.tmp.name) / "wd.db")
+        self.store = Store.open(Path(self.tmp.name) / "wd.db", durable=False)
         sample, now = load_sample()
         self.event = self.store.create_event("simulated-incident", sample, now)
         self.doors = [A, B, C, D]

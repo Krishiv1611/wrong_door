@@ -15,7 +15,7 @@ from wrongdoor.web import make_server
 class LiveServer:
     def __init__(self, extra_routes=(), store: Optional[Store] = None):
         self._tmp = tempfile.TemporaryDirectory()
-        self.store = store or Store.open(Path(self._tmp.name) / "data" / "wrongdoor.db")
+        self.store = store or Store.open(Path(self._tmp.name) / "data" / "wrongdoor.db", durable=False)
         self.server = make_server(self.store, 0, False, extra_routes=extra_routes)
         self.port = self.server.server_address[1]
         self.app = self.server.app

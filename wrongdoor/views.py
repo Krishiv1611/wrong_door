@@ -161,7 +161,8 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
 
 
 def _content_key(revs: Sequence[Revision], door: str, baseline_rev: int) -> str:
-    return canonical_json(_jsonable(_build(revs, door, baseline_rev, None, None)))
+    # Frozen dataclasses, tuples and datetimes have a stable repr: a cheap, exact comparison key.
+    return repr(_build(revs, door, baseline_rev, None, None))
 
 
 def door_rev(revs: Sequence[Revision], door: str, baseline_rev: Optional[int] = None) -> int:

@@ -170,7 +170,7 @@ class ReportTests(unittest.TestCase):
         from wrongdoor.views import report
 
         with tempfile.TemporaryDirectory() as tmp:
-            store = Store.open(Path(tmp) / "wd.db")
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
             sample, now = load_sample()
             ev = store.create_event("simulated-incident", sample, now)
             publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "r2", "d", "desk", now)

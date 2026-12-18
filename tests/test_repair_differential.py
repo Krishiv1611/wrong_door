@@ -32,7 +32,7 @@ def make_instance(rng: random.Random):
             sessions.append(Session(
                 guid=f"s{i}", title=f"s{i}", room=room.id, start=start, end=end,
                 demand=rng.randint(10, room.seats), demand_kind="given",
-                locked=rng.random() < 0.1, needs=needs))
+                locked=rng.random() < 0.1, needs=needs, status="held" if rng.random() < 0.08 else "scheduled"))
             break
     closures = []
     for _ in range(rng.randint(1, 2)):

@@ -80,6 +80,8 @@ class _Planner:
         self.time_limit_s = time_limit_s
         self.start = clock()
         self.live: Dict[str, Session] = {g: x for g, x in s.sessions.items() if x.status == "scheduled"}
+        # A held talk is paused, not gone: it keeps its room, and nothing may be placed on top of it.
+        self.held: List[Session] = [x for x in s.sessions.values() if x.status == "held"]
         self.rooms: List[Room] = sorted(s.rooms.values(), key=lambda r: r.id)
         self.demand: Dict[str, Optional[int]] = {}
         for g, x in self.live.items():
@@ -114,10 +116,14 @@ class _Planner:
         return [o for o, r in assign.items()
                 if r == room_id and o != g and overlaps((x.start, x.end), (self.live[o].start, self.live[o].end))]
 
+    def held_in(self, room_id: str, g: str) -> bool:
+        x = self.live[g]
+        return any(h.room == room_id and overlaps((x.start, x.end), (h.start, h.end)) for h in self.held)
+
     def candidates(self, assign: Dict[str, Optional[str]], placed: FrozenSet[str], g: str) -> List[str]:
         out = []
         for room in self.rooms:
-            if not self.fits(room, g):
+            if not self.fits(room, g) or self.held_in(room.id, g):
                 continue
             occ = self.occupants(assign, room.id, g)
             if all(o not in placed and o in self.movable for o in occ):

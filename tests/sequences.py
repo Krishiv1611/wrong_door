@@ -1,0 +1,162 @@
+"""SEQ01 driver: seeded random sequences of real operations, each step checked against tests/oracle.py.
+
+It drives the real store, publish and delivery modules in a temp directory on a fake monotonic
+clock, and tells the oracle only what it did, never what delivery decided. Owner: P4; reviewer: P2.
+"""
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from tests.oracle import Oracle
+from wrongdoor import delivery
+from wrongdoor.fixtures import load_sample
+from wrongdoor.model import Closure
+from wrongdoor.publish import hold, preview_closure, publish
+from wrongdoor.store import Store, check_invariants
+from wrongdoor.views import card_fingerprint, door_card, door_rev
+
+STEP_KINDS = ("publish", "pause", "resume", "poll", "receipt_now", "receipt_late", "receipt_drop", "receipt_dup",
+              "receipt_reorder", "rebind", "restart", "print", "post", "remove", "wrong_code", "screen_off",
+              "advance_clock")
+
+
+@dataclass(frozen=True)
+class SequenceResult:
+    seed: int
+    steps_run: int
+    disagreements: Tuple[str, ...]
+    invariant_errors: Tuple[str, ...]
+
+
+@dataclass
+class Pending:
+    door: str
+    body: dict
+
+
+def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
+    rng = random.Random(seed)
+    # In memory: the same SQL as production, without thousands of short-lived files on disk.
+    store = Store.open(Path(":memory:"), durable=False, reuse_connection=True)
+    sample, now = load_sample()
+    ev = store.create_event("simulated-incident", sample, now)
+    doors = sorted(sample.rooms)
+    oracle = Oracle({d: sample.rooms[d].has_screen for d in doors}, delivery.reset_epoch())
+    bindings: Dict[str, str] = {}
+    for d in doors:
+        bindings[d] = delivery.bind_door(store, ev, d)[0]
+        oracle.on_rebind(d, bindings[d])
+    mono = 1000.0
+    paused: set = set()
+    pending: List[Pending] = []
+    tickets: List[Tuple[delivery.SheetTicket, str, int]] = []
+    disagreements: List[str] = []
+    problems: List[str] = []
+    published = 0
+
+    def deliver(p: Pending) -> None:
+        delivery.accept_receipt(store, ev, p.door, p.body, mono)
+        oracle.on_receipt(p.door, p.body["binding"], p.body["epoch"], p.body["serve_seq"], p.body["door_rev"],
+                          True, mono)
+
+    for step in range(steps):
+        kind = rng.choice(STEP_KINDS)
+        if kind == "publish":
+            head = store.head(ev)
+            closed = {c.room for c in head.closures}
+            if closed and rng.random() < 0.4:
+                p = preview_closure(store, ev, [], {}, now, reopen=[rng.choice(sorted(closed))])
+            elif rng.random() < 0.2:
+                guid = rng.choice(sorted(head.snapshot.sessions))
+                res = hold(store, ev, guid, "script:seq", f"h{seed}-{step}", now)
+                p = None
+            else:
+                room = rng.choice(doors)
+                start = now.replace(hour=10, minute=30) + timedelta(minutes=rng.choice([0, 0, 15]))
+                p = preview_closure(store, ev, [Closure(room, start, start + timedelta(minutes=30))], {}, now)
+            if p is not None:
+                res = publish(store, ev, p.id, f"k{seed}-{step}", "d", "script:seq", now)
+            if res.kind == "ok":
+                published += 1
+                revs = store.revisions(ev)
+                oracle.on_publish({d: door_rev(revs, d, 1) for d in doors})
+        elif kind == "pause":
+            paused.add(rng.choice(doors))
+        elif kind == "resume" and paused:
+            paused.discard(rng.choice(sorted(paused)))
+        elif kind == "poll":
+            revs = store.revisions(ev)
+            for d in doors:
+                if d in paused:
+                    continue
+                card = door_card(revs, d, 1, now.date())
+                fp = card_fingerprint(card)
+                mono += 0.05
+                issued = delivery.issue_card(store, ev, d, bindings[d], card, fp, mono)
+                oracle.on_issue(d, bindings[d], issued.epoch, issued.serve_seq, issued.door_rev, mono)
+                pending.append(Pending(d, {"binding": bindings[d], "epoch": issued.epoch,
+                                           "serve_seq": issued.serve_seq, "door_rev": issued.door_rev,
+                                           "fingerprint": fp}))
+        elif kind == "receipt_now" and pending:
+            mono += 0.1
+            deliver(pending.pop(0))
+        elif kind == "receipt_late" and pending:
+            mono += 11.0
+            deliver(pending.pop(0))
+        elif kind == "receipt_drop" and pending:
+            pending.pop(rng.randrange(len(pending)))
+        elif kind == "receipt_dup" and pending:
+            mono += 0.1
+            p = pending.pop(0)
+            deliver(p)
+            deliver(p)
+        elif kind == "receipt_reorder" and pending:
+            mono += 0.1
+            deliver(pending.pop())
+        elif kind == "rebind":
+            d = rng.choice(doors)
+            bindings[d] = delivery.bind_door(store, ev, d)[0]
+            oracle.on_rebind(d, bindings[d])
+        elif kind == "restart":
+            oracle.on_restart(delivery.reset_epoch())
+        elif kind == "print":
+            d = rng.choice(doors)
+            rev = door_rev(store.revisions(ev), d, 1)
+            tickets.append((delivery.create_sheet(store, ev, d, rev, mono), d, rev))
+        elif kind in ("post", "remove", "wrong_code") and tickets:
+            ticket, d, rev = rng.choice(tickets)
+            action = "removed" if kind == "remove" or (kind == "wrong_code" and rng.random() < 0.5) else "posted"
+            code = ticket.check_code if kind != "wrong_code" else "ZZZZ"
+            delivery.record_sheet_event(store, ev, ticket.sheet_id, action, "script:vol", f"s{seed}-{step}", code)
+            oracle.on_sheet(ticket.sheet_id, d, rev, action, kind != "wrong_code")
+        elif kind == "screen_off":
+            d = rng.choice(doors)
+            delivery.confirm_screen_off(store, ev, d, "script:vol")
+            oracle.on_screen_off(d)
+        elif kind == "advance_clock":
+            mono += rng.choice([1.0, 5.0, 12.0, 35.0])
+
+        # Compare the desk's derived state with the oracle's after every step.
+        mono += 0.01
+        state = delivery.incident_state(store, ev, mono)
+        for d in doors:
+            desk, want = state.doors[d].screen.kind, oracle.state(d, mono)
+            if desk != want:
+                disagreements.append(f"SEQ01 seed={seed} step={step} ({kind}): {d} oracle={want} desk={desk}")
+        if state.closed != oracle.closed(mono):
+            disagreements.append(f"SEQ01 seed={seed} step={step} ({kind}): closed oracle={oracle.closed(mono)} "
+                                 f"desk={state.closed}")
+        problems += [f"seed={seed} step={step}: {p}" for p in check_invariants(store, ev)]
+        if disagreements or problems:
+            store.close()
+            return SequenceResult(seed, step + 1, tuple(disagreements), tuple(problems))
+    store.close()
+    return SequenceResult(seed, steps, (), ())
+
+
+def first_failure(result: SequenceResult) -> Optional[str]:
+    return (result.disagreements + result.invariant_errors or (None,))[0]

@@ -12,6 +12,7 @@ import os
 import secrets
 import sqlite3
 import tempfile
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -131,8 +132,16 @@ KILL_FAULTS = ("before_commit", "after_commit_before_response", "mid_receipt", "
 
 
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, durable: bool = True, reuse_connection: bool = False):
         self.path = path
+        # durable=False skips fsync (tests and simulations only). reuse_connection=True keeps one
+        # connection open for single-threaded simulations (SEQ01, soak); close() releases it.
+        self.durable = durable
+        self.reuse_connection = reuse_connection
+        self._shared: Optional[sqlite3.Connection] = None
+        # Revisions are immutable and append-only, so parsed ones are cached per event (new rows only).
+        self._rev_cache: Dict[str, List[Revision]] = {}
+        self._rev_lock = threading.Lock()
 
     def fault(self, name: str) -> None:
         """Crash-drill hook. Does nothing unless WRONGDOOR_FAULT names this point AND the data lives in
@@ -149,10 +158,10 @@ class Store:
             os._exit(137)  # die exactly here: no commit, no cleanup, like a power cut
 
     @classmethod
-    def open(cls, path: Path) -> "Store":
+    def open(cls, path: Path, durable: bool = True, reuse_connection: bool = False) -> "Store":
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        store = cls(path)
+        store = cls(path, durable, reuse_connection)
         with store.read() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
@@ -162,12 +171,24 @@ class Store:
     # ------------------------------------------------------------ connections
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.path), isolation_level=None, timeout=2.0)
+        if self._shared is not None:
+            return self._shared
+        conn = sqlite3.connect(str(self.path), isolation_level=None, timeout=2.0)  # busy timeout 2 s
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA synchronous=FULL")
-        conn.execute("PRAGMA busy_timeout=2000")
-        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA synchronous=FULL" if self.durable else "PRAGMA synchronous=OFF")
+        if self.reuse_connection:
+            self._shared = conn
         return conn
+
+    def _release(self, conn: sqlite3.Connection) -> None:
+        if conn is not self._shared:
+            conn.close()
+
+    def close(self) -> None:
+        """Close the reused connection of a non-durable store (durable stores hold none open)."""
+        if self._shared is not None:
+            self._shared.close()
+            self._shared = None
 
     @contextmanager
     def read(self) -> Iterator[sqlite3.Connection]:
@@ -175,7 +196,7 @@ class Store:
         try:
             yield conn
         finally:
-            conn.close()
+            self._release(conn)
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -189,7 +210,7 @@ class Store:
                 raise
             conn.execute("COMMIT")
         finally:
-            conn.close()
+            self._release(conn)
 
     # ------------------------------------------------------------ history chain
 
@@ -262,12 +283,21 @@ class Store:
             return query(c)
 
     def revisions(self, event_id: str) -> List[Revision]:
+        with self._rev_lock:
+            cached = list(self._rev_cache.get(event_id, []))
+        after = cached[-1].number if cached else 0
         with self.read() as conn:
-            rows = conn.execute(
-                "SELECT * FROM revisions WHERE event_id=? ORDER BY number", (event_id,)).fetchall()
-        if not rows:
+            rows = conn.execute("SELECT * FROM revisions WHERE event_id=? AND number>? ORDER BY number",
+                                (event_id, after)).fetchall()
+            uncommitted = conn.in_transaction  # never cache what a rollback could still undo
+        revs = cached + [_row_to_revision(r) for r in rows]
+        if not revs:
             raise UnknownEvent(event_id)
-        return [_row_to_revision(r) for r in rows]
+        if rows and not uncommitted:
+            with self._rev_lock:
+                if len(self._rev_cache.get(event_id, [])) < len(revs):
+                    self._rev_cache[event_id] = revs
+        return list(revs)
 
     def raw_snapshot(self, event_id: str, number: int) -> str:
         with self.read() as conn:

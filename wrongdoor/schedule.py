@@ -68,6 +68,8 @@ def validate(s: Schedule, closures: Sequence[Closure] = ()) -> List[Violation]:
         if missing:
             found.append(Violation("missing_tag", x.guid, f"{room.id} lacks {', '.join(sorted(missing))}"))
         for c in closures:
+            if x.status == "held":
+                break  # a held talk is not taking place now; it only reserves its room
             if c.room == x.room and overlaps((x.start, x.end), (c.start, c.end)):
                 found.append(Violation("room_closed", x.guid, f"{room.id} is closed during {x.title}"))
     reported = set()
