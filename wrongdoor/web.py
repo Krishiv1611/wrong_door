@@ -628,7 +628,7 @@ ROUTES: List[Route] = [
     Route("GET", "/report/{event}", _report, "operator", False),
     Route("GET", "/api/events/{event}/drill", _drill, "operator", False),
     Route("GET", "/api/events/{event}/invariants", _invariants, "operator", False),
-    Route("POST", "/api/events/import", _import, "operator", False, max_body=rules.UPLOAD_CAP + 65536),
+    Route("POST", "/api/events/import", _import, "operator", False, max_body=rules.UPLOAD_CAP + rules.JSON_CAP),
     Route("POST", "/api/events/{event}/rooms", _rooms_route, "operator", False),
     Route("POST", "/api/events/{event}/settings", _settings_route, "operator", False),
     Route("GET", "/template.csv", _page_file("template.csv"), "public", True),
