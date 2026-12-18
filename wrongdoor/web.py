@@ -13,6 +13,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import traceback
 from collections import deque
 from dataclasses import dataclass, field
@@ -21,12 +22,13 @@ from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from wrongdoor import __version__, rules
+from wrongdoor import __version__, delivery, rules, views
 from wrongdoor.store import Store
 
 STATIC_DIR = Path(__file__).with_name("static")
 STATIC_FILES: Dict[str, str] = {
     "/static/desk.js": "desk.js",
+    "/static/sign.js": "sign.js",
 }
 CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -110,8 +112,46 @@ def _health(app: "App", req: Request) -> Response:
     return json_response(200, {"ok": True, "version": __version__})
 
 
+def _require_door(app: "App", req: Request, binding_id: str, token: str) -> None:
+    ev, door = req.params["event"], req.params["door"]
+    if not binding_id or not token or not delivery.door_token_ok(app.store, ev, door, binding_id, token):
+        raise HTTPError(403, "This sign is not paired with this door.")
+
+
+def _door_card(app: "App", req: Request) -> Response:
+    ev, door = req.params["event"], req.params["door"]
+    binding_id = req.query.get("binding", "")
+    _require_door(app, req, binding_id, req.query.get("token", ""))
+    app.count(f"card:{binding_id}")
+    head = app.store.head(ev)
+    card = views.thin_card(head, door)
+    fp = views.card_fingerprint(card)
+    issued = delivery.issue_card(app.store, ev, door, binding_id, card, fp, card["door_rev"], time.monotonic())
+    return json_response(200, {
+        "card": card, "fingerprint": fp, "door_rev": issued.door_rev, "epoch": issued.epoch,
+        "serve_seq": issued.serve_seq, "event_time": app.store.event_time(ev).isoformat(),
+    })
+
+
+def _door_receipt(app: "App", req: Request) -> Response:
+    ev, door = req.params["event"], req.params["door"]
+    body = req.json()
+    _require_door(app, req, str(body.get("binding", "")), req.headers.get("x-door-token", ""))
+    app.count(f"receipt:{body.get('binding')}")
+    delivery.accept_receipt(app.store, ev, door, body, time.monotonic())
+    return Response(204)
+
+
+def _sign_page(app: "App", req: Request) -> Response:
+    return Response(200, (STATIC_DIR / "sign.html").read_bytes(), "text/html; charset=utf-8",
+                    {"Cache-Control": "no-store"})
+
+
 ROUTES: List[Route] = [
     Route("GET", "/api/health", _health, "public", True),
+    Route("GET", "/sign", _sign_page, "public", True),
+    Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
+    Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
 ]
 
 

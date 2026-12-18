@@ -254,6 +254,11 @@ class Store:
             raise KeyError(event_id)
         return dict(row)
 
+    def event_time(self, event_id: str) -> datetime:
+        """The scenario clock: the replay time if the event has one, else the real time."""
+        replay = self.event(event_id)["replay_now"]
+        return datetime.fromisoformat(replay) if replay else datetime.now(timezone.utc)
+
     # ------------------------------------------------------------ settings
 
     def get_setting(self, key: str) -> Optional[str]:
