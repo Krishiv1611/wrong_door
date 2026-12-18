@@ -64,6 +64,9 @@ def validate(s: Schedule, closures: Sequence[Closure] = ()) -> List[Violation]:
                 found.append(Violation(
                     "over_capacity", x.guid,
                     f"{x.title} needs {x.demand} seats; {room.id} has {room.seats}"))
+        missing = x.needs - room.tags
+        if missing:
+            found.append(Violation("missing_tag", x.guid, f"{room.id} lacks {', '.join(sorted(missing))}"))
         for c in closures:
             if c.room == x.room and overlaps((x.start, x.end), (c.start, c.end)):
                 found.append(Violation("room_closed", x.guid, f"{room.id} is closed during {x.title}"))
@@ -113,7 +116,8 @@ def schedule_to_dict(s: Schedule) -> Dict[str, Any]:
     sessions = [
         {"guid": x.guid, "title": x.title, "room": x.room, "start": x.start.isoformat(),
          "end": x.end.isoformat(), "demand": x.demand, "demand_kind": x.demand_kind,
-         "locked": x.locked, "status": x.status, "track": x.track, "aliases": list(x.aliases)}
+         "locked": x.locked, "status": x.status, "track": x.track, "aliases": list(x.aliases),
+         "needs": sorted(x.needs)}
         for x in sorted(s.sessions.values(), key=lambda x: x.guid)
     ]
     return {"rooms": rooms, "sessions": sessions}
@@ -131,7 +135,7 @@ def schedule_from_dict(data: Dict[str, Any]) -> Schedule:
             start=datetime.fromisoformat(x["start"]), end=datetime.fromisoformat(x["end"]),
             demand=x.get("demand"), demand_kind=x.get("demand_kind"),
             locked=x.get("locked", False), status=x.get("status", "scheduled"),
-            track=x.get("track"), aliases=tuple(x.get("aliases", ())))
+            track=x.get("track"), aliases=tuple(x.get("aliases", ())), needs=frozenset(x.get("needs", ())))
         for x in data["sessions"]
     }
     return Schedule(rooms=rooms, sessions=sessions)

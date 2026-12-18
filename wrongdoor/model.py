@@ -31,6 +31,7 @@ class Session:
     status: str = "scheduled"
     track: Optional[str] = None
     aliases: Tuple[str, ...] = ()
+    needs: frozenset = frozenset()  # room tags this session requires
 
 
 @dataclass(frozen=True)

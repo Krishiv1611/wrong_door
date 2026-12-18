@@ -1,0 +1,311 @@
+"""The room-repair planner: closed spec (spec §3), honest outcomes.
+
+Given a schedule, the closures, and the event time, find the fewest sessions
+to move so that every session has an open room with enough seats and the tags
+it needs, without ever moving a session that is locked, running, or inside the
+notice window.
+
+Search (iterative deepening over the number of moves, k = |displaced| .. K):
+- a homeless session's candidate rooms have enough seats and its tags, are open
+  for its whole interval, and every occupant overlapping it there is movable and
+  not yet placed;
+- take the homeless session with the fewest candidates (ties by GUID), try its
+  rooms in canonical room-ID order, place it; anything it overlaps becomes homeless;
+- a placed session is never displaced again, so the search cannot cycle;
+- prune when more sessions are homeless than the remaining budget;
+- only subtrees exhausted without interruption are cached as dead ends.
+
+Claim, stated narrowly: if any valid repaired schedule with move set M exists
+under these rules, the search at budget |M| finds one with at most |M| moves.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
+
+from wrongdoor import rules
+from wrongdoor.model import Closure, Room, Schedule, Session
+from wrongdoor.schedule import assumed_demand, may_move, overlaps, validate
+
+OUTCOME_KINDS = ("plan_minimal", "plan_unproven", "no_plan_within_k", "impossible", "inconclusive",
+                 "needs_decision")
+MAX_SOLUTIONS = 200
+
+
+@dataclass(frozen=True)
+class Move:
+    guid: str
+    from_room: str
+    to_room: str
+
+
+@dataclass(frozen=True)
+class RepairOutcome:
+    kind: str
+    moves: Tuple[Move, ...]
+    tie_break_checked: bool
+    searched_to_k: int
+    explanation: Tuple[str, ...]
+    needs_decision: Tuple[str, ...]
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def demand_for(sess: Session, s: Schedule) -> int:
+    """Given demand if present, otherwise the assumed share of its current room's seats."""
+    if sess.demand is not None:
+        return sess.demand
+    room = s.rooms.get(sess.room)
+    if room is None or room.seats is None:
+        raise LookupError(f"{sess.title} has no demand and {sess.room} has no seat count")
+    return assumed_demand(room.seats)
+
+
+def _hhmm(dt: datetime) -> str:
+    return dt.strftime("%H:%M")
+
+
+class _Planner:
+    def __init__(self, s: Schedule, closures: Sequence[Closure], now: datetime, notice_min: int,
+                 time_limit_s: float, clock: Callable[[], float]):
+        self.s = s
+        self.closures = list(closures)
+        self.now = now
+        self.notice_min = notice_min
+        self.clock = clock
+        self.time_limit_s = time_limit_s
+        self.start = clock()
+        self.live: Dict[str, Session] = {g: x for g, x in s.sessions.items() if x.status == "scheduled"}
+        self.rooms: List[Room] = sorted(s.rooms.values(), key=lambda r: r.id)
+        self.demand: Dict[str, Optional[int]] = {}
+        for g, x in self.live.items():
+            try:
+                self.demand[g] = demand_for(x, s)
+            except LookupError:
+                self.demand[g] = None
+        self.movable: Set[str] = {g for g, x in self.live.items() if may_move(x, now, notice_min) == "ok"}
+        self.dead: Dict[Tuple[FrozenSet, FrozenSet], int] = {}
+
+    # ------------------------------------------------------------ static eligibility
+
+    def room_open(self, room_id: str, x: Session) -> bool:
+        return not any(c.room == room_id and overlaps((x.start, x.end), (c.start, c.end)) for c in self.closures)
+
+    def fits(self, room: Room, g: str) -> bool:
+        x, need = self.live[g], self.demand[g]
+        return (room.seats is not None and need is not None and room.seats >= need
+                and x.needs <= room.tags and self.room_open(room.id, x))
+
+    def eligible_ignoring_occupants(self, g: str) -> List[Room]:
+        return [r for r in self.rooms if self.fits(r, g)]
+
+    # ------------------------------------------------------------ search
+
+    def tick(self) -> None:
+        if self.clock() - self.start > self.time_limit_s:
+            raise _Interrupted()
+
+    def occupants(self, assign: Dict[str, Optional[str]], room_id: str, g: str) -> List[str]:
+        x = self.live[g]
+        return [o for o, r in assign.items()
+                if r == room_id and o != g and overlaps((x.start, x.end), (self.live[o].start, self.live[o].end))]
+
+    def candidates(self, assign: Dict[str, Optional[str]], placed: FrozenSet[str], g: str) -> List[str]:
+        out = []
+        for room in self.rooms:
+            if not self.fits(room, g):
+                continue
+            occ = self.occupants(assign, room.id, g)
+            if all(o not in placed and o in self.movable for o in occ):
+                out.append(room.id)
+        return out
+
+    def search(self, assign: Dict[str, Optional[str]], placed: FrozenSet[str], budget: int,
+               solutions: List[Dict[str, Optional[str]]]) -> bool:
+        """Depth-first search. Returns True when the subtree was cut short by the solution cap."""
+        self.tick()
+        homeless = sorted(g for g, r in assign.items() if r is None)
+        if not homeless:
+            solutions.append(dict(assign))
+            return len(solutions) >= MAX_SOLUTIONS
+        if len(homeless) > budget:
+            return False
+        key = (frozenset((g, r) for g, r in assign.items() if r != self.live[g].room), placed)
+        if self.dead.get(key, -1) >= budget:
+            return False
+        options = [(len(c), g, c) for g in homeless for c in [self.candidates(assign, placed, g)]]
+        _, g, cands = min(options, key=lambda item: (item[0], item[1]))
+        found_before = len(solutions)
+        for room_id in cands:
+            nxt = dict(assign)
+            nxt[g] = room_id
+            for o in self.occupants(assign, room_id, g):
+                nxt[o] = None
+            if self.search(nxt, placed | {g}, budget - 1, solutions):
+                return True
+        if len(solutions) == found_before:
+            self.dead[key] = max(self.dead.get(key, -1), budget)
+        return False
+
+
+def _spare_key(planner: _Planner, solution: Dict[str, Optional[str]]):
+    moved = sorted(g for g, r in solution.items() if r != planner.live[g].room)
+    rooms = {r.id: r for r in planner.rooms}
+    spares = sorted(rooms[solution[g]].seats - planner.demand[g] for g in moved)
+    room_ids = tuple(solution[g] for g in moved)
+    # Larger sorted spare seats win (compared smallest first), then smaller room IDs.
+    return tuple(-v for v in spares), room_ids
+
+
+def repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min: int = rules.NOTICE_MIN,
+           max_moves: int = rules.MAX_MOVES, time_limit_s: float = rules.TIME_LIMIT_S,
+           clock: Callable[[], float] = time.monotonic) -> RepairOutcome:
+    base_problems = [v for v in validate(s) if v.code != "room_closed"]
+    if base_problems:
+        raise ValueError("the schedule is invalid before the closure: " + base_problems[0].message)
+    p = _Planner(s, closures, now, notice_min, time_limit_s, clock)
+    displaced = sorted(g for g, x in p.live.items() if not p.room_open(x.room, x))
+    if not displaced:
+        return RepairOutcome("plan_minimal", (), True, 0, ("Nothing is affected by this closure.",), ())
+
+    # 1. Displaced sessions that may not move: a decision for a person, never an automatic move.
+    blocked = [g for g in displaced if g not in p.movable]
+    if blocked:
+        return _needs_decision(s, closures, now, notice_min, max_moves, time_limit_s, clock, p, blocked)
+
+    # 2. A displaced session with no eligible room at all: impossible, proven without searching.
+    for g in displaced:
+        if not p.eligible_ignoring_occupants(g):
+            return RepairOutcome("impossible", (), False, 0, tuple(_no_room_reason(p, g)), ())
+
+    # 3. Iterative deepening.
+    k = len(displaced)
+    assign0: Dict[str, Optional[str]] = {g: x.room for g, x in p.live.items()}
+    for g in displaced:
+        assign0[g] = None
+    try:
+        while k <= max_moves:
+            solutions: List[Dict[str, Optional[str]]] = []
+            try:
+                capped = p.search(assign0, frozenset(), k, solutions)
+            except _Interrupted:
+                if solutions:
+                    return _plan(p, solutions, k, checked=False)
+                raise
+            if solutions:
+                return _plan(p, solutions, k, checked=not capped)
+            k += 1
+    except _Interrupted:
+        return RepairOutcome("inconclusive", (), False, k,
+                             (f"The search ran out of time ({time_limit_s:g} s) before finding a plan "
+                              f"or proving there is none.",), ())
+
+    movable_count = len(p.movable)
+    if movable_count <= max_moves:
+        return RepairOutcome("impossible", (), False, max_moves, tuple(_exhausted_reasons(p, displaced)), ())
+    return RepairOutcome("no_plan_within_k", (), False, max_moves,
+                         (f"No plan moves {max_moves} or fewer talks. Larger plans were not searched.",), ())
+
+
+def _plan(p: _Planner, solutions: List[Dict[str, Optional[str]]], k: int, checked: bool) -> RepairOutcome:
+    best = min(solutions, key=lambda sol: _spare_key(p, sol))
+    rooms = {r.id: r for r in p.rooms}
+    moved = [g for g, r in best.items() if r != p.live[g].room]
+    # Report moves in chain order: each move frees the room the next one needs.
+    order: List[str] = []
+    remaining = set(moved)
+    frontier = [g for g in moved if not p.room_open(p.live[g].room, p.live[g])]
+    while frontier:
+        g = sorted(frontier)[0]
+        frontier.remove(g)
+        if g not in remaining:
+            continue
+        order.append(g)
+        remaining.discard(g)
+        frontier += [o for o in remaining if p.live[o].room == best[g]]
+    order += sorted(remaining)
+    moves = tuple(Move(g, p.live[g].room, best[g]) for g in order)
+    lines = [f"{p.live[m.guid].title} → {m.to_room} ({rooms[m.to_room].seats} seats for {p.demand[m.guid]})"
+             for m in moves]
+    lines.append(f"{k} move{'s' if k != 1 else ''}; no plan with fewer moves exists under these rules.")
+    return RepairOutcome("plan_minimal", moves, checked, k, tuple(lines), ())
+
+
+def _needs_decision(s, closures, now, notice_min, max_moves, time_limit_s, clock, p: _Planner,
+                    blocked: List[str]) -> RepairOutcome:
+    reasons = {"running": "has already started", "locked": "is locked",
+               "within_notice": f"starts within the {notice_min}-minute notice window"}
+    lines = [f"{p.live[g].title} {reasons[may_move(p.live[g], now, notice_min)]}." for g in blocked]
+    names = set(blocked)
+    if all(may_move(p.live[g], now, notice_min) == "within_notice" for g in blocked):
+        with_override = repair(s, closures, now, notice_min=0, max_moves=max_moves,
+                               time_limit_s=time_limit_s, clock=clock)
+        if with_override.moves:
+            names |= {m.guid for m in with_override.moves}
+            lines.append("A notice override recorded for this incident would move: "
+                         + ", ".join(p.live[m.guid].title for m in with_override.moves) + ".")
+    lines.append("Choose: hold, cancel, or record a notice override. Nothing moves automatically.")
+    return RepairOutcome("needs_decision", (), False, 0, tuple(lines), tuple(sorted(names)))
+
+
+def _no_room_reason(p: _Planner, g: str) -> List[str]:
+    x, need = p.live[g], p.demand[g]
+    if need is None:
+        return [f"{x.title} has no seat count. Enter seats for {x.room} or a demand for the talk."]
+    open_rooms = [r for r in p.rooms if p.room_open(r.id, x)]
+    if x.needs and not any(x.needs <= r.tags for r in open_rooms):
+        return [f"No open room has {', '.join(sorted(x.needs))}, which {x.title} needs."]
+    known = [r for r in open_rooms if r.seats is not None and x.needs <= r.tags]
+    biggest = max(known, key=lambda r: r.seats, default=None)
+    line = f"No open room has {need} seats for {x.title} at {_hhmm(x.start)}"
+    if biggest is not None:
+        line += f" (largest open: {biggest.id}, {biggest.seats})"
+    return [line + "."]
+
+
+def _exhausted_reasons(p: _Planner, displaced: List[str]) -> List[str]:
+    lines: List[str] = []
+    relevant: Set[str] = set(displaced)
+    frontier = list(displaced)
+    while frontier:
+        g = frontier.pop()
+        for r in p.eligible_ignoring_occupants(g):
+            for o, x in p.live.items():
+                if x.room == r.id and o not in relevant and overlaps(
+                        (x.start, x.end), (p.live[g].start, p.live[g].end)):
+                    relevant.add(o)
+                    frontier.append(o)
+    single: Dict[str, List[str]] = {}
+    for g in sorted(relevant):
+        options = p.eligible_ignoring_occupants(g)
+        if len(options) == 1:
+            single.setdefault(options[0].id, []).append(g)
+    for room_id, gs in sorted(single.items()):
+        for i, a in enumerate(gs):
+            for b in gs[i + 1:]:
+                xa, xb = p.live[a], p.live[b]
+                if overlaps((xa.start, xa.end), (xb.start, xb.end)):
+                    lines.append(f"{room_id} is the only open room big enough for both {xa.title} "
+                                 f"({p.demand[a]}) and {xb.title} ({p.demand[b]}), and they overlap.")
+    for g in sorted(relevant):
+        if g in p.movable:
+            continue
+        x = p.live[g]
+        why = {"locked": "is locked", "running": "has already started",
+               "within_notice": "starts within the notice window"}[may_move(x, p.now, p.notice_min)]
+        lines.append(f"{x.title} {why} in {x.room}, so it cannot make way.")
+    stuck = [p.live[g] for g in displaced]
+    if stuck:
+        start, end = min(x.start for x in stuck), max(x.end for x in stuck)
+        seats = sum(r.seats or 0 for r in p.rooms if not any(
+            c.room == r.id and overlaps((start, end), (c.start, c.end)) for c in p.closures))
+        need = sum(p.demand[g] or 0 for g, x in p.live.items() if overlaps((start, end), (x.start, x.end)))
+        if seats >= need:
+            lines.append(f"There are {seats} open seats for {need} needed, but they are split across rooms "
+                         "that do not fit these talks.")
+    lines.append("Every arrangement within the move limit was searched; none works.")
+    return lines
