@@ -1,7 +1,15 @@
 """When an observation from a door, a volunteer or the desk is trusted.
 
 The store records every observation; this module decides which ones count.
-Thin in the walking skeleton (Task 5); completed in Task 9 and Task 14.
+
+A receipt counts only if all of these hold (spec §3):
+1. its binding is the door's current authoritative binding;
+2. its epoch is the current process;
+3. its serve_seq was issued to that binding;
+4. its door_rev and fingerprint match what was issued;
+5. it arrives within RECEIPT_WINDOW_S of being issued.
+A receipt that fails 5, or whose serve_seq is lower than one already counted
+for the binding, is *late*: stored, never counted.
 """
 from __future__ import annotations
 
@@ -9,9 +17,12 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
+from wrongdoor import rules
 from wrongdoor.store import Store, utc_now
+
+SCREEN_KINDS = ("current", "behind", "no_contact", "waiting", "unassigned", "unknown_since_restart")
 
 _EPOCH = secrets.token_hex(8)
 
@@ -40,6 +51,16 @@ class IssuedCard:
     issued_mono: float
 
 
+@dataclass(frozen=True)
+class ScreenStatus:
+    kind: str
+    last_door_rev: Optional[int]
+    age_s: Optional[float]
+
+
+# ---------------------------------------------------------------- bindings
+
+
 def bind_door(store: Store, event_id: str, door: str) -> Tuple[str, str]:
     """Create the door's one authoritative binding, revoking any earlier one."""
     binding_id = "b_" + secrets.token_hex(6)
@@ -60,8 +81,19 @@ def door_token_ok(store: Store, event_id: str, door: str, binding_id: str, token
     return row is not None and hmac.compare_digest(row["token_hash"], _hash_token(token))
 
 
-def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: Dict[str, Any],
-               fingerprint: str, door_rev: int, mono: float) -> IssuedCard:
+def active_binding(store: Store, event_id: str, door: str) -> Optional[str]:
+    with store.read() as conn:
+        row = conn.execute("SELECT id FROM bindings WHERE event_id=? AND door=? AND active=1",
+                           (event_id, door)).fetchone()
+    return row["id"] if row else None
+
+
+# ---------------------------------------------------------------- cards and receipts
+
+
+def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: Any, fingerprint: str,
+               mono: float) -> IssuedCard:
+    """Record that ``card`` was served to ``binding_id`` now. ``card`` is a views.DoorCard."""
     epoch = current_epoch()
     with store.transaction() as conn:
         last = conn.execute("SELECT MAX(serve_seq) AS m FROM issued_cards WHERE binding_id=? AND epoch=?",
@@ -70,21 +102,68 @@ def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: Di
         conn.execute(
             "INSERT INTO issued_cards (event_id, door, binding_id, epoch, serve_seq, door_rev, fingerprint,"
             " issued_mono, issued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (event_id, door, binding_id, epoch, seq, door_rev, fingerprint, mono, utc_now()))
-    return IssuedCard(epoch, seq, door_rev, fingerprint, mono)
+            (event_id, door, binding_id, epoch, seq, card.door_rev, fingerprint, mono, utc_now()))
+    return IssuedCard(epoch, seq, card.door_rev, fingerprint, mono)
+
+
+def _verdict(conn: Any, event_id: str, door: str, r: Dict[str, Any], mono: float) -> str:
+    binding = r.get("binding")
+    active = conn.execute("SELECT id FROM bindings WHERE event_id=? AND door=? AND active=1",
+                          (event_id, door)).fetchone()
+    if not binding or active is None or active["id"] != binding:
+        return "rejected:binding"
+    if r.get("epoch") != current_epoch():
+        return "rejected:epoch"
+    issued = conn.execute(
+        "SELECT * FROM issued_cards WHERE binding_id=? AND epoch=? AND serve_seq=? AND event_id=? AND door=?",
+        (binding, r.get("epoch"), r.get("serve_seq"), event_id, door)).fetchone()
+    if issued is None:
+        return "rejected:not_issued"
+    if issued["door_rev"] != r.get("door_rev") or issued["fingerprint"] != r.get("fingerprint"):
+        return "rejected:mismatch"
+    if mono - issued["issued_mono"] > rules.RECEIPT_WINDOW_S:
+        return "late"
+    best = conn.execute(
+        "SELECT MAX(serve_seq) AS m FROM receipts WHERE binding_id=? AND epoch=? AND verdict='counted'",
+        (binding, r.get("epoch"))).fetchone()["m"]
+    if best is not None and r.get("serve_seq") < best:
+        return "late"
+    return "counted"
 
 
 def accept_receipt(store: Store, event_id: str, door: str, receipt: Dict[str, Any], mono: float) -> str:
-    """Record a door's receipt and return its verdict (thin version; Task 9 adds every rule)."""
+    """Store the receipt with its verdict and return it: counted, late or rejected:<reason>."""
     with store.transaction() as conn:
-        issued = conn.execute(
-            "SELECT * FROM issued_cards WHERE binding_id=? AND epoch=? AND serve_seq=? AND event_id=? AND door=?",
-            (receipt.get("binding"), receipt.get("epoch"), receipt.get("serve_seq"), event_id, door)).fetchone()
-        verdict = "counted" if issued is not None else "rejected:not_issued"
+        verdict = _verdict(conn, event_id, door, receipt, mono)
+        seq = receipt.get("serve_seq")
+        rev = receipt.get("door_rev")
         store.chain_append(conn, event_id, "receipts", {
             "event_id": event_id, "door": door, "binding_id": receipt.get("binding"),
-            "epoch": receipt.get("epoch"), "serve_seq": receipt.get("serve_seq"),
-            "door_rev": receipt.get("door_rev"), "fingerprint": receipt.get("fingerprint"),
+            "epoch": receipt.get("epoch"), "serve_seq": seq if isinstance(seq, int) else None,
+            "door_rev": rev if isinstance(rev, int) else None, "fingerprint": receipt.get("fingerprint"),
             "arrival_mono": mono, "verdict": verdict, "at": utc_now(),
         })
     return verdict
+
+
+def screen_status(store: Store, event_id: str, door: str, current_door_rev: int, mono: float) -> ScreenStatus:
+    """What the desk may claim about one door's screen."""
+    binding = active_binding(store, event_id, door)
+    if binding is None:
+        return ScreenStatus("unassigned", None, None)
+    epoch = current_epoch()
+    with store.read() as conn:
+        row = conn.execute(
+            "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
+            "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
+            "AND r.verdict='counted' ORDER BY r.serve_seq DESC LIMIT 1", (binding, epoch)).fetchone()
+        earlier = conn.execute(
+            "SELECT 1 FROM receipts WHERE event_id=? AND door=? AND verdict='counted' AND epoch<>? LIMIT 1",
+            (event_id, door, epoch)).fetchone()
+    if row is None:
+        return ScreenStatus("unknown_since_restart" if earlier else "waiting", None, None)
+    age = mono - row["issued_mono"]
+    if age > rules.NO_CONTACT_S:
+        return ScreenStatus("no_contact", row["door_rev"], age)
+    kind = "current" if row["door_rev"] == current_door_rev else "behind"
+    return ScreenStatus(kind, row["door_rev"], age)

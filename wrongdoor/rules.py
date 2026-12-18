@@ -16,6 +16,7 @@ TIME_LIMIT_S = 2.0  # wall-clock limit for one repair search
 POLL_S = 2  # how often a sign asks for its card
 HIDE_AFTER_S = 8  # a sign hides its directions after this long without contact
 RECEIPT_WINDOW_S = 10  # a receipt counts only if it arrives this soon after its card was issued
+NO_CONTACT_S = 30  # the desk says "no contact" once a screen's last counted card is this old
 
 # HTTP limits
 DEFAULT_PORT = 8765
