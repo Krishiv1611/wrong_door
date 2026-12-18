@@ -97,6 +97,24 @@ class PublishTests(unittest.TestCase):
         self.assertIn("disk is full", res.reason)
         self.assertEqual(self.store.head(self.event).number, 1)
 
+    def test_P03(self):
+        """Seats are asked for the affected talks only, defaults labelled assumed; 340/300/280 reproduces R01."""
+        from dataclasses import replace
+        head = self.store.head(self.event)
+        unknown = replace(head.snapshot, sessions={g: replace(x, demand=None, demand_kind=None)
+                                                   for g, x in head.snapshot.sessions.items()})
+        with self.store.transaction() as conn:
+            self.store.append_revision(conn, self.event, unknown, (), 1, "t", "no demands", "t", "u", "u")
+        p = self.r01_preview()
+        # With assumed demands (80% of the current room) only Go and Spegel are affected: Spegel's 291 fits UA2.220.
+        self.assertEqual({(g, d, kind) for g, d, kind in p.affected}, {(GO, 357, "assumed"), (SPEGEL, 291, "assumed")})
+        q = preview_closure(self.store, self.event, [close(A)], {GO: 340, SPEGEL: 300}, t("10:20"))
+        # Spegel's real 300 no longer fits UA2.220, so Iceberg joins the chain and is asked about next.
+        self.assertIn((ICEBERG, 245, "assumed"), q.affected)
+        r = preview_closure(self.store, self.event, [close(A)], {GO: 340, SPEGEL: 300, ICEBERG: 280}, t("10:20"))
+        self.assertEqual({(m.guid, m.to_room) for m in r.outcome.moves}, {(GO, B), (SPEGEL, C), (ICEBERG, D)})
+        self.assertEqual({kind for _, _, kind in r.affected}, {"given"})
+
     def test_hold(self):
         res = hold(self.store, self.event, GO, "desk", "h1", t("10:20"))
         self.assertEqual((res.kind, res.revision), ("ok", 2))

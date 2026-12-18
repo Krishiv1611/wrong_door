@@ -45,6 +45,7 @@ class Preview:
     outcome: Optional[RepairOutcome]
     draft: Schedule
     closures: Tuple[Closure, ...]
+    affected: Tuple[Tuple[str, Optional[int], str], ...] = ()  # (guid, demand, given|assumed) to ask about
 
 
 @dataclass(frozen=True)
@@ -198,14 +199,36 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
         moved = {m.guid: m.to_room for m in outcome.moves}
         draft = replace(base, sessions={g: replace(x, room=moved[g]) if g in moved else x
                                         for g, x in base.sessions.items()})
+    affected = _affected(base, all_closures, outcome, settings.assumed_demand_pct)
     inputs = {"kind": "closure", "closures": closures_to_list(all_closures), "reopen": sorted(reopened),
               "pct": settings.assumed_demand_pct,
               "demands": {g: int(d) for g, d in sorted(demands.items())}, "notice": notice,
               "override": notice_override_reason or None}
     p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),
-                now, outcome, draft, all_closures)
+                now, outcome, draft, all_closures, affected)
     _save_preview(store, event_id, p, inputs)
     return p
+
+
+def _affected(base: Schedule, closures: Sequence[Closure], outcome: RepairOutcome,
+              pct: int) -> Tuple[Tuple[str, Optional[int], str], ...]:
+    """The talks whose seat needs matter for this closure: displaced ones and every talk the plan moves."""
+    from wrongdoor.schedule import overlaps
+
+    guids = {m.guid for m in outcome.moves} | set(outcome.needs_decision)
+    for g, x in base.sessions.items():
+        if x.status == "scheduled" and any(c.room == x.room and overlaps((x.start, x.end), (c.start, c.end))
+                                           for c in closures):
+            guids.add(g)
+    out = []
+    for g in sorted(guids, key=lambda g: (base.sessions[g].start, g)):
+        x = base.sessions[g]
+        try:
+            need: Optional[int] = demand_for(x, base, pct)
+        except LookupError:
+            need = None
+        out.append((g, need, "given" if x.demand is not None else "assumed"))
+    return tuple(out)
 
 
 def preview_restore(store: Store, event_id: str, target_rev: int, now: datetime) -> Preview:

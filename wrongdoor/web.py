@@ -223,8 +223,11 @@ def _preview(app: "App", req: Request) -> Response:
         raise HTTPError(404, f"Unknown event or session: {exc}")
     except ValueError as exc:
         raise HTTPError(422, str(exc))
+    titles = {g: x.title for g, x in p.draft.sessions.items()}
     return json_response(200, {"id": p.id, "base_rev": p.base_rev, "event_time": p.event_time.isoformat(),
-                               "outcome": publish.outcome_to_dict(p.outcome) if p.outcome else None})
+                               "outcome": publish.outcome_to_dict(p.outcome) if p.outcome else None,
+                               "affected": [{"guid": g, "title": titles.get(g, g), "demand": d, "demand_kind": k}
+                                            for g, d, k in p.affected]})
 
 
 def _digest(body: Any) -> str:

@@ -111,8 +111,32 @@ function renderState() {
   void t;
 }
 
+let lastClosureRequest = null;
+
+function renderDemands(p) {
+  const affected = p.affected || [];
+  $("demand-form").hidden = affected.length === 0 || !lastClosureRequest;
+  $("demand-fields").replaceChildren(...affected.map((a) => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "number"; input.min = "1"; input.dataset.guid = a.guid; input.value = a.demand ?? "";
+    label.append(`${a.title} `, input, ` seats (${a.demand_kind})`);
+    return label;
+  }));
+}
+
+$("demand-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const demands = {};
+  for (const input of document.querySelectorAll("#demand-fields input")) {
+    if (input.value) { demands[input.dataset.guid] = Number(input.value); }
+  }
+  preview(lastClosureRequest.closures, demands, lastClosureRequest.reopen);
+});
+
 function renderPreview(p) {
   currentPreview = p;
+  renderDemands(p);
   const o = p.outcome;
   $("preview").hidden = false;
   $("preview-kind").textContent = OUTCOME_WORDS[o.kind] || o.kind;
@@ -151,6 +175,7 @@ function closureFor(room, from, to) {
 }
 
 async function preview(closures, demands, reopen = []) {
+  lastClosureRequest = { closures, reopen };
   const { status, data } = await api("POST", `/api/events/${eventId}/preview`, { closures, demands, reopen });
   if (status === 200) { renderPreview(data); } else { showError(data.error || `Preview failed (${status})`); }
 }
