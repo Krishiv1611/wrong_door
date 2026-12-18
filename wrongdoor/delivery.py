@@ -78,6 +78,16 @@ def create_sheet(store: Store, event_id: str, door: str, door_rev: int, mono: fl
     return SheetTicket(sheet_id, code)
 
 
+def create_start_of_day_sheets(store: Store, event_id: str) -> Tuple[SheetTicket, ...]:
+    """One tracked sheet per door for its current update (S-<door>-1-01 at the start of the day), so the
+    morning's paper goes stale correctly later instead of being untracked print."""
+    from wrongdoor import views
+
+    revs = store.revisions(event_id)
+    return tuple(create_sheet(store, event_id, door, views.door_rev(revs, door, 1), 0.0)
+                 for door in sorted(revs[-1].snapshot.rooms))
+
+
 # ---------------------------------------------------------------- bindings
 
 

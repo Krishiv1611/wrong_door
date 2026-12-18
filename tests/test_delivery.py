@@ -357,3 +357,55 @@ class DrillTests(unittest.TestCase):
         step3 = self.checks()[3]
         self.assertFalse(step3.ok)
         self.assertIn("B has reported update 2", step3.why)
+
+
+class NoScreenAndStartOfDayTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.open(Path(self.tmp.name) / "wd.db", durable=False)
+        sample, now = load_sample()
+        self.now = now
+        self.event = self.store.create_event("simulated-incident", sample, now)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def swap(self):
+        from wrongdoor.publish import ManualChange, preview_manual, publish
+        from tests.scenarios import ICEBERG, SPEGEL
+        p = preview_manual(self.store, self.event, [ManualChange("swap", SPEGEL, None, None, None, None, ICEBERG)],
+                           self.now)
+        self.assertEqual(publish(self.store, self.event, p.id, "sw", "d", "desk", self.now).kind, "ok")
+
+    def test_P01(self):
+        from wrongdoor.publish import update_rooms
+        from wrongdoor.views import door_rev
+        update_rooms(self.store, self.event, [{"id": B, "has_screen": False}, {"id": "UB5.132", "has_screen": False}],
+                     False, "desk")
+        self.swap()
+        st = delivery.incident_state(self.store, self.event, 0.0)
+        self.assertFalse(st.doors[B].covered)
+        self.assertTrue(any(a.startswith(f"{B}: post a sheet") for a in st.actions), st.actions)
+        self.assertFalse(any("screen" in a for a in st.actions if a.startswith(B)), st.actions)
+        for door in (B, "UB5.132"):
+            rev = door_rev(self.store.revisions(self.event), door, 1)
+            ticket = delivery.create_sheet(self.store, self.event, door, rev, 0)
+            delivery.record_sheet_event(self.store, self.event, ticket.sheet_id, "posted", "vol", "p" + door,
+                                        ticket.check_code)
+        st = delivery.incident_state(self.store, self.event, 0.0)
+        self.assertTrue(st.doors[B].covered)
+        self.assertTrue(st.closed)
+
+    def test_P02(self):
+        tickets = delivery.create_start_of_day_sheets(self.store, self.event)
+        self.assertEqual(sorted(t.sheet_id for t in tickets),
+                         ["S-UA2.220-1-01", "S-UB5.132-1-01", "S-UD2.120-1-01", "S-UD2.218A-1-01"])
+        for t in tickets:
+            delivery.record_sheet_event(self.store, self.event, t.sheet_id, "posted", "vol", "p" + t.sheet_id,
+                                        t.check_code)
+        self.assertEqual(delivery.incident_state(self.store, self.event, 0.0).doors[B].paper.kind, "current")
+        self.swap()
+        st = delivery.incident_state(self.store, self.event, 0.0)
+        self.assertEqual(st.doors[B].paper.stale_sheets, ("S-UD2.218A-1-01",))
+        self.assertIn("Remove old sheet S-UD2.218A-1-01 at UD2.218A", st.actions)
+        self.assertEqual(st.doors["UA2.220"].paper.kind, "current")  # untouched doors keep a current sheet

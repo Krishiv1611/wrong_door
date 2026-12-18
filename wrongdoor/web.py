@@ -400,6 +400,13 @@ def _create_sheet(app: "App", req: Request) -> Response:
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
 
 
+def _start_of_day(app: "App", req: Request) -> Response:
+    ev = req.params["event"]
+    tickets = delivery.create_start_of_day_sheets(app.store, ev)
+    return json_response(200, {"sheets": [{"sheet_id": t.sheet_id, "url": f"/print/{ev}/{t.sheet_id}"}
+                                          for t in tickets]})
+
+
 def _print_sheet(app: "App", req: Request) -> Response:
     ev, sheet_id = req.params["event"], req.params["sheet"]
     with app.store.read() as conn:
@@ -644,6 +651,7 @@ ROUTES: List[Route] = [
     Route("GET", "/find", _find, "public", True),
     Route("GET", "/t/{guid}", _talk, "public", True),
     Route("POST", "/api/events/{event}/sheets", _create_sheet, "operator", False),
+    Route("POST", "/api/events/{event}/start-of-day", _start_of_day, "operator", False),
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
     Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),

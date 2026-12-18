@@ -85,6 +85,7 @@ function renderState() {
     print.type = "button";
     print.textContent = "Print sheet";
     print.addEventListener("click", () => printSheet(d.door));
+    if (d.has_screen === false) { screen.textContent = "No screen (paper only)"; screen.className = "screen wait"; }
     const off = document.createElement("button");
     off.type = "button";
     off.textContent = "Screen covered/off";
@@ -272,6 +273,23 @@ $("publish").addEventListener("click", async () => {
   $("publish-result").textContent = status === 200 ? `Published as update ${data.revision}.` : `${data.reason} `;
   if (status === 200) { $("publish").hidden = true; }
   await refresh();
+});
+
+// Start-of-day sheets: one tracked sheet per door, printed together with a page break between them.
+$("print-all").addEventListener("click", async () => {
+  const { status, data } = await api("POST", `/api/events/${eventId}/start-of-day`, {});
+  if (status !== 200) { showError(data.error || "Could not create the sheets."); return; }
+  const pages = await Promise.all(data.sheets.map((s) =>
+    fetch(s.url, { headers: { "X-Operator-Key": KEY } }).then((r) => r.text())));
+  const bodies = pages.map((html) => {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return doc.body.innerHTML;
+  });
+  const head = new DOMParser().parseFromString(pages[0] || "", "text/html").head.innerHTML;
+  const joined = `<!doctype html><html><head>${head}<style>.page{break-after:page}</style></head><body>` +
+    bodies.map((b) => `<section class="page">${b}</section>`).join("") + "</body></html>";
+  const win = window.open(URL.createObjectURL(new Blob([joined], { type: "text/html" })), "_blank");
+  if (!win) { showError("The browser blocked the print window."); }
 });
 
 $("report").addEventListener("click", async () => {
