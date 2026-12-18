@@ -161,5 +161,77 @@ class CasebookTests(unittest.TestCase):
         self.assertEqual(moves(within7), {(f"s{i}", f"R{i + 1}") for i in range(7)})
 
 
+class SecondChangeTests(unittest.TestCase):
+    """R12, R13 and R20 through preview and publish (Task 15)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from wrongdoor.fixtures import load_sample
+        from wrongdoor.store import Store
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.open(Path(self.tmp.name) / "wd.db")
+        sample, _ = load_sample()
+        self.event = self.store.create_event("simulated-incident", sample, NOW)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def publish_preview(self, p, key):
+        from wrongdoor.publish import publish
+        return publish(self.store, self.event, p.id, key, "d-" + key, "desk", NOW)
+
+    def test_R12(self):
+        from datetime import date
+
+        from wrongdoor.publish import preview_closure
+        from wrongdoor.views import door_card
+
+        first = preview_closure(self.store, self.event, [close(A)], {}, NOW)
+        self.assertEqual(self.publish_preview(first, "r2").revision, 2)
+        p = preview_closure(self.store, self.event, [close(B)], {}, NOW, reopen=[A])
+        self.assertEqual((p.outcome.kind, moves(p.outcome)), ("plan_minimal", {(GO, A)}))
+        self.assertEqual(self.publish_preview(p, "r3").revision, 3)
+        revs = self.store.revisions(self.event)
+        self.assertEqual([c.room for c in revs[-1].closures], [B])
+        b = door_card(revs, B, 1, date(2025, 2, 1))
+        self.assertEqual(b.unavailable, ((t("10:30"), t("11:00")),))
+        self.assertEqual({(r.guid, r.to_room) for r in b.redirects}, {(GO, A), (SPEGEL, C)})
+        a = door_card(revs, A, 1, date(2025, 2, 1))
+        self.assertEqual(([x.guid for x in a.here], a.redirects), ([GO], ()))
+
+    def test_R13(self):
+        from wrongdoor.publish import preview_closure, preview_restore
+
+        self.publish_preview(preview_closure(self.store, self.event, [close(A)], {}, NOW), "r2")
+        p = preview_restore(self.store, self.event, 1, NOW)
+        self.assertEqual(p.outcome.kind, "impossible")
+        self.assertTrue(any(A in line and "closed" in line for line in p.outcome.explanation), p.outcome.explanation)
+        res = self.publish_preview(p, "restore")
+        self.assertEqual(res.kind, "rejected")
+        self.assertEqual(self.store.head(self.event).number, 2)
+
+    def test_restore_when_valid(self):
+        from wrongdoor.publish import preview_closure, preview_restore
+
+        self.publish_preview(preview_closure(self.store, self.event, [close(A)], {}, NOW), "r2")
+        self.publish_preview(preview_closure(self.store, self.event, [], {}, NOW, reopen=[A]), "r3")
+        p = preview_restore(self.store, self.event, 1, NOW)
+        self.assertEqual(p.outcome.kind, "restore")
+        self.assertEqual(moves(p.outcome), {(GO, A), (SPEGEL, B), (ICEBERG, C)})
+        self.assertEqual(self.publish_preview(p, "restore").revision, 4)
+
+    def test_R20_hold_then_replan(self):
+        from wrongdoor.publish import hold, preview_closure
+
+        self.assertEqual(preview_closure(self.store, self.event, [close(A), close(B)], {}, NOW).outcome.kind,
+                         "impossible")
+        self.assertEqual(hold(self.store, self.event, GO, "desk", "h", NOW).revision, 2)
+        p = preview_closure(self.store, self.event, [close(A), close(B)], {}, NOW)
+        self.assertEqual((p.outcome.kind, moves(p.outcome)), ("plan_minimal", {(SPEGEL, C), (ICEBERG, D)}))
+
+
 if __name__ == "__main__":
     unittest.main()

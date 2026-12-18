@@ -170,8 +170,12 @@ def _preview(app: "App", req: Request) -> Response:
     ev = req.params["event"]
     body = req.json()
     try:
-        p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), body.get("demands") or {},
-                                    app.store.event_time(ev), body.get("notice_override_reason") or None)
+        if body.get("restore_rev") is not None:
+            p = publish.preview_restore(app.store, ev, int(body["restore_rev"]), app.store.event_time(ev))
+        else:
+            p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), body.get("demands") or {},
+                                        app.store.event_time(ev), body.get("notice_override_reason") or None,
+                                        reopen=[str(r) for r in body.get("reopen") or []])
     except KeyError as exc:
         raise HTTPError(404, f"Unknown event or session: {exc}")
     except ValueError as exc:

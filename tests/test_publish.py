@@ -125,6 +125,18 @@ class PublishHttpTests(unittest.TestCase):
                                      {"preview_id": prev["id"], "idem_key": "k1"}, headers=hdr)
         self.assertEqual((status, res["kind"], res["revision"]), (200, "ok", 2))
 
+    def test_reopen_and_close_over_http(self):
+        hdr = self.live.operator_headers()
+        _, prev = self.live.json("POST", f"/api/events/{self.event}/preview", self.body(), headers=hdr)
+        self.live.json("POST", f"/api/events/{self.event}/publish", {"preview_id": prev["id"], "idem_key": "1"},
+                       headers=hdr)
+        second = {"closures": [{"room": B, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"}],
+                  "reopen": [A]}
+        status, prev = self.live.json("POST", f"/api/events/{self.event}/preview", second, headers=hdr)
+        self.assertEqual((status, [m["to_room"] for m in prev["outcome"]["moves"]]), (200, [A]))
+        status, restore = self.live.json("POST", f"/api/events/{self.event}/preview", {"restore_rev": 1}, headers=hdr)
+        self.assertEqual((status, restore["outcome"]["kind"]), (200, "impossible"))
+
     def test_operator_route_needs_key(self):
         path = f"/api/events/{self.event}/preview"
         self.assertEqual(self.live.json("POST", path, self.body())[0], 403)

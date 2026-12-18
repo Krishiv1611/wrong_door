@@ -146,8 +146,8 @@ function closureFor(room, from, to) {
   return { room, start: `${day}T${from}:00${offset}`, end: `${day}T${to}:00${offset}` };
 }
 
-async function preview(closures, demands) {
-  const { status, data } = await api("POST", `/api/events/${eventId}/preview`, { closures, demands });
+async function preview(closures, demands, reopen = []) {
+  const { status, data } = await api("POST", `/api/events/${eventId}/preview`, { closures, demands, reopen });
   if (status === 200) { renderPreview(data); } else { showError(data.error || `Preview failed (${status})`); }
 }
 
@@ -162,12 +162,26 @@ function showError(message) {
 $("lose-open").addEventListener("click", () => {
   $("lose-form").hidden = !$("lose-form").hidden;
   if (!$("lose-from").value) { $("lose-from").value = "10:30"; $("lose-to").value = "11:00"; }
-  if (!$("lose-form").hidden) { $("lose-room").focus(); }
+  if (!$("lose-form").hidden) {
+    // A second change happens in one update: closed rooms can be reopened together with the new closure.
+    const closed = [...new Set(state.closures.map((c) => c.room))];
+    $("reopen-box").hidden = closed.length === 0;
+    $("reopen").replaceChildren(...closed.map((room) => {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = room;
+      label.append(box, ` ${room}`);
+      return label;
+    }));
+    $("lose-room").focus();
+  }
 });
 
 $("lose-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  preview([closureFor($("lose-room").value, $("lose-from").value, $("lose-to").value)], {});
+  const reopen = [...document.querySelectorAll("#reopen input:checked")].map((c) => c.value);
+  preview([closureFor($("lose-room").value, $("lose-from").value, $("lose-to").value)], {}, reopen);
 });
 
 function tryIt() {

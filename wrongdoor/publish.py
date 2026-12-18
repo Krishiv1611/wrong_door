@@ -26,12 +26,13 @@ from wrongdoor.schedule import (
     closures_to_list,
     may_move,
     schedule_from_dict,
+    validate,
     schedule_to_dict,
 )
 from wrongdoor.store import Store, utc_now
 
 RESULT_KINDS = ("ok", "duplicate", "conflict", "expired", "rejected", "not_saved")
-PUBLISHABLE = ("plan_minimal", "plan_unproven")
+PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore")
 
 
 @dataclass(frozen=True)
@@ -105,8 +106,10 @@ def load_preview(store: Store, event_id: str, preview_id: str) -> Tuple[Preview,
 
 
 def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], demands: Mapping[str, int],
-                    now: datetime, notice_override_reason: Optional[str] = None) -> Preview:
-    """Plan a repair for new closures on top of the current head. Publishes nothing."""
+                    now: datetime, notice_override_reason: Optional[str] = None,
+                    reopen: Sequence[str] = ()) -> Preview:
+    """Plan a repair on top of the current head: drop the closures of ``reopen`` rooms and add ``closures``,
+    in one preview, so a second change never publishes a half-finished plan. Publishes nothing."""
     head = store.head(event_id)
     sessions = dict(head.snapshot.sessions)
     for guid, demand in demands.items():
@@ -114,7 +117,8 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
             raise KeyError(f"unknown session {guid}")
         sessions[guid] = replace(sessions[guid], demand=int(demand), demand_kind="given")
     base = replace(head.snapshot, sessions=sessions)
-    all_closures = tuple(head.closures) + tuple(closures)
+    reopened = set(reopen)
+    all_closures = tuple(c for c in head.closures if c.room not in reopened) + tuple(closures)
     notice = 0 if notice_override_reason else _notice(store, event_id)
     outcome = repair(base, all_closures, now, notice_min=notice)
     draft = base
@@ -122,11 +126,45 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
         moved = {m.guid: m.to_room for m in outcome.moves}
         draft = replace(base, sessions={g: replace(x, room=moved[g]) if g in moved else x
                                         for g, x in base.sessions.items()})
-    inputs = {"kind": "closure", "closures": closures_to_list(all_closures),
+    inputs = {"kind": "closure", "closures": closures_to_list(all_closures), "reopen": sorted(reopened),
               "demands": {g: int(d) for g, d in sorted(demands.items())}, "notice": notice,
               "override": notice_override_reason or None}
     p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),
                 now, outcome, draft, all_closures)
+    _save_preview(store, event_id, p, inputs)
+    return p
+
+
+def preview_restore(store: Store, event_id: str, target_rev: int, now: datetime) -> Preview:
+    """Put every session back where revision ``target_rev`` had it, keeping today's closures.
+
+    It is checked like any change: if the old arrangement breaks a rule today (a closed room,
+    a double booking), the preview names the rule and cannot be published.
+    """
+    head = store.head(event_id)
+    target = next((r for r in store.revisions(event_id) if r.number == target_rev), None)
+    if target is None:
+        raise KeyError(f"no revision {target_rev}")
+    sessions = dict(head.snapshot.sessions)
+    for guid, old in target.snapshot.sessions.items():
+        if guid in sessions:
+            sessions[guid] = replace(sessions[guid], room=old.room, start=old.start, end=old.end)
+    draft = replace(head.snapshot, sessions=sessions)
+    moved = tuple(Move(g, head.snapshot.sessions[g].room, x.room) for g, x in sorted(sessions.items())
+                  if (x.room, x.start, x.end) != (head.snapshot.sessions[g].room, head.snapshot.sessions[g].start,
+                                                    head.snapshot.sessions[g].end))
+    problems = validate(draft, head.closures)
+    if problems:
+        why = tuple(f"Cannot restore update {target_rev}: {v.message}." for v in problems)
+        outcome = RepairOutcome("impossible", (), False, 0, why, ())
+        draft = head.snapshot
+    else:
+        lines = tuple(f"{sessions[m.guid].title} → {m.to_room}" for m in moved)
+        outcome = RepairOutcome("restore", moved, False, len(moved), lines + (f"Restore update {target_rev}.",), ())
+    inputs = {"kind": "restore", "target": target_rev, "closures": closures_to_list(head.closures),
+              "notice": _notice(store, event_id)}
+    p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),
+                now, outcome, draft, tuple(head.closures))
     _save_preview(store, event_id, p, inputs)
     return p
 
@@ -187,9 +225,10 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
                    else "has already started" if verdict == "running" else "is locked")
             return PublishResult("expired", None, f"{sess.title} now {why}. Re-preview.")
     reason = "; ".join(p.outcome.explanation[:-1]) or "repair"
+    source = "restore" if p.outcome.kind == "restore" else "repair"
     if inputs.get("override"):
         reason += f" [notice override: {inputs['override']}]"
-    return _write(store, event_id, p.base_rev, p.draft, p.closures, "repair", reason, actor, idem_key,
+    return _write(store, event_id, p.base_rev, p.draft, p.closures, source, reason, actor, idem_key,
                   request_digest)
 
 
