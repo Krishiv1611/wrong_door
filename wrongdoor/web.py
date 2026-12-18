@@ -23,7 +23,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import hashlib
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from wrongdoor import __version__, delivery, publish, rules, views
 from wrongdoor.model import Closure
@@ -209,6 +209,69 @@ def _page(name: str) -> Callable[["App", Request], Response]:
     return handler
 
 
+SCENARIO_LABELS = {
+    "simulated-incident": "Real schedule · simulated incident",
+    "historical-real": "Real schedule history",
+    "teaching": "Teaching sandbox",
+    "live": "Live event",
+}
+
+
+def _events(app: "App", req: Request) -> Response:
+    return json_response(200, {"events": [
+        {"id": e["id"], "name": e["name"], "kind": e["kind"], "head": e["head"]} for e in app.store.list_events()]})
+
+
+def _state(app: "App", req: Request) -> Response:
+    ev = req.params["event"]
+    try:
+        info = app.store.event(ev)
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+    revs = app.store.revisions(ev)
+    head = revs[-1]
+    now = app.store.event_time(ev)
+    mono = time.monotonic()
+    doors = []
+    for room_id in sorted(head.snapshot.rooms):
+        card = views.door_card(revs, room_id, 1, now.date(), now=now)
+        screen = delivery.screen_status(app.store, ev, room_id, card.door_rev, mono)
+        doors.append({
+            "door": room_id, "label": head.snapshot.rooms[room_id].label, "update": card.door_rev,
+            "here": [{"guid": x.guid, "title": x.title, "start": x.start.isoformat()} for x in card.here],
+            "redirects": len(card.redirects) + card.more_count + sum(g.count for g in card.grouped),
+            "screen": {"kind": screen.kind, "last_update": screen.last_door_rev, "age_s": screen.age_s},
+            "paper": {"kind": "none", "posted": [], "stale": []},
+        })
+    sessions = [{"guid": x.guid, "title": x.title, "room": x.room, "start": x.start.isoformat(),
+                 "end": x.end.isoformat(), "demand": x.demand, "demand_kind": x.demand_kind, "status": x.status}
+                for x in sorted(head.snapshot.sessions.values(), key=lambda x: (x.start, x.room, x.guid))]
+    return json_response(200, {
+        "event": ev, "name": info["name"], "head": head.number, "replay_now": info["replay_now"],
+        "event_time": now.isoformat(), "closures": [
+            {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
+        "doors": doors, "sessions": sessions,
+        "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
+        "history": [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs],
+    })
+
+
+def _clock(app: "App", req: Request) -> Response:
+    ev, body = req.params["event"], req.json()
+    info = app.store.event(ev)
+    if not info["replay_now"]:
+        raise HTTPError(409, "This event runs on the real clock.")
+    try:
+        minutes = int(body.get("advance_minutes", 0))
+    except (TypeError, ValueError):
+        raise HTTPError(400, "advance_minutes must be a whole number.")
+    if not 0 < minutes <= 24 * 60:
+        raise HTTPError(400, "Advance the replay clock by 1 minute to 24 hours.")
+    when = datetime.fromisoformat(info["replay_now"]) + timedelta(minutes=minutes)
+    app.store.set_replay_now(ev, when)
+    return json_response(200, {"replay_now": when.isoformat()})
+
+
 def _wall(app: "App", req: Request) -> Response:
     """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
     ev = req.params["event"]
@@ -228,6 +291,10 @@ ROUTES: List[Route] = [
     Route("GET", "/api/health", _health, "public", True),
     Route("GET", "/sign", _page("sign.html"), "public", True),
     Route("GET", "/wall", _page("wall.html"), "public", False),
+    Route("GET", "/desk", _page("desk.html"), "public", False),
+    Route("GET", "/api/events", _events, "operator", False),
+    Route("GET", "/api/events/{event}/state", _state, "operator", False),
+    Route("POST", "/api/events/{event}/clock", _clock, "operator", False),
     Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
     Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),
@@ -452,8 +519,19 @@ def _lan_ip() -> Optional[str]:
         probe.close()
 
 
+def ensure_sandbox(store: Store) -> Optional[str]:
+    """On a first start, create the FOSDEM sandbox so the desk opens on something real."""
+    if store.list_events():
+        return None
+    from wrongdoor.fixtures import load_sample
+
+    sample, now = load_sample()
+    return store.create_event("simulated-incident", sample, now, name="FOSDEM 2025 (real schedule)")
+
+
 def serve(data_dir: Path, port: Optional[int], lan: bool) -> None:
     store = Store.open(Path(data_dir) / "wrongdoor.db")
+    ensure_sandbox(store)
     chosen = resolve_port(store, port)
     try:
         server = make_server(store, chosen, lan)

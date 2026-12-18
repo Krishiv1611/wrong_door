@@ -1,1 +1,196 @@
-// Desk client. Built out in Task 12.
+// The organizer's desk. Shows decisions made by the server; decides nothing itself.
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get("k")) { sessionStorage.setItem("wd-key", hash.get("k")); }
+if (hash.get("event")) { sessionStorage.setItem("wd-event", hash.get("event")); }
+if (location.hash) { history.replaceState(null, "", location.pathname); }
+const KEY = sessionStorage.getItem("wd-key") || "";
+const $ = (id) => document.getElementById(id);
+const hhmm = (iso) => iso.slice(11, 16);
+
+let eventId = sessionStorage.getItem("wd-event");
+let state = null;
+let currentPreview = null;
+let failures = 0;
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-Operator-Key": KEY },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+// ---------------------------------------------------------------- words (spec §2 wording table)
+
+function screenWords(s) {
+  switch (s.kind) {
+    case "current": return ["ok", "● Up to date"];
+    case "behind": return ["bad", `✗ Screen hasn't updated (last: update ${s.last_update})`];
+    case "no_contact": return ["bad", `✗ No contact for ${Math.max(1, Math.round(s.age_s / 60))} min`];
+    case "unknown_since_restart":
+    case "waiting": return ["wait", "○ Waiting to hear from this screen"];
+    case "unassigned": return ["wait", "No screen paired"];
+    default: return ["wait", s.kind];
+  }
+}
+
+const OUTCOME_WORDS = {
+  plan_minimal: "Fewest moves (proven)",
+  plan_unproven: "A valid plan (fewest moves not proven)",
+  no_plan_within_k: "No plan within the move limit",
+  impossible: "Impossible (proven)",
+  inconclusive: "The search ran out of time",
+  needs_decision: "Needs your decision",
+};
+
+// ---------------------------------------------------------------- rendering
+
+function renderState() {
+  $("event-name").textContent = state.name || "Event";
+  $("scenario").textContent = state.labels.scenario;
+  const t = new Date(state.event_time);
+  $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
+  $("advance").hidden = !state.replay_now;
+  $("doors").replaceChildren(...state.doors.map((d) => {
+    const tr = document.createElement("tr");
+    const room = document.createElement("th");
+    room.scope = "row";
+    room.textContent = d.label === d.door ? d.door : `${d.door} (${d.label})`;
+    const here = document.createElement("td");
+    here.textContent = d.here.length ? d.here.map((x) => `${x.title} · ${hhmm(x.start)}`).join("; ") : "—";
+    const [cls, words] = screenWords(d.screen);
+    const screen = document.createElement("td");
+    screen.className = `screen ${cls}`;
+    screen.textContent = words;
+    const paper = document.createElement("td");
+    paper.textContent = d.paper.kind === "none" ? "—" : d.paper.kind;
+    tr.append(room, here, screen, paper);
+    return tr;
+  }));
+  const last = state.history[state.history.length - 1];
+  $("happening").textContent = state.head === 1 ? "Nothing has changed yet." : `Update ${last.update}: ${last.reason}`;
+  if (!$("lose-room").options.length) {
+    $("lose-room").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
+  }
+  const go = state.sessions.find((x) => x.title === "The state of Go");
+  $("try").hidden = !go;
+  if (go && !$("try-title").textContent) {
+    $("try-title").textContent = go.title;
+    $("try-demand").value = go.demand || 340;
+    $("try-slider").value = go.demand || 340;
+  }
+  void t;
+}
+
+function renderPreview(p) {
+  currentPreview = p;
+  const o = p.outcome;
+  $("preview").hidden = false;
+  $("preview-kind").textContent = OUTCOME_WORDS[o.kind] || o.kind;
+  $("preview-moves").replaceChildren(...o.moves.map((m) => {
+    const li = document.createElement("li");
+    const s = state.sessions.find((x) => x.guid === m.guid);
+    li.textContent = `${s ? s.title : m.guid}: ${m.from_room} → ${m.to_room}`;
+    return li;
+  }));
+  $("preview-why").replaceChildren(...o.explanation.map((line) => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    return li;
+  }));
+  $("publish").hidden = !(o.kind === "plan_minimal" || o.kind === "plan_unproven");
+  $("publish-result").textContent = "";
+}
+
+// ---------------------------------------------------------------- actions
+
+function closureFor(room, from, to) {
+  const day = state.event_time.slice(0, 10);
+  const offset = state.event_time.slice(19);
+  return { room, start: `${day}T${from}:00${offset}`, end: `${day}T${to}:00${offset}` };
+}
+
+async function preview(closures, demands) {
+  const { status, data } = await api("POST", `/api/events/${eventId}/preview`, { closures, demands });
+  if (status === 200) { renderPreview(data); } else { showError(data.error || `Preview failed (${status})`); }
+}
+
+function showError(message) {
+  $("preview").hidden = false;
+  $("preview-kind").textContent = message;
+  $("preview-moves").replaceChildren();
+  $("preview-why").replaceChildren();
+  $("publish").hidden = true;
+}
+
+$("lose-open").addEventListener("click", () => {
+  $("lose-form").hidden = !$("lose-form").hidden;
+  if (!$("lose-from").value) { $("lose-from").value = "10:30"; $("lose-to").value = "11:00"; }
+  if (!$("lose-form").hidden) { $("lose-room").focus(); }
+});
+
+$("lose-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  preview([closureFor($("lose-room").value, $("lose-from").value, $("lose-to").value)], {});
+});
+
+function tryIt() {
+  const go = state.sessions.find((x) => x.title === "The state of Go");
+  const demand = Number($("try-demand").value);
+  preview([closureFor(go.room, hhmm(go.start), hhmm(go.end))], { [go.guid]: demand });
+}
+$("try-go").addEventListener("click", tryIt);
+$("try-slider").addEventListener("change", () => { $("try-demand").value = $("try-slider").value; tryIt(); });
+
+$("publish").addEventListener("click", async () => {
+  const { status, data } = await api("POST", `/api/events/${eventId}/publish`, {
+    preview_id: currentPreview.id, idem_key: crypto.randomUUID(),
+  });
+  $("publish-result").textContent = status === 200 ? `Published as update ${data.revision}.` : `${data.reason} `;
+  if (status === 200) { $("publish").hidden = true; }
+  await refresh();
+});
+
+$("advance").addEventListener("click", async () => {
+  await api("POST", `/api/events/${eventId}/clock`, { advance_minutes: 1 });
+  await refresh();
+});
+
+// ---------------------------------------------------------------- polling and the lost-contact banner (K5)
+
+async function refresh() {
+  if (!eventId) {
+    const { data } = await api("GET", "/api/events");
+    eventId = data.events && data.events[0] && data.events[0].id;
+    if (!eventId) { $("happening").textContent = "No event yet."; return; }
+  }
+  const { status, data } = await api("GET", `/api/events/${eventId}/state`);
+  if (status === 403) {
+    $("happening").textContent = "This desk needs its key. Open the desk from the link printed when Wrong Door started.";
+    return;
+  }
+  if (status === 200) { state = data; renderState(); }
+}
+
+async function health() {
+  try {
+    const res = await fetch("/api/health", { cache: "no-store" });
+    if (!res.ok) throw new Error(String(res.status));
+    if (failures >= 2) { $("lost").hidden = true; await refresh(); }
+    failures = 0;
+  } catch (err) {
+    failures += 1;
+    if (failures === 2) {
+      const at = new Date().toTimeString().slice(0, 8);
+      $("lost").textContent = `Lost contact with Wrong Door at ${at}. Doors will show "may be out of date". ` +
+        "Restart with: python -m wrongdoor";
+      $("lost").hidden = false;
+    }
+  }
+}
+
+refresh();
+setInterval(() => { if ($("lost").hidden) refresh(); }, 2000);
+setInterval(health, 2000);

@@ -258,6 +258,16 @@ class Store:
             raise KeyError(event_id)
         return dict(row)
 
+    def list_events(self) -> List[Dict[str, Any]]:
+        with self.read() as conn:
+            rows = conn.execute("SELECT id, kind, name, replay_now, head, created_at FROM events "
+                                "ORDER BY created_at DESC, id").fetchall()
+        return [dict(r) for r in rows]
+
+    def set_replay_now(self, event_id: str, when: datetime) -> None:
+        with self.transaction() as conn:
+            conn.execute("UPDATE events SET replay_now=? WHERE id=?", (when.isoformat(), event_id))
+
     def event_time(self, event_id: str) -> datetime:
         """The scenario clock: the replay time if the event has one, else the real time."""
         replay = self.event(event_id)["replay_now"]

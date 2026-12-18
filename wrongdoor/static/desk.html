@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk · Wrong Door</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="desk">
+<div id="lost" class="banner banner-lost" role="alert" hidden></div>
+<header class="desk-head">
+  <h1>WRONG DOOR · <span id="event-name">…</span></h1>
+  <p id="scenario" class="desk-scenario"></p>
+  <p class="desk-clock"><span id="clock"></span> <button type="button" id="advance">Advance 1 min ▸</button></p>
+</header>
+<main class="desk-main">
+  <section aria-labelledby="doors-h" class="panel">
+    <h2 id="doors-h">Doors</h2>
+    <table class="doors">
+      <thead><tr><th scope="col">Room</th><th scope="col">Here</th><th scope="col">Screen</th><th scope="col">Paper</th></tr></thead>
+      <tbody id="doors"></tbody>
+    </table>
+  </section>
+  <section aria-labelledby="now-h" class="panel">
+    <h2 id="now-h">What's happening</h2>
+    <p id="happening">Nothing has changed yet.</p>
+    <div class="actions">
+      <button type="button" id="lose-open">Lose a room…</button>
+    </div>
+    <form id="lose-form" class="lose" hidden>
+      <label>Room <select id="lose-room"></select></label>
+      <label>From <input id="lose-from" type="time" required></label>
+      <label>To <input id="lose-to" type="time" required></label>
+      <button type="submit">Preview the fix</button>
+    </form>
+    <div id="try" class="try" hidden>
+      <label for="try-demand">Try it: <span id="try-title"></span> needs</label>
+      <input id="try-demand" type="number" min="1" max="2000" step="1">
+      <span>seats</span>
+      <button type="button" id="try-go">Preview</button>
+      <input id="try-slider" type="range" min="250" max="400" step="1" aria-label="Seats needed">
+    </div>
+    <section id="preview" class="preview" aria-live="polite" hidden>
+      <h3 id="preview-kind"></h3>
+      <ul id="preview-moves"></ul>
+      <ul id="preview-why" class="why"></ul>
+      <p class="note">A preview changes no public sign.</p>
+      <button type="button" id="publish" hidden>Publish this change</button>
+      <p id="publish-result" role="status"></p>
+    </section>
+  </section>
+</main>
+<script type="module" src="/static/desk.js"></script>
+</body>
+</html>

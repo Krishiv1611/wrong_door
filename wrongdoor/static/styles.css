@@ -1,6 +1,7 @@
 /* Base styles. The P3 polish pass (Task 31) refines typography and states. */
 :root { --ink: #111; --paper: #fff; --amber: #8a5a00; --amber-bg: #fff4d6; --green: #1f6b2e; --red: #a3191d; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font-family: system-ui, sans-serif; color: var(--ink); background: var(--paper); }
 :focus-visible { outline: 3px solid #1a5fd0; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -20,3 +21,26 @@ body { margin: 0; font-family: system-ui, sans-serif; color: var(--ink); backgro
 .wall-tile > div { padding: .4rem .6rem; background: #f3f3f3; }
 .wall-tile iframe { width: 100%; height: 320px; border: 0; }
 .wall-tile.paused iframe { opacity: .3; }
+
+.banner { padding: .75rem 1rem; font-weight: 700; }
+.banner-lost { background: var(--red); color: #fff; }
+.desk-head { padding: .75rem 1rem; border-bottom: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: baseline; }
+.desk-head h1 { font-size: 1.2rem; margin: 0; }
+.desk-scenario, .desk-clock { margin: 0; color: #444; }
+.desk-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; padding: 1rem; }
+.desk-main > * { min-width: 0; }
+.try input[type="range"] { flex: 1 1 8rem; min-width: 6rem; }
+.try input[type="number"] { width: 5rem; }
+@media (max-width: 800px) { .desk-main { grid-template-columns: 1fr; } }
+.panel h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 .5rem; }
+table.doors { width: 100%; border-collapse: collapse; }
+table.doors th, table.doors td { text-align: left; padding: .4rem; border-bottom: 1px solid #eee; vertical-align: top; }
+.screen.ok { color: var(--green); }
+.screen.bad { color: var(--red); font-weight: 600; }
+.screen.wait { color: #555; }
+.actions, .lose, .try { margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.preview { border: 1px solid #ddd; border-radius: 6px; padding: .75rem; margin-top: .75rem; }
+.preview h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+.why { color: #333; }
+.note { color: #555; font-size: .9rem; }
+button { font: inherit; padding: .35rem .7rem; }
