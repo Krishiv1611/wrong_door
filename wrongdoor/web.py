@@ -173,11 +173,45 @@ def _closures(items: Any) -> List[Closure]:
         raise HTTPError(400, f"Each closure needs a room, a start and an end ({exc}).")
 
 
+def _changes(items: Any, confirm: Any) -> List["publish.ManualChange"]:
+    from wrongdoor.model import Session
+
+    if not isinstance(items, list) or not items:
+        raise HTTPError(400, "changes must be a non-empty list.")
+    out = []
+    for i, c in enumerate(items):
+        if not isinstance(c, dict):
+            raise HTTPError(400, f"Change {i + 1} must be an object.")
+        try:
+            new = None
+            if c.get("kind") == "add":
+                n = c.get("new") or {}
+                title = str(n.get("title") or "").strip()
+                if not title:
+                    raise HTTPError(400, "A new talk needs a title.")
+                new = Session(str(n.get("guid") or f"added-{secrets.token_hex(4)}"), title[:300], str(n["room"]),
+                              datetime.fromisoformat(n["start"]), datetime.fromisoformat(n["end"]),
+                              demand=int(n["demand"]) if n.get("demand") not in (None, "") else None,
+                              demand_kind="given" if n.get("demand") not in (None, "") else None,
+                              track=n.get("track") or None)
+            out.append(publish.ManualChange(
+                str(c.get("kind")), c.get("guid"), c.get("to_room") or None,
+                datetime.fromisoformat(c["to_start"]) if c.get("to_start") else None,
+                datetime.fromisoformat(c["to_end"]) if c.get("to_end") else None,
+                new, c.get("swap_with") or None, bool(confirm)))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPError(400, f"Change {i + 1} is incomplete or has a bad value ({exc}).")
+    return out
+
+
 def _preview(app: "App", req: Request) -> Response:
     ev = req.params["event"]
     body = req.json()
     try:
-        if body.get("restore_rev") is not None:
+        if body.get("changes") is not None:
+            p = publish.preview_manual(app.store, ev, _changes(body["changes"], body.get("confirm_shortfall")),
+                                       app.store.event_time(ev))
+        elif body.get("restore_rev") is not None:
             p = publish.preview_restore(app.store, ev, int(body["restore_rev"]), app.store.event_time(ev))
         else:
             p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), body.get("demands") or {},

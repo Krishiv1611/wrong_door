@@ -30,6 +30,7 @@
     <ul id="todo" class="todo"></ul>
     <div class="actions">
       <button type="button" id="lose-open">Lose a room…</button>
+      <button type="button" id="change-open">Make a change…</button>
       <button type="button" id="volunteer">Open volunteer view</button>
       <button type="button" id="report">Incident report</button>
     </div>
@@ -39,6 +40,24 @@
       <label>To <input id="lose-to" type="time" required></label>
       <fieldset id="reopen-box" hidden><legend>In the same update, reopen</legend><div id="reopen"></div></fieldset>
       <button type="submit">Preview the fix</button>
+    </form>
+    <form id="change-form" class="lose" hidden>
+      <label>Change <select id="change-kind">
+        <option value="move">Move a talk to another room</option>
+        <option value="swap">Swap two talks' rooms</option>
+        <option value="retime">Change a talk's time</option>
+        <option value="cancel">Cancel a talk</option>
+        <option value="add">Add a talk</option>
+      </select></label>
+      <label data-for="move swap retime cancel">Talk <select id="change-talk"></select></label>
+      <label data-for="swap">Swap with <select id="change-other"></select></label>
+      <label data-for="move retime add">Room <select id="change-room"></select></label>
+      <label data-for="retime add">From <input id="change-from" type="time"></label>
+      <label data-for="retime add">To <input id="change-to" type="time"></label>
+      <label data-for="add">Title <input id="change-title" maxlength="300"></label>
+      <label data-for="add">Seats needed <input id="change-demand" type="number" min="1"></label>
+      <label id="confirm-wrap" hidden><input type="checkbox" id="change-confirm"> I accept the seat warning</label>
+      <button type="submit">Preview the change</button>
     </form>
     <div id="try" class="try" hidden>
       <label for="try-demand">Try it: <span id="try-title"></span> needs</label>

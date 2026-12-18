@@ -43,6 +43,9 @@ const OUTCOME_WORDS = {
   impossible: "Impossible (proven)",
   inconclusive: "The search ran out of time",
   needs_decision: "Needs your decision",
+  needs_confirmation: "Seat warning: confirm to publish",
+  manual: "Ready to publish",
+  restore: "Restore an earlier update",
 };
 
 // ---------------------------------------------------------------- rendering
@@ -124,7 +127,8 @@ function renderPreview(p) {
     li.textContent = line;
     return li;
   }));
-  $("publish").hidden = !(o.kind === "plan_minimal" || o.kind === "plan_unproven");
+  $("publish").hidden = !["plan_minimal", "plan_unproven", "manual", "restore"].includes(o.kind);
+  $("confirm-wrap").hidden = o.kind !== "needs_confirmation";
   $("publish-result").textContent = "";
 }
 
@@ -182,6 +186,50 @@ $("lose-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const reopen = [...document.querySelectorAll("#reopen input:checked")].map((c) => c.value);
   preview([closureFor($("lose-room").value, $("lose-from").value, $("lose-to").value)], {}, reopen);
+});
+
+// ---------------------------------------------------------------- manual changes (move, swap, retime, cancel, add)
+
+function showChangeFields() {
+  const kind = $("change-kind").value;
+  for (const label of document.querySelectorAll("#change-form [data-for]")) {
+    label.hidden = !label.dataset.for.split(" ").includes(kind);
+  }
+}
+
+$("change-open").addEventListener("click", () => {
+  $("change-form").hidden = !$("change-form").hidden;
+  const talks = state.sessions.filter((x) => x.status !== "removed")
+    .map((x) => new Option(`${hhmm(x.start)} ${x.title} (${x.room})`, x.guid));
+  $("change-talk").replaceChildren(...talks.map((o) => o.cloneNode(true)));
+  $("change-other").replaceChildren(...talks);
+  $("change-room").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
+  showChangeFields();
+  if (!$("change-form").hidden) { $("change-kind").focus(); }
+});
+$("change-kind").addEventListener("change", showChangeFields);
+
+function changeBody() {
+  const kind = $("change-kind").value;
+  const day = state.event_time.slice(0, 10), offset = state.event_time.slice(19);
+  const at = (v) => (v ? `${day}T${v}:00${offset}` : null);
+  if (kind === "add") {
+    return { kind, new: { title: $("change-title").value, room: $("change-room").value,
+                          start: at($("change-from").value), end: at($("change-to").value),
+                          demand: $("change-demand").value || null } };
+  }
+  return { kind, guid: $("change-talk").value, swap_with: $("change-other").value,
+           to_room: ["move", "retime"].includes(kind) ? $("change-room").value : null,
+           to_start: kind === "retime" ? at($("change-from").value) : null,
+           to_end: kind === "retime" ? at($("change-to").value) : null };
+}
+
+$("change-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { status, data } = await api("POST", `/api/events/${eventId}/preview`, {
+    changes: [changeBody()], confirm_shortfall: $("change-confirm").checked,
+  });
+  if (status === 200) { renderPreview(data); } else { showError(data.error || `Preview failed (${status})`); }
 });
 
 function tryIt() {

@@ -138,6 +138,23 @@ class BrowserE17(unittest.TestCase):
         expect(banner).to_be_hidden(timeout=5000)
         self.assertTrue(re.search(r"/desk$", self.page.url))  # no reload: the key fragment was removed once
 
+    def test_manual_swap_in_browser(self):
+        """L3 manual change: swap Spegel and Iceberg from the desk's editor; both doors explain it."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#change-open").click()
+        page.locator("#change-kind").select_option("swap")
+        page.locator("#change-talk").select_option("d7a77218-472c-5728-9fb6-a94cfa31c603")   # Spegel
+        page.locator("#change-other").select_option("d1bd257c-0076-58ea-9e50-3037060c32f8")  # Iceberg
+        page.get_by_role("button", name="Preview the change").click()
+        expect(page.locator("#preview-kind")).to_have_text("Ready to publish")
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.")
+        expect(self.sign(B).locator("#directions")).to_contain_text("Spegel? Go to UB5.132", timeout=10000)
+        expect(self.sign("UB5.132").locator("#directions")).to_contain_text("Iceberg", timeout=10000)
+
     def test_sign_classify_matches_python(self):
         """sign.js mirrors views.classify on the R01 and R12 cards at several event times."""
         import json

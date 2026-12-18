@@ -15,11 +15,11 @@ import secrets
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from wrongdoor import rules
-from wrongdoor.model import Closure, Schedule
-from wrongdoor.repair import Move, RepairOutcome, repair
+from wrongdoor.model import Closure, Schedule, Session
+from wrongdoor.repair import Move, RepairOutcome, demand_for, repair
 from wrongdoor.schedule import (
     canonical_json,
     closures_from_list,
@@ -32,7 +32,8 @@ from wrongdoor.schedule import (
 from wrongdoor.store import Store, utc_now
 
 RESULT_KINDS = ("ok", "duplicate", "conflict", "expired", "rejected", "not_saved")
-PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore")
+PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore", "manual")
+MANUAL_KINDS = ("move", "swap", "retime", "cancel", "add")
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,142 @@ def preview_restore(store: Store, event_id: str, target_rev: int, now: datetime)
     return p
 
 
+@dataclass(frozen=True)
+class ManualChange:
+    kind: str  # move, swap, retime, cancel, add
+    guid: Optional[str]
+    to_room: Optional[str]
+    to_start: Optional[datetime]
+    to_end: Optional[datetime]
+    new_session: Optional[Session]
+    swap_with: Optional[str]
+    confirm_shortfall: bool = False
+
+
+def _change_dict(c: ManualChange) -> Dict[str, Any]:
+    new = c.new_session
+    return {"kind": c.kind, "guid": c.guid, "to_room": c.to_room,
+            "to_start": c.to_start.isoformat() if c.to_start else None,
+            "to_end": c.to_end.isoformat() if c.to_end else None,
+            "new": schedule_to_dict(Schedule({}, {new.guid: new}))["sessions"][0] if new else None,
+            "swap_with": c.swap_with, "confirm": c.confirm_shortfall}
+
+
+def _apply(base: Schedule, changes: Sequence[ManualChange]) -> Tuple[Schedule, Tuple[str, ...]]:
+    """Apply the changes to a copy of the schedule. Returns the draft and any problem in the request itself."""
+    sessions = dict(base.sessions)
+    problems = []
+    for c in changes:
+        if c.kind not in MANUAL_KINDS:
+            problems.append(f"Unknown change {c.kind!r}.")
+            continue
+        if c.kind == "add":
+            if c.new_session is None:
+                problems.append("A new talk needs a title, a room, a start and an end.")
+            elif c.new_session.guid in sessions:
+                problems.append(f"A talk with id {c.new_session.guid} already exists.")
+            else:
+                sessions[c.new_session.guid] = c.new_session
+            continue
+        if c.guid not in sessions:
+            problems.append(f"Unknown talk {c.guid!r}.")
+            continue
+        x = sessions[c.guid]
+        if c.kind == "move":
+            sessions[c.guid] = replace(x, room=c.to_room or x.room)
+        elif c.kind == "retime":
+            sessions[c.guid] = replace(x, start=c.to_start or x.start, end=c.to_end or x.end,
+                                       room=c.to_room or x.room)
+        elif c.kind == "cancel":
+            sessions[c.guid] = replace(x, status="removed")
+        elif c.kind == "swap":
+            other = sessions.get(c.swap_with or "")
+            if other is None:
+                problems.append(f"Unknown talk {c.swap_with!r} to swap with.")
+            else:
+                sessions[c.guid] = replace(x, room=other.room)
+                sessions[other.guid] = replace(other, room=x.room)
+    return replace(base, sessions=sessions), tuple(problems)
+
+
+def _shortfalls(base: Schedule, draft: Schedule) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
+    """Talks that changed room, time or are new, in a room with too few (or unknown) seats."""
+    covered: Dict[str, Any] = {}
+    lines = []
+    for g, x in sorted(draft.sessions.items()):
+        if x.status != "scheduled":
+            continue
+        before = base.sessions.get(g)
+        if before is not None and (before.room, before.start, before.end) == (x.room, x.start, x.end):
+            continue
+        room = draft.rooms.get(x.room)
+        try:
+            need = demand_for(x if x.demand is not None or before is None else replace(x, room=before.room), base)
+        except LookupError:
+            need = None
+        seats = room.seats if room else None
+        if seats is None or need is None or need > seats:
+            covered[g] = {"room": x.room, "seats": seats, "need": need}
+            have = "an unknown number of seats" if seats is None else f"{seats} seats"
+            lines.append(f"{x.room} has {have}; {x.title} needs {need if need is not None else 'an unknown number'}.")
+    return covered, tuple(lines)
+
+
+def preview_manual(store: Store, event_id: str, changes: Sequence[ManualChange], now: datetime) -> Preview:
+    """Everyday changes as one draft: checked like any other, never double-booking a room."""
+    head = store.head(event_id)
+    draft, problems = _apply(head.snapshot, changes)
+    violations = [v for v in validate(draft, head.closures) if v.code != "over_capacity"]
+    covered, short_lines = _shortfalls(head.snapshot, draft)
+    confirmed = any(c.confirm_shortfall for c in changes)
+    moves = tuple(Move(g, head.snapshot.sessions[g].room, x.room) for g, x in sorted(draft.sessions.items())
+                  if g in head.snapshot.sessions and x.room != head.snapshot.sessions[g].room)
+    if problems or violations:
+        why = problems + tuple(f"{v.message}." for v in violations)
+        outcome = RepairOutcome("impossible", (), False, 0, why, ())
+    elif covered and not confirmed:
+        outcome = RepairOutcome("needs_confirmation", moves, False, len(moves),
+                                short_lines + ("Confirm the seat warning to publish anyway.",), ())
+    else:
+        lines = tuple(_describe(head.snapshot, draft))
+        if covered:
+            lines += tuple(f"Confirmed seat shortfall: {line}" for line in short_lines)
+        outcome = RepairOutcome("manual", moves, False, len(moves), lines + ("Manual change.",), ())
+    inputs = {"kind": "manual", "changes": [_change_dict(c) for c in changes],
+              "confirmed": covered if confirmed else {}, "closures": closures_to_list(head.closures),
+              "notice": _notice(store, event_id)}
+    p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),
+                now, outcome, draft if outcome.kind != "impossible" else head.snapshot, tuple(head.closures))
+    _save_preview(store, event_id, p, inputs)
+    return p
+
+
+def _describe(base: Schedule, draft: Schedule) -> List[str]:
+    lines = []
+    for g, x in sorted(draft.sessions.items(), key=lambda kv: kv[1].start):
+        b = base.sessions.get(g)
+        if b is None:
+            lines.append(f"New: {x.title} in {x.room} at {x.start.strftime('%H:%M')}")
+        elif x.status == "removed" and b.status != "removed":
+            lines.append(f"Removed: {x.title}")
+        elif (b.room, b.start, b.end) != (x.room, x.start, x.end):
+            lines.append(f"{x.title}: {b.room} {b.start.strftime('%H:%M')} → {x.room} {x.start.strftime('%H:%M')}")
+    return lines
+
+
+def _confirmation_still_holds(store: Store, event_id: str, head: Schedule, confirmed: Mapping[str, Any]) -> bool:
+    for g, was in confirmed.items():
+        x = head.sessions.get(g)
+        room = head.rooms.get(was["room"])
+        try:
+            need = demand_for(x, head) if x is not None else None
+        except LookupError:
+            need = None
+        if x is None or need != was["need"] or (room.seats if room else None) != was["seats"]:
+            return False
+    return True
+
+
 # ---------------------------------------------------------------- publish
 
 
@@ -210,6 +347,9 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
     except (sqlite3.OperationalError, OSError) as exc:
         return PublishResult("not_saved", None, f"Nothing was published: the desk could not read ({exc}).")
     if head.number != p.base_rev:
+        if inputs.get("confirmed") and not _confirmation_still_holds(store, event_id, head.snapshot,
+                                                                     inputs["confirmed"]):
+            return PublishResult("expired", None, "the seat warning you confirmed has changed. Re-preview.")
         return PublishResult("conflict", None, "Someone published another change first. Re-preview.")
     if _inputs_hash(head.snapshot, head.number, inputs) != p.inputs_hash:
         return PublishResult("expired", None, "The inputs changed since this preview. Re-preview.")
@@ -217,7 +357,8 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
         kind = p.outcome.kind if p.outcome else "none"
         return PublishResult("rejected", None, f"This preview has no plan to publish ({kind}).")
     notice = inputs.get("notice", rules.NOTICE_MIN)
-    for m in p.outcome.moves:
+    # Manual changes are the organizer's explicit decision; the notice rule governs automatic moves.
+    for m in (p.outcome.moves if p.outcome.kind != "manual" else ()):
         sess = head.snapshot.sessions[m.guid]
         verdict = may_move(sess, now, notice)
         if verdict != "ok":
@@ -226,7 +367,7 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
                    else "has already started" if verdict == "running" else "is locked")
             return PublishResult("expired", None, f"{sess.title} now {why}. Re-preview.")
     reason = "; ".join(p.outcome.explanation[:-1]) or "repair"
-    source = "restore" if p.outcome.kind == "restore" else "repair"
+    source = {"restore": "restore", "manual": "manual"}.get(p.outcome.kind, "repair")
     if inputs.get("override"):
         reason += f" [notice override: {inputs['override']}]"
     return _write(store, event_id, p.base_rev, p.draft, p.closures, source, reason, actor, idem_key,
