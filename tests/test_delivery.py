@@ -272,3 +272,88 @@ class SheetLifecycleTests(unittest.TestCase):
         self.assertEqual(ok, "recorded")
         labels = [h["label"] for h in delivery.sheet_history(self.store, self.event, old.sheet_id)]
         self.assertIn("removed · marked at the desk without the code", labels)
+
+
+class DrillTests(unittest.TestCase):
+    """E20: the guided drill's checks come only from real state, driven over HTTP."""
+
+    def setUp(self):
+        import time as _time
+
+        from tests.webtest import LiveServer
+
+        self.time = _time
+        self.live = LiveServer()
+        sample, now = load_sample()
+        self.event = self.live.store.create_event("simulated-incident", sample, now)
+        self.hdr = self.live.operator_headers()
+        _, wall = self.live.json("POST", f"/api/events/{self.event}/wall", {}, headers=self.hdr)
+        self.doors = {d["door"]: d for d in wall["doors"]}
+
+    def tearDown(self):
+        self.live.close()
+
+    def report(self, skip=()):
+        for door, d in self.doors.items():
+            if door in skip:
+                continue
+            _, card = self.live.json("GET", f"/api/doors/{self.event}/{door}/card?binding={d['binding']}"
+                                            f"&token={d['token']}")
+            body = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
+            body["binding"] = d["binding"]
+            self.live.request("POST", f"/api/doors/{self.event}/{door}/receipt", body,
+                              headers={"X-Door-Token": d["token"]})
+
+    def checks(self, later=0.0):
+        return {c.step: c for c in delivery.drill_checks(self.live.store, self.event, self.time.monotonic() + later)}
+
+    def preview(self, body):
+        return self.live.json("POST", f"/api/events/{self.event}/preview", body, headers=self.hdr)[1]["id"]
+
+    def publish(self, pid, key):
+        self.live.json("POST", f"/api/events/{self.event}/publish", {"preview_id": pid, "idem_key": key},
+                       headers=self.hdr)
+
+    A_BODY = {"closures": [{"room": "UD2.120", "start": "2025-02-01T10:30:00+01:00",
+                            "end": "2025-02-01T11:00:00+01:00"}]}
+    B_BODY = {"closures": [{"room": B, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"}],
+              "reopen": ["UD2.120"]}
+
+    def test_E20_checks_from_state(self):
+        self.report()
+        c = self.checks()
+        self.assertEqual([c[i].ok for i in range(1, 8)], [False] * 7)
+        self.assertIn("print view", c[4].text)
+        pid = self.preview(self.A_BODY)
+        self.assertTrue(self.checks()[1].ok)
+        self.assertFalse(self.checks()[2].ok)                 # B is still reporting
+        self.assertTrue(self.checks(later=7.0)[2].ok)        # 7 s later B has gone quiet
+        self.publish(pid, "r2")
+        self.report(skip=(B,))
+        self.assertTrue(self.checks(later=7.0)[3].ok)
+        self.assertFalse(self.checks()[4].ok)
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        self.assertTrue(self.checks()[4].ok)
+        self.assertFalse(self.checks()[5].ok)
+        self.publish(self.preview(self.B_BODY), "r3")
+        self.assertTrue(self.checks()[5].ok)
+        self.assertFalse(self.checks()[6].ok)
+        self.report()
+        self.assertTrue(self.checks()[6].ok)
+        self.assertFalse(self.checks()[7].ok)
+        with self.live.store.read() as conn:
+            code = conn.execute("SELECT check_code FROM sheets WHERE sheet_id=?", (sheet["sheet_id"],)).fetchone()[0]
+        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "posted", "vol:sam", "p", code)
+        self.assertFalse(self.checks()[7].ok)
+        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "removed", "vol:sam", "r", code)
+        self.assertTrue(self.checks()[7].ok)
+        status, body = self.live.json("GET", f"/api/events/{self.event}/drill", headers=self.hdr)
+        self.assertEqual((status, [s["ok"] for s in body["steps"]][-1]), (200, True))
+
+    def test_E20_without_pausing_B(self):
+        self.report()
+        self.publish(self.preview(self.A_BODY), "r2")
+        self.report()  # B was never paused, so it reports update 2 like everyone else
+        step3 = self.checks()[3]
+        self.assertFalse(step3.ok)
+        self.assertIn("B has reported update 2", step3.why)

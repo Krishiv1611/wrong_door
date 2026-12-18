@@ -223,6 +223,7 @@ async function refresh() {
   if (!eventId) {
     const { data } = await api("GET", "/api/events");
     eventId = data.events && data.events[0] && data.events[0].id;
+    if (eventId) { sessionStorage.setItem("wd-event", eventId); }
     if (!eventId) { $("happening").textContent = "No event yet."; return; }
   }
   const { status, data } = await api("GET", `/api/events/${eventId}/state`);
@@ -230,7 +231,11 @@ async function refresh() {
     $("happening").textContent = "This desk needs its key. Open the desk from the link printed when Wrong Door started.";
     return;
   }
-  if (status === 200) { state = data; renderState(); }
+  if (status === 200) {
+    state = data;
+    renderState();
+    if (!$("wall-frame").src) { $("wall-frame").src = `/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`; }
+  }
 }
 
 async function health() {

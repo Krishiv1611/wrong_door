@@ -37,6 +37,7 @@ STATIC_FILES: Dict[str, str] = {
     "/static/sign.js": "sign.js",
     "/static/styles.css": "styles.css",
     "/static/volunteer.js": "volunteer.js",
+    "/static/drill.js": "drill.js",
 }
 CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -461,6 +462,11 @@ def _report(app: "App", req: Request) -> Response:
     return html_response(200, page)
 
 
+def _drill(app: "App", req: Request) -> Response:
+    checks = delivery.drill_checks(app.store, req.params["event"], time.monotonic())
+    return json_response(200, {"steps": [{"step": c.step, "text": c.text, "ok": c.ok, "why": c.why} for c in checks]})
+
+
 def _wall(app: "App", req: Request) -> Response:
     """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
     ev = req.params["event"]
@@ -491,6 +497,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),
     Route("GET", "/report/{event}", _report, "operator", False),
+    Route("GET", "/api/events/{event}/drill", _drill, "operator", False),
     Route("POST", "/api/events/{event}/volunteer-link", _volunteer_link, "operator", False),
     Route("GET", "/volunteer", _page("volunteer.html"), "public", True),
     Route("GET", "/api/vol/{event}/tasks", _vol_tasks, "volunteer", True),

@@ -54,3 +54,15 @@ button { font: inherit; padding: .35rem .7rem; }
 .volunteer main { max-width: 36rem; margin: 0 auto; padding: 1rem; }
 .volunteer label { display: block; margin: .4rem 0; }
 .volunteer input, .volunteer select { font: inherit; padding: .3rem; width: 100%; }
+.drill { border-top: 2px solid #1a5fd0; background: #f2f6fd; padding: .6rem 1rem; display: grid;
+         grid-template-columns: 1fr auto; gap: .25rem 1rem; }
+.drill h2 { font-size: .95rem; margin: 0; }
+.drill ol { grid-column: 1 / -1; margin: 0; padding-left: 0; list-style: none; }
+.drill li.ok { color: var(--green); }
+.drill li.todo { color: #333; }
+.drill-show-wrap { padding: 0 1rem; }
+.wall-h { margin-top: 1rem; }
+.wall-h .hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: #555; font-size: .85rem; }
+.wall-frame { width: 100%; height: 760px; border: 1px solid #ddd; border-radius: 6px; }
+.wall .wall-tile iframe { height: 260px; }
+.wall .wall-label { font-size: .85rem; }

@@ -20,6 +20,8 @@
       <thead><tr><th scope="col">Room</th><th scope="col">Here</th><th scope="col">Screen</th><th scope="col">Paper</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody id="doors"></tbody>
     </table>
+    <h2 class="wall-h">Door wall <span class="hint">(local browser clients on this computer; pause one to make it miss an update)</span></h2>
+    <iframe id="wall-frame" class="wall-frame" title="Door wall"></iframe>
   </section>
   <section aria-labelledby="now-h" class="panel">
     <h2 id="now-h">What's happening</h2>
@@ -55,6 +57,13 @@
     </section>
   </section>
 </main>
+<section id="drill" class="drill" aria-labelledby="drill-title">
+  <h2 id="drill-title">GUIDED DRILL</h2>
+  <button type="button" id="drill-hide">Hide</button>
+  <ol id="drill-steps"></ol>
+</section>
+<p class="drill-show-wrap"><button type="button" id="drill-show" hidden>Show the guided drill</button></p>
 <script type="module" src="/static/desk.js"></script>
+<script type="module" src="/static/drill.js"></script>
 </body>
 </html>
