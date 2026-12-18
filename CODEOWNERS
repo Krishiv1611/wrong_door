@@ -1,0 +1,7 @@
+# Owners by role (see docs/superpowers/specs/WRONG_DOOR_FINAL_PLAN.md, section 4).
+# Replace each role with the member's GitHub handle once the repo is on GitHub.
+# P1 planning and data: wrongdoor/model.py rules.py schedule.py repair.py baseline.py formats/ history.py benchmark.py sweep.py
+# P2 state and projection: wrongdoor/store.py publish.py views.py loadgen.py tools/soak.py
+# P3 experience: wrongdoor/static/ wrongdoor/templates/
+# P4 trust and release: wrongdoor/web.py delivery.py verify.py .github/ README.md
+# Casebook and oracle need two approvals: tests/test_casebook.py (P1 + P4), tests/oracle.py (P2 + P4)

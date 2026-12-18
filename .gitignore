@@ -1,0 +1,17 @@
+# Runtime data and databases
+/data/
+/wrongdoor-data/
+*.db
+*.db-wal
+*.db-shm
+*-wal
+*-shm
+*.log
+# Evidence scratch (only verify --record output is committed)
+evidence/scratch/
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Local planning copies (canonical copies live in docs/superpowers/)
+/Wrong Door Plan/
