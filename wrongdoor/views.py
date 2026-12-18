@@ -366,3 +366,79 @@ def report(store: Any, event_id: str, mono: float) -> Report:
         actions = tuple(a for a in incident.actions if a.endswith(f"at {door}") or a.startswith(f"{door}:"))
         rows.append(ReportRow(door, old, new, seen, sheets, actions, door_revisions(revs, door), notes))
     return Report(event_id, revs[-1].number, incident.closed, tuple(rows))
+
+
+# ---------------------------------------------------------------- static attendee site (J3)
+
+def _slug(value: str) -> str:
+    import re as _re
+
+    slug = _re.sub(r"[^A-Za-z0-9._-]", "_", value).lstrip(".")
+    return slug or "_"
+
+
+def render_static_site(revs: Sequence[Revision], baseline_rev: int, out_dir: Any, base_url: Optional[str],
+                       generated: Optional[datetime] = None) -> List[Any]:
+    """Write a folder of plain HTML (no scripts, relative links only) that answers old tickets offline.
+
+    One page per room ("were you told to come here?"), one per talk, and an index. Every page states its
+    update and generation time. base_url is recorded for sheets that print the site's address.
+    """
+    import shutil
+    from datetime import timedelta, timezone
+    from pathlib import Path
+
+    from wrongdoor import templates
+    from wrongdoor.templates import esc
+
+    out = Path(out_dir)
+    if out.exists():
+        shutil.rmtree(out)
+    (out / "rooms").mkdir(parents=True)
+    (out / "talks").mkdir(parents=True)
+    head = revs[-1]
+    update = head.number
+    stamp = (generated or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")
+    hist = published_history(revs, baseline_rev)
+    written: List[Any] = []
+
+    def page(path: Any, title: str, body: str, home: str) -> None:
+        path.write_text(templates.render("static_site/page.html", {
+            "title": esc(title), "body": body, "update": esc(update), "generated": esc(stamp), "home": home}),
+            encoding="utf-8")
+        written.append(path)
+
+    room_ids = sorted(set(head.snapshot.rooms) | {p.room for places in hist.values() for p in places})
+    for room_id in room_ids:
+        days = sorted({p.start.date() for places in hist.values() for p in places if p.room == room_id}
+                      | {c.start.date() for c in head.closures if c.room == room_id})
+        sections = []
+        for day in days:
+            card = door_card(revs, room_id, baseline_rev, day)
+            lines = "".join(f'<p class="{esc(kind)}">{esc(text)}</p>' for kind, text in card_lines(card))
+            sections.append(f"<h2>{esc(day.strftime('%A %d %B'))}</h2>{lines or '<p>No changes.</p>'}")
+        room = head.snapshot.rooms.get(room_id)
+        label = room_id if room is None or room.label == room_id else f"{room_id} ({room.label})"
+        body = f"<h1>{esc(label)}</h1><p>Were you told to come here? This is where each talk is now.</p>" + "".join(
+            sections)
+        page(out / "rooms" / f"{_slug(room_id)}.html", label, body, "../index.html")
+
+    current = head.snapshot.sessions
+    for guid in sorted(set(hist) | set(current)):
+        # Answer as of before the talk starts: the static page cannot know the live time of day.
+        when = min((p.start for p in hist.get(guid, [])), default=None) or head.snapshot.sessions[guid].start
+        found = [a for a in attendee_lookup(revs, guid, baseline_rev, when - timedelta(hours=1)) if a.guid == guid]
+        if not found:
+            continue
+        a = found[0]
+        body = f"<h1>{esc(a.title)}</h1><p class=\"redirect\">{esc(answer_text(a))}</p>"
+        page(out / "talks" / f"{_slug(guid)}.html", a.title, body, "../index.html")
+
+    rooms_list = "".join(f'<li><a href="rooms/{esc(_slug(r))}.html">{esc(r)}</a></li>' for r in room_ids)
+    talks = sorted((x for x in current.values() if x.status != "removed"), key=lambda x: (x.start, x.room))
+    talks_list = "".join(f'<li><a href="talks/{esc(_slug(x.guid))}.html">{esc(_hm(x.start))} {esc(x.title)}</a> · '
+                         f"{esc(x.room)}</li>" for x in talks)
+    index = (f"<h1>Find your talk</h1><h2>Rooms</h2><ul>{rooms_list}</ul><h2>Talks</h2><ul>{talks_list}</ul>"
+             + (f"<p>Online at {esc(base_url)}</p>" if base_url else ""))
+    page(out / "index.html", "Find your talk", index, "index.html")
+    return written

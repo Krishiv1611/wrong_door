@@ -98,6 +98,11 @@ function renderState() {
   $("happening").textContent = state.head === 1 ? "Nothing has changed yet." : `Update ${last.update}: ${last.reason}`;
   $("incident").textContent = state.head === 1 ? "" : (state.closed ? "All doors done" : "Not done yet");
   $("incident").className = state.closed ? "incident done" : "incident open";
+  const site = state.static_site;
+  $("site-status").textContent = !site ? "" : site.out_of_date
+    ? `Website copy is out of date (last generated: update ${site.last_generated}). Publish it again and upload it.`
+    : `Website copy is current (update ${site.last_generated}).`;
+  $("site-status").className = site && site.out_of_date ? "site-status stale" : "site-status";
   $("todo").replaceChildren(...state.actions.map((a) => { const li = document.createElement("li"); li.textContent = a; return li; }));
   if (!$("lose-room").options.length) {
     $("lose-room").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
@@ -290,6 +295,13 @@ $("print-all").addEventListener("click", async () => {
     bodies.map((b) => `<section class="page">${b}</section>`).join("") + "</body></html>";
   const win = window.open(URL.createObjectURL(new Blob([joined], { type: "text/html" })), "_blank");
   if (!win) { showError("The browser blocked the print window."); }
+});
+
+$("site").addEventListener("click", async () => {
+  const { status, data } = await api("POST", `/api/events/${eventId}/static-site`, {});
+  $("site-status").textContent = status === 200
+    ? `Wrote ${data.files} pages for update ${data.update} to the folder ${data.folder} in your Wrong Door data directory. Upload that folder to your website.`
+    : (data.error || "Could not write the website copy.");
 });
 
 $("report").addEventListener("click", async () => {

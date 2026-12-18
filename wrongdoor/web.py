@@ -321,10 +321,16 @@ def _state(app: "App", req: Request) -> Response:
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
         "settings": {"notice_min": publish.event_settings(app.store, ev).notice_min,
                      "assumed_demand_pct": publish.event_settings(app.store, ev).assumed_demand_pct},
+        "static_site": _site_status(app, ev, head.number),
         "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
                   for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
         "history": [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs],
     })
+
+
+def _site_status(app: "App", ev: str, head: int) -> Optional[Dict[str, Any]]:
+    last = app.store.get_setting(f"{ev}:static_site_rev")
+    return None if last is None else {"last_generated": int(last), "out_of_date": int(last) < head}
 
 
 def _clock(app: "App", req: Request) -> Response:
@@ -398,6 +404,15 @@ def _create_sheet(app: "App", req: Request) -> Response:
     revs = app.store.revisions(ev)
     ticket = delivery.create_sheet(app.store, ev, door, views.door_rev(revs, door, 1), time.monotonic())
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
+
+
+def _static_site(app: "App", req: Request) -> Response:
+    ev = req.params["event"]
+    revs = app.store.revisions(ev)
+    out = Path(app.store.path).parent / "site" / ev
+    files = views.render_static_site(revs, 1, out, str(req.json().get("base_url") or "") or None)
+    app.store.set_setting(f"{ev}:static_site_rev", str(revs[-1].number))
+    return json_response(200, {"update": revs[-1].number, "files": len(files), "folder": f"site/{ev}"})
 
 
 def _start_of_day(app: "App", req: Request) -> Response:
@@ -652,6 +667,7 @@ ROUTES: List[Route] = [
     Route("GET", "/t/{guid}", _talk, "public", True),
     Route("POST", "/api/events/{event}/sheets", _create_sheet, "operator", False),
     Route("POST", "/api/events/{event}/start-of-day", _start_of_day, "operator", False),
+    Route("POST", "/api/events/{event}/static-site", _static_site, "operator", False),
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
     Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),

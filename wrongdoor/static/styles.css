@@ -69,3 +69,4 @@ button { font: inherit; padding: .35rem .7rem; }
 .panel-form { border: 1px solid #ddd; border-radius: 6px; padding: .6rem; margin: .5rem 0; display: grid; gap: .4rem; }
 .rooms-table input[type="number"] { width: 6rem; }
 .desk-events select { font: inherit; }
+.site-status.stale { color: var(--amber); font-weight: 700; }
