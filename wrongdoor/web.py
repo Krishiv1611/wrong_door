@@ -123,13 +123,14 @@ def _door_card(app: "App", req: Request) -> Response:
     binding_id = req.query.get("binding", "")
     _require_door(app, req, binding_id, req.query.get("token", ""))
     app.count(f"card:{binding_id}")
-    head = app.store.head(ev)
-    card = views.thin_card(head, door)
+    now = app.store.event_time(ev)
+    card = views.door_card(app.store.revisions(ev), door, 1, now.date(), now=now)
     fp = views.card_fingerprint(card)
-    issued = delivery.issue_card(app.store, ev, door, binding_id, card, fp, card["door_rev"], time.monotonic())
+    issued = delivery.issue_card(app.store, ev, door, binding_id, views.card_to_dict(card), fp, card.door_rev,
+                                 time.monotonic())
     return json_response(200, {
-        "card": card, "fingerprint": fp, "door_rev": issued.door_rev, "epoch": issued.epoch,
-        "serve_seq": issued.serve_seq, "event_time": app.store.event_time(ev).isoformat(),
+        "card": views.card_to_dict(card), "fingerprint": fp, "door_rev": issued.door_rev, "epoch": issued.epoch,
+        "serve_seq": issued.serve_seq, "event_time": now.isoformat(),
     })
 
 

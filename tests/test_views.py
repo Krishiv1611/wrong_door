@@ -1,0 +1,138 @@
+import unittest
+from dataclasses import replace
+from datetime import date
+
+from tests.helpers import t
+from tests.scenarios import A, B, C, D, GO, ICEBERG, SPEGEL, close, scenario, talk
+from wrongdoor.model import Room, Schedule
+from wrongdoor.store import Revision
+from wrongdoor.views import card_fingerprint, door_card, door_rev, published_history
+
+DAY = date(2025, 2, 1)
+
+
+def revs_of(*steps):
+    """steps: (schedule, closures) pairs → revisions 1..n."""
+    return [Revision("ev", i, s, tuple(cl), i - 1 or None, "test", "", "t", "", None, None)
+            for i, (s, cl) in enumerate(steps, start=1)]
+
+
+def moved(s: Schedule, **rooms) -> Schedule:
+    sess = dict(s.sessions)
+    for guid, room in rooms.items():
+        sess[guid] = replace(sess[guid], room=room)
+    return replace(s, sessions=sess)
+
+
+def r01_revs():
+    base = scenario()
+    rev2 = moved(base, **{GO: B, SPEGEL: C, ICEBERG: D})
+    return base, rev2, revs_of((base, []), (rev2, [close(A)]))
+
+
+class DoorCardTests(unittest.TestCase):
+    def test_R01_cards(self):
+        _, _, revs = r01_revs()
+        b = door_card(revs, B, 1, DAY)
+        self.assertEqual([(x.guid, x.previously) for x in b.here], [(GO, A)])
+        self.assertEqual([(r.guid, r.to_room, r.to_start, r.state) for r in b.redirects],
+                         [(SPEGEL, C, t("10:30"), "go_to")])
+        a = door_card(revs, A, 1, DAY)
+        self.assertEqual(a.unavailable, ((t("10:30"), t("11:00")),))
+        self.assertEqual([(r.guid, r.to_room) for r in a.redirects], [(GO, B)])
+        self.assertEqual(a.here, ())
+        self.assertEqual((door_rev(revs, B), door_rev(revs, D)), (2, 2))
+        self.assertEqual(b.door_rev, 2)
+
+    def test_unaffected_door_keeps_door_rev(self):
+        base = scenario()
+        later = replace(base, sessions={**base.sessions, "noon": talk("noon", A, "12:00", "12:30", 50)})
+        revs = revs_of((base, []), (later, []))
+        self.assertEqual(door_rev(revs, A), 2)
+        self.assertEqual([door_rev(revs, d) for d in (B, C, D)], [1, 1, 1])
+
+    def test_R12_cards(self):
+        base, rev2, _ = r01_revs()
+        rev3 = moved(rev2, **{GO: A})
+        revs = revs_of((base, []), (rev2, [close(A)]), (rev3, [close(B)]))
+        b = door_card(revs, B, 1, DAY)
+        self.assertEqual(b.unavailable, ((t("10:30"), t("11:00")),))
+        self.assertEqual({(r.guid, r.to_room) for r in b.redirects}, {(GO, A), (SPEGEL, C)})
+        self.assertEqual(b.here, ())
+        a = door_card(revs, A, 1, DAY)
+        self.assertEqual([x.guid for x in a.here], [GO])
+        self.assertEqual(a.redirects, ())
+        self.assertEqual(door_rev(revs, B), 3)
+
+    def test_retime_same_room_not_dropped(self):
+        k = "K.4.401"
+        rooms = {k: Room(k, k, 80)}
+        one = talk("swift-a", k, "15:10", "15:25", 40)
+        two = talk("swift-b", k, "15:25", "15:40", 40)
+        before = Schedule(rooms, {one.guid: one, two.guid: two})
+        after = Schedule(rooms, {one.guid: replace(one, start=t("15:25"), end=t("15:40")),
+                                 two.guid: replace(two, start=t("15:10"), end=t("15:25"))})
+        card = door_card(revs_of((before, []), (after, [])), k, 1, DAY)
+        self.assertEqual({(r.guid, r.to_room, r.to_start) for r in card.redirects},
+                         {("swift-a", k, t("15:25")), ("swift-b", k, t("15:10"))})
+
+    def test_overflow(self):
+        rooms = {"X": Room("X", "X", 500), "Y": Room("Y", "Y", 500)}
+        talks = [talk(f"t{i:02d}", "X", f"{9 + i // 4:02d}:{(i % 4) * 15:02d}",
+                      f"{9 + i // 4:02d}:{(i % 4) * 15 + 15:02d}" if i % 4 != 3 else f"{10 + i // 4:02d}:00", 10)
+                 for i in range(20)]
+        before = Schedule(rooms, {x.guid: x for x in talks})
+        after = Schedule(rooms, {x.guid: replace(x, room="Y") for x in talks})
+        card = door_card(revs_of((before, []), (after, [])), "X", 1, DAY)
+        self.assertEqual((len(card.redirects), card.more_count), (4, 16))
+
+    def test_grouping_only_when_safe(self):
+        rooms = {r: Room(r, r, 300) for r in ("X", "Y", "Z")}
+        talks = [talk(f"j{i}", "X", f"1{i}:00", f"1{i}:30", 50, track="Java") for i in range(4)]
+        before = Schedule(rooms, {x.guid: x for x in talks})
+        together = Schedule(rooms, {x.guid: replace(x, room="Y") for x in talks})
+        grouped = door_card(revs_of((before, []), (together, [])), "X", 1, DAY)
+        self.assertEqual([(g.track, g.to_room, g.count, g.same_times) for g in grouped.grouped],
+                         [("Java", "Y", 4, True)])
+        self.assertEqual(grouped.redirects, ())
+        split = Schedule(rooms, {x.guid: replace(x, room="Y" if i % 2 else "Z") for i, x in enumerate(talks)})
+        card = door_card(revs_of((before, []), (split, [])), "X", 1, DAY)
+        self.assertEqual(card.grouped, ())
+        self.assertEqual(len(card.redirects) + card.more_count, 4)
+
+    def test_card_scoped_to_event_day(self):
+        rooms = {"X": Room("X", "X", 100)}
+        late = talk("late", "X", "23:00", "23:50", 10)
+        tomorrow = replace(talk("tomorrow", "X", "09:00", "09:30", 10),
+                           start=t("09:00", day=2), end=t("09:30", day=2))
+        s = Schedule(rooms, {late.guid: late, tomorrow.guid: tomorrow})
+        card = door_card(revs_of((s, [])), "X", 1, DAY)
+        self.assertEqual([x.guid for x in card.here], ["late"])
+
+    def test_fingerprint_ignores_clock(self):
+        _, _, revs = r01_revs()
+        early = door_card(revs, B, 1, DAY, now=t("10:20"))
+        later = door_card(revs, B, 1, DAY, now=t("10:25"))
+        self.assertEqual(card_fingerprint(early), card_fingerprint(later))
+
+    def test_redirect_to_started_talk(self):
+        _, _, revs = r01_revs()
+        card = door_card(revs, B, 1, DAY, now=t("10:40"))
+        self.assertEqual([r.state for r in card.redirects], ["started"])
+
+    def test_removed_and_new(self):
+        base = scenario()
+        rev2 = replace(base, sessions={**base.sessions, SPEGEL: replace(base.sessions[SPEGEL], status="removed"),
+                                       "new": talk("new", B, "10:30", "11:00", 100)})
+        card = door_card(revs_of((base, []), (rev2, [])), B, 1, DAY)
+        self.assertEqual([(r.guid, r.state) for r in card.redirects], [(SPEGEL, "not_listed")])
+        self.assertEqual([(x.guid, x.is_new) for x in card.here], [("new", True)])
+
+    def test_published_history(self):
+        _, _, revs = r01_revs()
+        hist = published_history(revs, 1)
+        self.assertEqual([(p.room, p.rev) for p in hist[GO]], [(A, 1), (B, 2)])
+
+
+if __name__ == "__main__":
+    unittest.main()
