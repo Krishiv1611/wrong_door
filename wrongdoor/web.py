@@ -311,16 +311,18 @@ def _events(app: "App", req: Request) -> Response:
 def _state(app: "App", req: Request) -> Response:
     """Everything the desk shows: doors, screens, paper, incident, settings."""
     ev = req.params["event"]
-    try:
-        info = app.store.event(ev)
-    except KeyError:
-        raise HTTPError(404, "Unknown event.")
-    revs = app.store.revisions(ev)
-    head = revs[-1]
-    now = app.store.event_time(ev)
     mono = time.monotonic()
-    incident = delivery.incident_state(app.store, ev, mono)
-    screen_kinds = delivery.binding_kinds(app.store, ev)
+    with app.store.snapshot() as conn:
+        try:
+            info = app.store.event(ev, conn=conn)
+        except KeyError:
+            raise HTTPError(404, "Unknown event.")
+        revs = app.store.revisions(ev, conn=conn)
+        head = revs[-1]
+        now = app.store.event_time(ev, conn=conn)
+        incident = delivery.incident_state(app.store, ev, mono, conn=conn)
+        screen_kinds = delivery.binding_kinds(app.store, ev, conn=conn)
+        site_status = _site_status(app, ev, head.number, conn=conn)
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         card = views.door_card(revs, room_id, 1, now.date(), now=now)
@@ -328,6 +330,7 @@ def _state(app: "App", req: Request) -> Response:
         screen = ds.screen
         doors.append({
             "door": room_id, "label": head.snapshot.rooms[room_id].label, "update": card.door_rev,
+            "required_rev": ds.required_rev, "reported_rev": ds.reported_rev,
             "has_screen": head.snapshot.rooms[room_id].has_screen,
             "here": [{"guid": x.guid, "title": x.title, "start": x.start.isoformat()} for x in card.here],
             "redirects": len(card.redirects) + card.more_count + sum(g.count for g in card.grouped),
@@ -335,11 +338,14 @@ def _state(app: "App", req: Request) -> Response:
                        "source": screen_kinds.get(room_id)},
             "paper": {"kind": ds.paper.kind, "posted": list(ds.paper.posted_sheets),
                       "stale": list(ds.paper.stale_sheets)},
-            "screen_off_confirmed": ds.screen_off_confirmed, "covered": ds.covered, "affected": ds.affected,
+            "screen_off_confirmed": ds.screen_off_confirmed, "display": ds.display, "paper_ok": ds.paper_ok,
+            "covered": ds.covered, "affected": ds.affected,
         })
     sessions = [{"guid": x.guid, "title": x.title, "room": x.room, "start": x.start.isoformat(),
                  "end": x.end.isoformat(), "demand": x.demand, "demand_kind": x.demand_kind, "status": x.status}
                 for x in sorted(head.snapshot.sessions.values(), key=lambda x: (x.start, x.room, x.guid))]
+    notice_min = rules.NOTICE_MIN if info["notice_min"] is None else info["notice_min"]
+    assumed_pct = rules.ASSUMED_DEMAND_PCT if info["assumed_demand_pct"] is None else info["assumed_demand_pct"]
     return json_response(200, {
         "event": ev, "name": info["name"], "head": head.number, "replay_now": info["replay_now"],
         "event_time": now.isoformat(), "event_day": now.date().isoformat(),
@@ -347,17 +353,16 @@ def _state(app: "App", req: Request) -> Response:
             {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
         "doors": doors, "sessions": sessions, "closed": incident.closed, "actions": list(incident.actions),
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
-        "settings": {"notice_min": publish.event_settings(app.store, ev).notice_min,
-                     "assumed_demand_pct": publish.event_settings(app.store, ev).assumed_demand_pct},
-        "static_site": _site_status(app, ev, head.number),
+        "settings": {"notice_min": notice_min, "assumed_demand_pct": assumed_pct},
+        "static_site": site_status,
         "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
                   for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
         "history": [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs],
     })
 
 
-def _site_status(app: "App", ev: str, head: int) -> Optional[Dict[str, Any]]:
-    last = app.store.get_setting(f"{ev}:static_site_rev")
+def _site_status(app: "App", ev: str, head: int, conn: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+    last = app.store.get_setting(f"{ev}:static_site_rev", conn=conn)
     return None if last is None else {"last_generated": int(last), "out_of_date": int(last) < head}
 
 
@@ -549,9 +554,10 @@ def _volunteer_link(app: "App", req: Request) -> Response:
 def _vol_tasks(app: "App", req: Request) -> Response:
     """What volunteers need to do at the doors."""
     ev = _require_volunteer(app, req)
-    incident = delivery.incident_state(app.store, ev, time.monotonic())
+    with app.store.snapshot() as conn:
+        incident = delivery.incident_state(app.store, ev, time.monotonic(), conn=conn)
     doors = [{"door": d, "paper": {"posted": list(s.paper.posted_sheets), "stale": list(s.paper.stale_sheets)},
-              "screen_needs_cover": s.affected and not s.covered and s.screen.kind != "current"}
+              "screen_needs_cover": s.affected and not s.covered and not s.display}
              for d, s in sorted(incident.doors.items())]
     return json_response(200, {"tasks": list(incident.actions), "doors": doors, "closed": incident.closed})
 
@@ -603,11 +609,13 @@ def _ul(items: Sequence[str]) -> str:
 def _report(app: "App", req: Request) -> Response:
     """The incident report (HTML, downloadable)."""
     ev = req.params["event"]
-    try:
-        info = app.store.event(ev)
-    except KeyError:
-        raise HTTPError(404, "Unknown event.")
-    rep = views.report(app.store, ev, time.monotonic())
+    with app.store.snapshot() as conn:
+        try:
+            info = app.store.event(ev, conn=conn)
+        except KeyError:
+            raise HTTPError(404, "Unknown event.")
+        rep = views.report(app.store, ev, time.monotonic(), conn=conn)
+        gen = app.store.event_time(ev, conn=conn).strftime("%a %d %b %H:%M")
     rows = "".join(
         f"<tr><th scope=\"row\">{esc(r.door)}</th><td>{_ul(r.old_assignment)}</td><td>{_ul(r.new_assignment)}</td>"
         f"<td>{esc(r.latest_counted)}</td><td>{_ul(r.sheets_up + r.sheet_notes)}</td><td>{_ul(r.action_needed)}</td>"
@@ -616,7 +624,7 @@ def _report(app: "App", req: Request) -> Response:
         "event_name": esc(info["name"] or ev), "head": esc(rep.head),
         "status": "All doors done" if rep.closed else "Not done yet",
         "status_class": "done" if rep.closed else "open",
-        "generated": esc(app.store.event_time(ev).strftime("%a %d %b %H:%M")),
+        "generated": esc(gen),
         "rows": rows or '<tr><td colspan="7">No door has changed yet.</td></tr>'})
     return html_response(200, page)
 

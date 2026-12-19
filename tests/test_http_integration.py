@@ -246,6 +246,49 @@ class VolunteerTests(unittest.TestCase):
         _, state = self.live.json("GET", f"/api/events/{self.event}/state", headers=self.hdr)
         self.assertTrue(next(d for d in state["doors"] if d["door"] == B)["screen_off_confirmed"])
 
+    def test_state_is_never_half_old(self):
+        from wrongdoor.publish import preview_closure, publish
+        from wrongdoor.store import Store
+
+        real_incident = delivery.incident_state
+        for i in range(20):
+            live = LiveServer()
+            try:
+                sample, now = load_sample()
+                ev = live.store.create_event("simulated-incident", sample, now)
+                hdr = live.operator_headers()
+                other = Store.open(live.store.path)
+                fired = [False]
+
+                def publish_mid_call(store, event_id, mono, baseline_rev=1, **kw):
+                    if not fired[0]:
+                        fired[0] = True
+                        body = [{"room": "UD2.120", "start": "2025-02-01T10:30:00+01:00",
+                                 "end": "2025-02-01T11:00:00+01:00"}]
+                        from wrongdoor.model import Closure
+                        from datetime import datetime
+                        p = preview_closure(other, event_id,
+                                            [Closure(body[0]["room"], datetime.fromisoformat(body[0]["start"]),
+                                                     datetime.fromisoformat(body[0]["end"]))], {}, now)
+                        res = publish(other, event_id, p.id, f"mid-{i}", "d", "desk", now)
+                        self.assertEqual(res.kind, "ok", res)
+                    return real_incident(store, event_id, mono, baseline_rev, **kw)
+
+                with mock.patch.object(delivery, "incident_state", publish_mid_call):
+                    st, state = live.json("GET", f"/api/events/{ev}/state", headers=hdr)
+                self.assertEqual(st, 200)
+                if state["head"] == 1:
+                    self.assertTrue(all(d["update"] == 1 for d in state["doors"]), state["doors"])
+                    self.assertTrue(all(not d["affected"] for d in state["doors"]), state["doors"])
+                    self.assertEqual(len(state["history"]), 1)
+                else:
+                    self.assertEqual(state["head"], 2)
+                    self.assertTrue(any(d["update"] == 2 for d in state["doors"]), state["doors"])
+                    self.assertTrue(any(d["affected"] for d in state["doors"]), state["doors"])
+                    self.assertEqual(len(state["history"]), 2)
+            finally:
+                live.close()
+
 
 if __name__ == "__main__":
     unittest.main()

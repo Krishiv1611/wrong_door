@@ -405,12 +405,12 @@ def door_revisions(revs: Sequence[Revision], door: str, baseline_rev: int = 1,
     return tuple(changed)
 
 
-def report(store: Any, event_id: str, mono: float) -> Report:
+def report(store: Any, event_id: str, mono: float, conn: Optional[Any] = None) -> Report:
     """One row per affected door: what it said, what it says, what it reported, and what is left to do."""
     from wrongdoor import delivery  # delivery imports views lazily too; keep the layers acyclic at import time
 
-    revs = store.revisions(event_id)
-    incident = delivery.incident_state(store, event_id, mono)
+    revs = store.revisions(event_id, conn=conn)
+    incident = delivery.incident_state(store, event_id, mono, conn=conn)
     base = revs[0].snapshot
     head = revs[-1].snapshot
     rows = []

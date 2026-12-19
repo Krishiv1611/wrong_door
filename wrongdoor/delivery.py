@@ -140,11 +140,15 @@ def active_binding(store: Store, event_id: str, door: str) -> Optional[str]:
     return row["id"] if row else None
 
 
-def binding_kinds(store: Store, event_id: str) -> Dict[str, str]:
+def binding_kinds(store: Store, event_id: str, conn: Optional[Any] = None) -> Dict[str, str]:
     """Door -> kind ("device" or "wall") of its active binding; doors with no binding are absent."""
-    with store.read() as conn:
-        rows = conn.execute("SELECT door, kind FROM bindings WHERE event_id=? AND active=1", (event_id,)).fetchall()
-    return {r["door"]: r["kind"] for r in rows}
+    def query(c: Any) -> Dict[str, str]:
+        rows = c.execute("SELECT door, kind FROM bindings WHERE event_id=? AND active=1", (event_id,)).fetchall()
+        return {r["door"]: r["kind"] for r in rows}
+    if conn is not None:
+        return query(conn)
+    with store.read() as c:
+        return query(c)
 
 
 # ---------------------------------------------------------------- cards and receipts
@@ -410,25 +414,26 @@ def _screen_off(conn: Any, event_id: str, door: str) -> bool:
     return seen is None
 
 
-def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int = 1) -> IncidentState:
+def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int = 1,
+                   conn: Optional[Any] = None) -> IncidentState:
     """Derive, never declare: is every affected door covered, with no stale sheet anywhere?"""
     from wrongdoor import views  # local import: views is a pure projection layer above the store
 
-    revs = store.revisions(event_id)
-    head = revs[-1]
-    event_kind = store.event(event_id)["kind"]
-    doors: Dict[str, DoorState] = {}
-    actions: List[str] = []
-    today = store.event_time(event_id).date()
-    revs_by_door = views.door_revs(revs, baseline_rev, day=today)
-    with store.read() as conn:
-        kinds = {r["door"]: r["kind"] for r in conn.execute(
+    def run(c: Any) -> IncidentState:
+        revs = store.revisions(event_id, conn=c)
+        head = revs[-1]
+        event_kind = store.event(event_id, conn=c)["kind"]
+        doors: Dict[str, DoorState] = {}
+        actions: List[str] = []
+        today = store.event_time(event_id, conn=c).date()
+        revs_by_door = views.door_revs(revs, baseline_rev, day=today)
+        kinds = {r["door"]: r["kind"] for r in c.execute(
             "SELECT door, kind FROM bindings WHERE event_id=? AND active=1", (event_id,)).fetchall()}
         for door in sorted(head.snapshot.rooms):
             rev = revs_by_door[door]
-            screen = _screen_status(conn, event_id, door, rev, mono, today)
-            paper = _paper(conn, event_id, door, rev, today)
-            off = _screen_off(conn, event_id, door)
+            screen = _screen_status(c, event_id, door, rev, mono, today)
+            paper = _paper(c, event_id, door, rev, today)
+            off = _screen_off(c, event_id, door)
             has_screen = head.snapshot.rooms[door].has_screen
             source = kinds.get(door)
             trusted_source = source == "device" or (source == "wall" and event_kind in WALL_EVENT_KINDS)
@@ -449,9 +454,14 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
                                    "and post a current sheet")
                 elif (not has_screen or off) and not paper_ok:
                     actions.append(f"{door}: post a sheet for update {rev}")
-    any_stale = any(d.paper.stale_sheets for d in doors.values())
-    closed = all(d.covered for d in doors.values() if d.affected) and not any_stale
-    return IncidentState(doors, closed, tuple(actions))
+        any_stale = any(d.paper.stale_sheets for d in doors.values())
+        closed = all(d.covered for d in doors.values() if d.affected) and not any_stale
+        return IncidentState(doors, closed, tuple(actions))
+
+    if conn is not None:
+        return run(conn)
+    with store.read() as c:
+        return run(c)
 
 
 # ---------------------------------------------------------------- guided drill (J1)

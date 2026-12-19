@@ -228,6 +228,20 @@ class Store:
             self._release(conn)
 
     @contextmanager
+    def snapshot(self) -> Iterator[sqlite3.Connection]:
+        """One consistent read snapshot (deferred BEGIN) across every query in a response."""
+        conn = self._connect()
+        started = not conn.in_transaction
+        try:
+            if started:
+                conn.execute("BEGIN")
+            yield conn
+        finally:
+            if started and conn.in_transaction:
+                conn.execute("ROLLBACK")
+            self._release(conn)
+
+    @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         conn = self._connect()
         try:
@@ -311,14 +325,29 @@ class Store:
         with self.read() as c:
             return query(c)
 
-    def revisions(self, event_id: str) -> List[Revision]:
+    def revisions(self, event_id: str, conn: Optional[sqlite3.Connection] = None) -> List[Revision]:
         with self._rev_lock:
             cached = list(self._rev_cache.get(event_id, []))
+        if conn is not None:
+            head_row = conn.execute("SELECT head FROM events WHERE id=?", (event_id,)).fetchone()
+            if head_row is None:
+                raise UnknownEvent(event_id)
+            head_num = head_row["head"]
+            if len(cached) >= head_num and head_num > 0:
+                return cached[:head_num]
+            after = cached[-1].number if cached else 0
+            rows = conn.execute(
+                "SELECT * FROM revisions WHERE event_id=? AND number>? AND number<=? ORDER BY number",
+                (event_id, after, head_num)).fetchall()
+            revs = cached + [_row_to_revision(r) for r in rows]
+            if not revs:
+                raise UnknownEvent(event_id)
+            return revs
         after = cached[-1].number if cached else 0
-        with self.read() as conn:
-            rows = conn.execute("SELECT * FROM revisions WHERE event_id=? AND number>? ORDER BY number",
-                                (event_id, after)).fetchall()
-            uncommitted = conn.in_transaction  # never cache what a rollback could still undo
+        with self.read() as c:
+            rows = c.execute("SELECT * FROM revisions WHERE event_id=? AND number>? ORDER BY number",
+                             (event_id, after)).fetchall()
+            uncommitted = c.in_transaction  # never cache what a rollback could still undo
         revs = cached + [_row_to_revision(r) for r in rows]
         if not revs:
             raise UnknownEvent(event_id)
@@ -340,12 +369,16 @@ class Store:
                                (event_id, idem_key)).fetchone()
         return _row_to_revision(row) if row else None
 
-    def event(self, event_id: str) -> Dict[str, Any]:
-        with self.read() as conn:
-            row = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
-        if row is None:
-            raise UnknownEvent(event_id)
-        return dict(row)
+    def event(self, event_id: str, conn: Optional[sqlite3.Connection] = None) -> Dict[str, Any]:
+        def query(c: sqlite3.Connection) -> Dict[str, Any]:
+            row = c.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+            if row is None:
+                raise UnknownEvent(event_id)
+            return dict(row)
+        if conn is not None:
+            return query(conn)
+        with self.read() as c:
+            return query(c)
 
     def list_events(self) -> List[Dict[str, Any]]:
         with self.read() as conn:
@@ -369,26 +402,30 @@ class Store:
             conn.execute("UPDATE events SET replay_now=? WHERE id=?", (when.isoformat(), event_id))
         return when
 
-    def event_time(self, event_id: str) -> datetime:
+    def event_time(self, event_id: str, conn: Optional[sqlite3.Connection] = None) -> datetime:
         """The scenario clock: the replay time if the event has one, else the real time in the event's own offset."""
-        replay = self.event(event_id)["replay_now"]
+        replay = self.event(event_id, conn=conn)["replay_now"]
         if replay:
             return datetime.fromisoformat(replay)
-        return datetime.now(self.event_tz(event_id)).replace(microsecond=0)
+        return datetime.now(self.event_tz(event_id, conn=conn)).replace(microsecond=0)
 
-    def event_tz(self, event_id: str) -> tzinfo:
+    def event_tz(self, event_id: str, conn: Optional[sqlite3.Connection] = None) -> tzinfo:
         """The event's UTC offset, taken from its talks' times (the laptop's own offset if it has no talks)."""
-        for s in self.head(event_id).snapshot.sessions.values():
+        for s in self.head(event_id, conn=conn).snapshot.sessions.values():
             if s.start.tzinfo is not None:
                 return s.start.tzinfo
         return datetime.now().astimezone().tzinfo or timezone.utc
 
     # ------------------------------------------------------------ settings
 
-    def get_setting(self, key: str) -> Optional[str]:
-        with self.read() as conn:
-            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-        return row["value"] if row else None
+    def get_setting(self, key: str, conn: Optional[sqlite3.Connection] = None) -> Optional[str]:
+        def query(c: sqlite3.Connection) -> Optional[str]:
+            row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+            return row["value"] if row else None
+        if conn is not None:
+            return query(conn)
+        with self.read() as c:
+            return query(c)
 
     def set_setting(self, key: str, value: str) -> None:
         with self.transaction() as conn:
