@@ -141,7 +141,8 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
     if truncate:
         tracks = sorted({trk for _, r, trk in redirects if trk and r.state in ("go_to", "started", "ended")})
         for trk in tracks:
-            members = [(old, r) for old, r, k in redirects if k == trk]
+            # Only directions can be grouped; a held or removed talk keeps its own line (A1).
+            members = [(old, r) for old, r, k in redirects if k == trk and r.state in ("go_to", "started", "ended")]
             same_day = [x for x in current.values()
                         if x.track == trk and x.status == "scheduled" and on_day(x.start)]
             rooms = {x.room for x in same_day}
@@ -149,7 +150,8 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
             if len(members) >= GROUP_MIN and len(rooms) == 1 and unchanged and door not in rooms:
                 titles = tuple(r.title for _, r in members[:2])
                 grouped.append(TrackRedirect(trk, rooms.pop(), len(members), titles, True))
-                redirects = [item for item in redirects if item[2] != trk]
+                grouped_guids = {r.guid for _, r in members}
+                redirects = [item for item in redirects if item[1].guid not in grouped_guids]
 
         lines = [r for _, r, _ in redirects]
         room_lines = max(0, MAX_LINES - len(grouped))
