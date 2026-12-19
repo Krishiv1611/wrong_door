@@ -149,10 +149,19 @@ class Store:
         self._rev_cache: Dict[str, List[Revision]] = {}
         self._rev_lock = threading.Lock()
 
+    @contextmanager
+    def faults_suppressed(self) -> Iterator[None]:
+        """The server's own first-start setup must not trip a drill's injected fault."""
+        self._quiet = True
+        try:
+            yield
+        finally:
+            self._quiet = False
+
     def fault(self, name: str) -> None:
         """Crash-drill hook. Does nothing unless WRONGDOOR_FAULT names this point AND the data lives in
         the system temp directory, so it can never fire on a real event's data."""
-        if os.environ.get(FAULT_ENV) != name:
+        if os.environ.get(FAULT_ENV) != name or getattr(self, "_quiet", False):
             return
         try:
             Path(self.path).resolve().relative_to(Path(tempfile.gettempdir()).resolve())
@@ -327,7 +336,7 @@ class Store:
     def list_events(self) -> List[Dict[str, Any]]:
         with self.read() as conn:
             rows = conn.execute("SELECT id, kind, name, replay_now, head, created_at FROM events "
-                                "ORDER BY created_at DESC, id").fetchall()
+                                "ORDER BY rowid DESC").fetchall()  # newest first, by insertion order
         return [dict(r) for r in rows]
 
     def set_replay_now(self, event_id: str, when: datetime) -> None:

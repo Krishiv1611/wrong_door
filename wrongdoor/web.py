@@ -952,9 +952,10 @@ def ensure_sandbox(store: Store) -> Optional[str]:
 
     from wrongdoor.history import create_history_event
 
-    create_history_event(store)  # Scenario H: FOSDEM's real 30 Jan → final changes, for the old-ticket probe
-    sample, now = load_sample()
-    return store.create_event("simulated-incident", sample, now, name="FOSDEM 2025 (real schedule)")
+    with store.faults_suppressed():
+        create_history_event(store)  # Scenario H: FOSDEM's real 30 Jan → final changes, for the old-ticket probe
+        sample, now = load_sample()
+        return store.create_event("simulated-incident", sample, now, name="FOSDEM 2025 (real schedule)")
 
 
 def serve(data_dir: Path, port: Optional[int], lan: bool) -> None:
