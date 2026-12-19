@@ -49,6 +49,9 @@ class Server:
         self.stderr_path = data_dir / f"stderr-{time.monotonic_ns()}.log"
         data_dir.mkdir(parents=True, exist_ok=True)
         args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
+        self.base = os.environ.get("WRONGDOOR_BASE_PATH", "").rstrip("/")  # B1: run any suite under a prefix
+        if self.base:
+            args += ["--base-path", self.base]
         if port is not None:
             args += ["--port", str(port)]
         elif not _has_saved_port(data_dir):
@@ -57,7 +60,7 @@ class Server:
         self.proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=self._err,
                                      text=True, encoding="utf-8")
         line = self.proc.stdout.readline()
-        m = re.search(r"http://127\.0\.0\.1:(\d+)/desk#k=(\S+)", line)
+        m = re.search(r"http://127\.0\.0\.1:(\d+)" + re.escape(self.base) + r"/desk#k=(\S+)", line)
         if not m:
             err = self.stderr()
             self.stop()
@@ -89,7 +92,7 @@ class Server:
         if operator:
             hdrs.update({"X-Operator-Key": self.key, "Origin": f"http://127.0.0.1:{self.port}"})
         hdrs.update(headers or {})
-        conn.request(method, path, json.dumps(body) if body is not None else None, hdrs)
+        conn.request(method, self.base + path, json.dumps(body) if body is not None else None, hdrs)
         resp = conn.getresponse()
         raw = resp.read()
         conn.close()

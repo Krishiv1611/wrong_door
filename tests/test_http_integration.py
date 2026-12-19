@@ -54,7 +54,7 @@ class WalkingSkeletonTests(unittest.TestCase):
     def test_sign_page_served(self):
         status, body, headers = self.live.request("GET", "/sign")
         self.assertEqual(status, 200)
-        self.assertIn(b"/static/sign.js", body)
+        self.assertIn(b"static/sign.js", body)
         self.assertEqual(self.live.request("GET", "/static/sign.js")[0], 200)
 
 

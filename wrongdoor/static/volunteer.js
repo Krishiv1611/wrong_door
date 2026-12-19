@@ -1,6 +1,7 @@
 // Volunteer view: what needs doing at the doors, and reports of what was done.
 // Captures each sheet's observed version before submit and keeps it fixed across retries (V3 S3A).
-import { requestKey } from "/static/request-key.js";
+import { requestKey } from "./request-key.js";
+import { appUrl } from "./base.js";
 
 const params = new URLSearchParams(location.hash.slice(1));
 if (params.get("token")) {
@@ -31,7 +32,7 @@ async function load() {
   if (!ev || !token) { $("status").textContent = "Ask the desk for a volunteer link."; return; }
   let res;
   try {
-    res = await fetch(`/api/vol/${encodeURIComponent(ev)}/tasks`, { headers, cache: "no-store" });
+    res = await fetch(appUrl(`/api/vol/${encodeURIComponent(ev)}/tasks`), { headers, cache: "no-store" });
   } catch (err) {
     $("status").textContent = "Can't reach the desk right now. Your next retry will keep the same intent.";
     return;
@@ -69,7 +70,7 @@ $("sheet-form").addEventListener("submit", async (e) => {
   if (entry.version !== undefined) { payload.expected_version = entry.version; }
   let res;
   try {
-    res = await fetch(`/api/vol/${encodeURIComponent(ev)}/sheet`, {
+    res = await fetch(appUrl(`/api/vol/${encodeURIComponent(ev)}/sheet`), {
       method: "POST", headers, body: JSON.stringify(payload),
     });
   } catch (err) {
@@ -96,7 +97,7 @@ $("screen-form").addEventListener("submit", async (e) => {
   const kind = (e.submitter && e.submitter.value) || screenAction;
   const endpoint = kind === "off" ? "screen" : "screen-covered";
   try {
-    const res = await fetch(`/api/vol/${encodeURIComponent(ev)}/${endpoint}`, {
+    const res = await fetch(appUrl(`/api/vol/${encodeURIComponent(ev)}/${endpoint}`), {
       method: "POST", headers, body: JSON.stringify({ door: $("screen-door").value, actor: $("actor").value }),
     });
     $("screen-result").textContent = res.ok

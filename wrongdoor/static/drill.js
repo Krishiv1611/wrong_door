@@ -1,4 +1,5 @@
 // Guided drill panel (D4, V3 S3/S6). Guards late responses across event switches and refreshes immediately.
+import { appUrl } from "./base.js";
 const KEY = sessionStorage.getItem("wd-key") || "";
 const panel = document.getElementById("drill");
 const detail = document.getElementById("drill-detail");
@@ -13,7 +14,7 @@ async function refresh() {
   const ev = eventId();
   if (!ev) { return; }
   const seq = ++reqSeq;
-  const res = await fetch(`/api/events/${encodeURIComponent(ev)}/drill`, {
+  const res = await fetch(appUrl(`/api/events/${encodeURIComponent(ev)}/drill`), {
     headers: { "X-Operator-Key": KEY }, cache: "no-store",
   }).catch(() => null);
   // Drop stale responses after switching events or when a newer poll already returned.
@@ -70,7 +71,7 @@ document.getElementById("drill-show").addEventListener("click", () => {
 });
 if (newBtn) {
   newBtn.addEventListener("click", async () => {
-    const res = await fetch("/api/drill/new", {
+    const res = await fetch(appUrl("/api/drill/new"), {
       method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": KEY }, body: "{}",
     }).catch(() => null);
     if (!res || !res.ok) { return; }
@@ -89,7 +90,7 @@ if (newBtn) {
 const altBtn = document.getElementById("alt-sandbox");
 if (altBtn) {
   altBtn.addEventListener("click", async () => {
-    const res = await fetch("/api/drill/alt", {
+    const res = await fetch(appUrl("/api/drill/alt"), {
       method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": KEY }, body: "{}",
     }).catch(() => null);
     if (!res || !res.ok) { return; }

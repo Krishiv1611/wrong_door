@@ -36,6 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"port to serve on (default: the last one used, else {rules.DEFAULT_PORT})")
     parser.add_argument("--lan", action="store_true",
                         help="also serve door, volunteer and attendee pages on the local network")
+    parser.add_argument("--base-path", default="",
+                        help="serve under a path prefix, e.g. /wrong_door/live (default: the root)")
     parser.add_argument("--data-dir", default=None,
                         help="where the database lives (default: ./wrongdoor-data for serve, temp dir for drill)")
     return parser
@@ -63,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if drillscript.run(Path(tmp) / "data", sys.stdout) else 1
     from wrongdoor.web import serve
 
-    serve(Path(args.data_dir or "wrongdoor-data"), args.port, args.lan)
+    serve(Path(args.data_dir or "wrongdoor-data"), args.port, args.lan, args.base_path)
     return 0
 
 

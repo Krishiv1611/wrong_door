@@ -1,7 +1,8 @@
 // The organizer's desk. Shows decisions made by the server; decides nothing itself.
-import { outcomeLabel } from "/static/outcome-words.js";
-import { intentKey, requestKey } from "/static/request-key.js";
-import { begin, invalidate, isCurrent } from "/static/desk-state.js";
+import { appUrl } from "./base.js";
+import { outcomeLabel } from "./outcome-words.js";
+import { intentKey, requestKey } from "./request-key.js";
+import { begin, invalidate, isCurrent } from "./desk-state.js";
 
 const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get("k")) { sessionStorage.setItem("wd-key", hash.get("k")); }
@@ -33,7 +34,7 @@ let failures = 0;
 async function api(method, path, body, signal) {
   let res;
   try {
-    res = await fetch(path, {
+    res = await fetch(appUrl(path), {
       method, cache: "no-store", signal,
       headers: { "Content-Type": "application/json", "X-Operator-Key": KEY },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -235,8 +236,7 @@ async function loadSelectedSign(force = false) {
   if (signAbort) { signAbort.abort(); }
   signAbort = new AbortController();
   const token = begin("sign");
-  const path = `/api/doors/${encodeURIComponent(eventId)}/${encodeURIComponent(selectedDoor)}/preview`;
-  const { status, data, aborted } = await api("GET", path, undefined, signAbort.signal);
+  const { status, data, aborted } = await api("GET", `/api/doors/${encodeURIComponent(eventId)}/${encodeURIComponent(selectedDoor)}/preview`, undefined, signAbort.signal);
   if (aborted || status !== 200 || !isCurrent(token)) { return; }
   const card = data.card;
   $("sign-room").textContent = card.door_label === card.door ? card.door : `${card.door} (${card.door_label})`;
@@ -592,7 +592,7 @@ async function printSheet(door) {
   const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/sheets`, { door });
   if (status !== 200) { showError(data.error || `Could not create a sheet (${status})`); return; }
   try {
-    const res = await fetch(data.url, { headers: { "X-Operator-Key": KEY } });
+    const res = await fetch(appUrl(data.url), { headers: { "X-Operator-Key": KEY } });
     if (!res.ok) { showError(`Could not load sheet ${data.sheet_id} (${res.status}).`); return; }
     const url = URL.createObjectURL(await res.blob());
     if (openOrLink(url, `Open sheet ${data.sheet_id}`)) {
@@ -801,7 +801,7 @@ $("wall-open").addEventListener("click", () => {
   $("wall-wrap").hidden = false;
   $("wall-frame").hidden = false;
   if (!$("wall-frame").src && eventId) {
-    $("wall-frame").src = `/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`;
+    $("wall-frame").src = appUrl(`/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`);
   }
 });
 
@@ -811,7 +811,7 @@ $("print-all").addEventListener("click", async () => {
   if (status !== 200) { showError(data.error || "Could not create the sheets."); return; }
   try {
     const responses = await Promise.all(data.sheets.map((s) =>
-      fetch(s.url, { headers: { "X-Operator-Key": KEY } })));
+      fetch(appUrl(s.url), { headers: { "X-Operator-Key": KEY } })));
     if (responses.some((r) => !r.ok)) { showError("Could not load one or more sheets."); return; }
     const pages = await Promise.all(responses.map((r) => r.text()));
     const bodies = pages.map((html) => new DOMParser().parseFromString(html, "text/html").body.innerHTML);
@@ -834,7 +834,7 @@ $("site").addEventListener("click", async () => {
 
 $("export-xml").addEventListener("click", async () => {
   try {
-    const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/schedule.xml`,
+    const res = await fetch(appUrl(`/api/events/${encodeURIComponent(eventId)}/schedule.xml`),
                             { headers: { "X-Operator-Key": KEY } });
     if (!res.ok) { showError(`Could not export schedule.xml (${res.status}).`); return; }
     const url = URL.createObjectURL(await res.blob());
@@ -850,7 +850,7 @@ $("export-xml").addEventListener("click", async () => {
 
 $("report").addEventListener("click", async () => {
   try {
-    const res = await fetch(`/report/${encodeURIComponent(eventId)}`, { headers: { "X-Operator-Key": KEY } });
+    const res = await fetch(appUrl(`/report/${encodeURIComponent(eventId)}`), { headers: { "X-Operator-Key": KEY } });
     if (!res.ok) { showError(`Could not open the report (${res.status}).`); return; }
     const url = URL.createObjectURL(await res.blob());
     if (openOrLink(url, "Open incident report")) { setTimeout(() => URL.revokeObjectURL(url), 60000); }
@@ -862,7 +862,7 @@ $("report").addEventListener("click", async () => {
 $("volunteer").addEventListener("click", async () => {
   const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/volunteer-link`, {});
   if (status !== 200 || !data.url) { showError(data.error || "Could not create a volunteer link."); return; }
-  openOrLink(data.url, "Open volunteer view");
+  openOrLink(appUrl(data.url), "Open volunteer view");
 });
 
 $("advance").addEventListener("click", async () => {
@@ -961,7 +961,7 @@ $("import-form").addEventListener("submit", async (e) => {
   if ($("import-accept-partial").checked) { form.append("accept_partial", "1"); }
   let res;
   try {
-    res = await fetch("/api/events/import", { method: "POST", headers: { "X-Operator-Key": KEY }, body: form });
+    res = await fetch(appUrl("/api/events/import"), { method: "POST", headers: { "X-Operator-Key": KEY }, body: form });
   } catch (err) {
     $("import-summary").textContent = "Could not reach the desk to import.";
     return;
@@ -999,7 +999,7 @@ $("reimport-form").addEventListener("submit", async (e) => {
   form.append("confirm", $("reimport-confirm").checked ? "1" : "0");
   let res;
   try {
-    res = await fetch(`/api/events/${encodeURIComponent(eventId)}/reimport`,
+    res = await fetch(appUrl(`/api/events/${encodeURIComponent(eventId)}/reimport`),
                       { method: "POST", headers: { "X-Operator-Key": KEY }, body: form });
   } catch (err) {
     if (isCurrent(token)) { showError("Could not reach the desk to compare the file."); }
@@ -1139,14 +1139,14 @@ async function refresh() {
     renderState();
     renderHeld();
     if (wallOpened && !$("wall-frame").src) {
-      $("wall-frame").src = `/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`;
+      $("wall-frame").src = appUrl(`/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`);
     }
   }
 }
 
 async function health() {
   try {
-    const res = await fetch("/api/health", { cache: "no-store" });
+    const res = await fetch(appUrl("/api/health"), { cache: "no-store" });
     if (!res.ok) throw new Error(String(res.status));
     if (failures >= 2) { $("lost").hidden = true; await refresh(); }
     failures = 0;

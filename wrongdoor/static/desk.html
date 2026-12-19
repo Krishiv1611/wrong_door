@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Desk · Wrong Door</title>
-<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="static/styles.css">
 </head>
 <body class="desk">
 <div id="lost" class="banner banner-lost" role="alert" hidden></div>
@@ -193,7 +193,7 @@
     </div>
     <form id="import-form" class="panel-form" hidden>
       <p>Upload <code>schedule.xml</code> from pretalx, or the CSV template exported from a spreadsheet.
-        <a href="/template.csv">Download the template</a> · <a href="/template-rooms.csv">rooms template</a></p>
+        <a href="template.csv">Download the template</a> · <a href="template-rooms.csv">rooms template</a></p>
       <label>Event name <input id="import-name" maxlength="120"></label>
       <label>Schedule (.xml or .csv) <input id="import-file" type="file" accept=".xml,.csv,text/csv" required></label>
       <label>Rooms and seats (optional .csv) <input id="import-rooms" type="file" accept=".csv,text/csv"></label>
@@ -242,7 +242,7 @@
 <section id="drill-detail" class="drill-detail" aria-label="Guided drill steps">
   <ol id="drill-steps"></ol>
 </section>
-<script type="module" src="/static/desk.js"></script>
-<script type="module" src="/static/drill.js"></script>
+<script type="module" src="static/desk.js"></script>
+<script type="module" src="static/drill.js"></script>
 </body>
 </html>

@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Door wall · Wrong Door</title>
-<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="static/styles.css">
 </head>
 <body class="wall">
 <p class="wall-label" id="wall-label">Local browser clients on one machine. Each tile is an independent sign with its own pairing.</p>
 <div id="tiles" class="wall-tiles"></div>
 <script type="module">
+import { appUrl } from "./static/base.js";
 const params = new URLSearchParams(location.hash.slice(1));
 const ev = params.get("event"), key = params.get("k");
-const res = await fetch(`/api/events/${encodeURIComponent(ev)}/wall`, {
+const res = await fetch(appUrl(`/api/events/${encodeURIComponent(ev)}/wall`), {
   method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": key }, body: "{}",
 });
 const body = await res.json();
@@ -48,7 +49,7 @@ for (const d of body.doors || []) {
     tiles.append(tile);
     continue;
   }
-  const src = `/sign#${new URLSearchParams({ event: ev, door: d.door, binding: d.binding, token: d.token })}`;
+  const src = appUrl(`/sign#${new URLSearchParams({ event: ev, door: d.door, binding: d.binding, token: d.token })}`);
   const tile = document.createElement("section");
   tile.className = "wall-tile";
   const bar = document.createElement("div");
@@ -64,7 +65,7 @@ for (const d of body.doors || []) {
     const resuming = btn.textContent === "Resume";
     const action = resuming ? "resume" : "pause";
     btn.disabled = true;
-    const r = await fetch(`/api/events/${encodeURIComponent(ev)}/wall/${encodeURIComponent(d.door)}/${action}`, {
+    const r = await fetch(appUrl(`/api/events/${encodeURIComponent(ev)}/wall/${encodeURIComponent(d.door)}/${action}`), {
       method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": key }, body: "{}",
     }).catch(() => null);
     btn.disabled = false;

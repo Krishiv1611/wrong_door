@@ -1,6 +1,7 @@
 // Live door sign client. Polls its card, renders via pure sign-render.js, then posts a receipt
 // and checks the server's actual verdict (never assuming rendering implies counted delivery).
-import { classify, parseMs, renderCardInto } from "/static/sign-render.js";
+import { classify, parseMs, renderCardInto } from "./sign-render.js";
+import { appUrl } from "./base.js";
 
 export { classify };
 
@@ -80,7 +81,7 @@ function scheduleNext() {
 
 async function ensurePolicy(controller, timeoutMs) {
   if (policy) { return true; }
-  const res = await fetchWithTimeout("/api/policy", { cache: "no-store" }, timeoutMs, controller);
+  const res = await fetchWithTimeout(appUrl("/api/policy"), { cache: "no-store" }, timeoutMs, controller);
   if (!res.ok) { throw new Error(`policy ${res.status}`); }
   policy = await res.json();
   return true;
@@ -97,7 +98,7 @@ async function poll() {
     const timeoutMs = pollMs() * 2;
     await ensurePolicy(controller, timeoutMs);
     const q = new URLSearchParams({ binding, token });
-    const base = `/api/doors/${encodeURIComponent(ev)}/${encodeURIComponent(door)}`;
+    const base = appUrl(`/api/doors/${encodeURIComponent(ev)}/${encodeURIComponent(door)}`);
     const res = await fetchWithTimeout(`${base}/card?${q}`, { cache: "no-store" }, timeoutMs, controller);
     if (!res.ok) { throw new Error(`card ${res.status}`); }
     const body = await res.json();

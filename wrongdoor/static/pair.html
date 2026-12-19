@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pair this device · Wrong Door</title>
-<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="static/styles.css">
 </head>
 <body class="volunteer">
 <main>
@@ -22,14 +22,14 @@ document.getElementById("pair").addEventListener("submit", async (e) => {
   const msg = document.getElementById("msg");
   let res;
   try {
-    res = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
+    res = await fetch("api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: document.getElementById("code").value }) });
   } catch (err) {
     msg.textContent = "Can't reach the desk. Check Wi-Fi and try again.";
     return;
   }
   const body = await res.json().catch(() => ({}));
-  if (res.ok && body.url) { location.replace(body.url); } else { msg.textContent = body.error || "Could not pair."; }
+  if (res.ok && body.url) { location.replace(location.pathname.replace(/\/pair$/, "") + body.url); } else { msg.textContent = body.error || "Could not pair."; }
 });
 </script>
 </body>

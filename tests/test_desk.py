@@ -88,7 +88,7 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(hits, [])
         status, body, _ = self.live.request("GET", "/desk")
         self.assertEqual(status, 200)
-        self.assertIn(b"/static/desk.js", body)
+        self.assertIn(b"static/desk.js", body)
 
     def test_W01_detects_a_banned_word(self):
         self.assertIn("binding", prose_literals('el.textContent = "Wrong binding here";'))

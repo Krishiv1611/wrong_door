@@ -77,7 +77,7 @@ class BrowserE17(unittest.TestCase):
     def test_e17(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         # 1-2. Pause B, then preview and publish the R01 repair (update 2).
@@ -144,7 +144,7 @@ class BrowserE17(unittest.TestCase):
 
     def test_E22_lost_contact_banner(self):
         srv = self.start()
-        self.page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         srv.stop()
@@ -161,7 +161,7 @@ class BrowserE17(unittest.TestCase):
         """L3 manual change: swap Spegel and Iceberg from the desk's editor; both doors explain it."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#change-open").click()
@@ -179,7 +179,7 @@ class BrowserE17(unittest.TestCase):
         """I6: a talk inside the notice window is a person's call: move anyway with a reason, or hold, then release."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         for minute in range(21, 27):  # 10:26: The state of Go (10:30) is now inside the 5-minute notice rule
@@ -211,7 +211,7 @@ class BrowserE17(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / "wrongdoor" / "static"
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#import-open").click()
@@ -236,7 +236,7 @@ class BrowserE17(unittest.TestCase):
         rev3 = moved(rev2, **{"10fe3dac-5ae0-526e-b23a-e5fac70816ee": RA})
         r12 = revs_of((base, []), (rev2, [close(RA)]), (rev3, [close(RB)]))
         srv = self.start()
-        self.page.goto(f"http://127.0.0.1:{srv.port}/sign")
+        self.page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign")
         tz = timezone(timedelta(hours=1))
         for revisions in (revs, r12):
             for door in (RA, RB, "UB5.132", "UA2.220"):
@@ -247,7 +247,7 @@ class BrowserE17(unittest.TestCase):
                     want = [now_on.guid if now_on else None, nxt.guid if nxt else None]
                     got = self.page.evaluate(
                         """async ([card, ms]) => {
-                            const m = await import("/static/sign.js");
+                            const m = await import("./static/sign.js");
                             const [a, b] = m.classify(card, ms);
                             return [a ? a.guid : null, b ? b.guid : null];
                         }""", [json.loads(json.dumps(card_to_dict(card))), t.timestamp() * 1000])
@@ -256,7 +256,7 @@ class BrowserE17(unittest.TestCase):
     def test_hidden_tab_return_hides_directions_until_fresh(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#try-go").click()
@@ -308,7 +308,7 @@ class BrowserE17(unittest.TestCase):
 
         page = self.page
         page.route("http://venue.test/**", proxy)
-        page.goto("http://venue.test/pair")
+        page.goto(f"http://venue.test{srv.base}/pair")
         self.assertFalse(page.evaluate("window.isSecureContext"))
         page.locator("#code").fill(code_pair)
         page.get_by_role("button", name="Pair").click()
@@ -367,7 +367,7 @@ class BrowserE17(unittest.TestCase):
     def test_edit_after_preview_hides_publish(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#try-demand").fill("340")
@@ -382,7 +382,7 @@ class BrowserE17(unittest.TestCase):
 
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         gate = threading.Event()
@@ -420,7 +420,7 @@ class BrowserE17(unittest.TestCase):
     def test_override_keeps_364(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         for minute in range(21, 27):
@@ -441,7 +441,7 @@ class BrowserE17(unittest.TestCase):
         ev2 = srv.call("GET", "/api/events", operator=True)[1]["events"][1]["id"]
         ev2_name = srv.call("GET", "/api/events", operator=True)[1]["events"][1]["name"]
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}&event={ev1}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}&event={ev1}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         gate = threading.Event()
@@ -472,7 +472,7 @@ class BrowserE17(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / "wrongdoor" / "static"
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#import-open").click()
@@ -488,7 +488,7 @@ class BrowserE17(unittest.TestCase):
     def test_publish_retry_after_lost_response(self):
         crashing = self.start(fault="after_commit_before_response")
         page = self.page
-        page.goto(f"http://127.0.0.1:{crashing.port}/desk#k={crashing.key}")
+        page.goto(f"http://127.0.0.1:{crashing.port}{crashing.base}/desk#k={crashing.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#try-demand").fill("340")
@@ -509,7 +509,7 @@ class BrowserE17(unittest.TestCase):
     def test_popup_blocked_shows_link(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.evaluate("window.open = () => null;")
@@ -561,7 +561,7 @@ class BrowserE17(unittest.TestCase):
               return origFetch(url, opts);
             };
         """)
-        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign#event={ev}&door={B}&binding={binding}&token={token}")
         expect(page.locator("#now")).to_contain_text("NEW TALK", timeout=10000)
         page.evaluate("window.__releaseFirst && window.__releaseFirst()")
         page.wait_for_timeout(1200)
@@ -576,7 +576,7 @@ class BrowserE17(unittest.TestCase):
         binding, token = delivery.bind_door(store, ev, B)
         page = self.page
         page.route("**/card?*", lambda r: r.abort("failed"))
-        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign#event={ev}&door={B}&binding={binding}&token={token}")
         expect(page.locator("#stale")).to_contain_text("Can't reach the desk", timeout=5000)
         page.unroute_all(behavior="ignoreErrors")
 
@@ -590,7 +590,7 @@ class BrowserE17(unittest.TestCase):
         page.route("**/api/policy", lambda r: r.fulfill(
             status=200, content_type="application/json",
             body='{"poll_s":0.3,"hide_after_s":0.8,"receipt_window_s":10,"no_contact_s":30}'))
-        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign#event={ev}&door={B}&binding={binding}&token={token}")
         expect(page.locator("#now")).to_contain_text("Next", timeout=5000)
         page.route("**/card?*", lambda r: r.abort("failed"))
         expect(page.locator("#stale")).to_be_visible(timeout=5000)
@@ -615,7 +615,7 @@ class BrowserE17(unittest.TestCase):
               return orig(url, opts);
             };
         """)
-        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign#event={ev}&door={B}&binding={binding}&token={token}")
         expect(page.locator("#meta")).to_contain_text("Update 1", timeout=5000)
         page.evaluate("""() => {
             window.__vis = "hidden";
@@ -629,7 +629,7 @@ class BrowserE17(unittest.TestCase):
     def test_first_screen_fits(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
         for width, height in [(320, 680), (390, 844), (420, 850), (1024, 768), (1366, 768)]:
             page.set_viewport_size({"width": width, "height": height})
@@ -641,9 +641,9 @@ class BrowserE17(unittest.TestCase):
     def test_outcome_label_is_honest(self):
         """A7: 'proven' only for what was proven; an interrupted tie search says so."""
         srv = self.start()
-        self.page.goto(f"http://127.0.0.1:{srv.port}/sign")
+        self.page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign")
         labels = self.page.evaluate("""async () => {
-            const m = await import("/static/outcome-words.js");
+            const m = await import("./static/outcome-words.js");
             return [m.outcomeLabel({kind: "plan_minimal", tie_break_checked: true}),
                     m.outcomeLabel({kind: "plan_minimal", tie_break_checked: false}),
                     m.outcomeLabel({kind: "needs_seats"})];
@@ -656,7 +656,7 @@ class BrowserE17(unittest.TestCase):
         """P2.1: Tools > Try to break the history shows the independent auditor naming the changed row."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(self.row(B)).to_be_visible(timeout=15000)
         page.locator("#tools").evaluate("(d) => { d.open = true; }")
         page.get_by_role("button", name="Try to break the history").click()
@@ -669,7 +669,7 @@ class BrowserE17(unittest.TestCase):
         """J2: a judge's own plan is checked; a 3-move plan where 2 suffice is called out; a bad one is refused."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(self.row(B)).to_be_visible(timeout=15000)
         page.locator("#tools").evaluate("(d) => { d.open = true; }")
         page.locator("#try-demand").fill("293")
@@ -699,7 +699,7 @@ class BrowserE17(unittest.TestCase):
         """J3: with the comparison on, the naive board claims 'closed' after a print; Wrong Door stays open."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.get_by_label("Compare with a naive status board").check()
@@ -720,7 +720,7 @@ class BrowserE17(unittest.TestCase):
         """J4: 364 seats is impossible; the desk names the single changes that would make a plan exist."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(self.row(B)).to_be_visible(timeout=15000)
         page.locator("#tools").evaluate("(d) => { d.open = true; }")
         page.locator("#try-demand").fill("364")
@@ -732,7 +732,7 @@ class BrowserE17(unittest.TestCase):
         """A preview made on update 1 must lose its Publish button once update 2 exists (stale base)."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(self.row(B)).to_be_visible(timeout=15000)
         page.locator("#tools").evaluate("(d) => { d.open = true; }")
         page.locator("#try-demand").fill("340")
@@ -749,7 +749,7 @@ class BrowserE17(unittest.TestCase):
         """J8: after a simulated power cut the desk says what survived; screens report again on their own."""
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.get_by_role("button", name="Simulate a power cut").click()
@@ -761,7 +761,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.set_viewport_size({"width": 390, "height": 844})
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(self.row(B)).to_be_visible(timeout=15000)
         split = page.evaluate("""() => {
             const bad = [];
@@ -781,7 +781,7 @@ class BrowserE17(unittest.TestCase):
     def test_screen_column_speaks_plainly(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         text = self.row(B).inner_text()
@@ -792,7 +792,7 @@ class BrowserE17(unittest.TestCase):
     def test_drill_says_where_the_wall_is(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(page.locator("#drill-steps li")).to_have_count(8, timeout=15000)
         steps = page.locator("#drill-steps").evaluate("(el) => el.textContent")
         pause = next(line for line in steps.split("Pause")[1:2])
@@ -801,7 +801,7 @@ class BrowserE17(unittest.TestCase):
     def test_unknown_seats_send_the_operator_to_the_seat_field(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(self.row(B)).to_be_visible(timeout=15000)
         page.locator("#tools").evaluate("(d) => { d.open = true; }")
         page.locator("#rooms-open").click()
@@ -822,7 +822,7 @@ class BrowserE17(unittest.TestCase):
     def test_e17_with_lose_a_room(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         # First preview via Lose a room defaulting to UD2.120 in the sandbox drill
@@ -880,7 +880,7 @@ class BrowserE17(unittest.TestCase):
     def test_keyboard_only_flow(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
         # locator.press focuses and presses in one step, so a desk poll in between cannot steal focus.
         page.locator("#lose-open").press("Enter")
@@ -895,7 +895,7 @@ class BrowserE17(unittest.TestCase):
     def test_focus_survives_two_polls(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         btn = self.row(B).get_by_role("button", name="Print sheet")
         expect(btn).to_be_visible(timeout=15000)
         btn.focus()
@@ -911,7 +911,7 @@ class BrowserE17(unittest.TestCase):
         hist = next(e["id"] for e in events if e["kind"] == "historical-real")
         page = self.page
         page.set_viewport_size({"width": 1366, "height": 768})
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}&event={hist}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}&event={hist}")
         expect(page.locator("#doors tr").first).to_be_visible(timeout=15000)
         self.assertGreaterEqual(page.locator("#doors tr").count(), 30)
         sw = page.evaluate("document.documentElement.scrollWidth")
@@ -922,7 +922,7 @@ class BrowserE17(unittest.TestCase):
         ctx = self.browser.new_context(viewport={"width": 683, "height": 768}, device_scale_factor=2)
         try:
             page = ctx.new_page()
-            page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+            page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
             expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
             sw = page.evaluate("document.documentElement.scrollWidth")
             self.assertLessEqual(sw, 683, f"horizontal overflow at 200% zoom: {sw} > 683")
@@ -932,7 +932,7 @@ class BrowserE17(unittest.TestCase):
     def test_paper_cell_never_done_when_empty(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#lose-open").click()
@@ -946,7 +946,7 @@ class BrowserE17(unittest.TestCase):
     def test_two_directions_in_order(self):
         srv = self.start()
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         page.locator("#lose-open").click()
         page.get_by_role("button", name="Preview the fix").click()
         page.locator("#publish").click()
@@ -989,7 +989,7 @@ class BrowserE17(unittest.TestCase):
             arrive = datetime.fromisoformat(item["arrive_at"])
             store.set_replay_now(ev, arrive)
             page.goto("about:blank")
-            page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={room}&binding={binding}&token={token}")
+            page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/sign#event={ev}&door={room}&binding={binding}&token={token}")
             expect(page.locator("#directions")).not_to_be_empty(timeout=5000)
             text = page.locator("#directions").inner_text()
             exp = item["expected"]

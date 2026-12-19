@@ -8,6 +8,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+import re
 import secrets
 import socket
 import socketserver
@@ -148,10 +149,22 @@ def _is_loopback(ip: str) -> bool:
         return False
 
 
+_ROOT_LINK = re.compile(rb'(\s(?:href|src|action)=")/(?!/)')
+
+
+def normalize_base_path(base_path: str) -> str:
+    """'' for the root, else '/a/b' (leading slash, no trailing slash); refuses anything but plain segments."""
+    base = "/" + base_path.strip("/") if base_path.strip("/") else ""
+    if base and not re.fullmatch(r"(/[A-Za-z0-9._~-]+)+", base):
+        raise ValueError(f"Not a usable path prefix: {base_path!r}")
+    return base
+
+
 class App:
-    def __init__(self, store: Store, lan: bool, extra_routes: Sequence[Route] = ()):
+    def __init__(self, store: Store, lan: bool, extra_routes: Sequence[Route] = (), base_path: str = ""):
         self.store = store
         self.lan = lan
+        self.base_path = normalize_base_path(base_path)
         self.routes: List[Route] = list(ROUTES) + list(extra_routes)
         self.operator_key = operator_key(store)
         self.allowed_hosts: set = set()
@@ -174,7 +187,9 @@ class App:
         return summary
 
     def lan_url(self) -> Optional[str]:
-        return f"http://{self.lan_ip}:{self.port}/pair" if self.lan and getattr(self, "lan_ip", None) else None
+        if not (self.lan and getattr(self, "lan_ip", None)):
+            return None
+        return f"http://{self.lan_ip}:{self.port}{self.base_path}/pair"
 
     def set_port(self, port: int, lan_ip: Optional[str] = None) -> None:
         self.lan_ip = lan_ip
@@ -252,6 +267,22 @@ class App:
             return Response(421, b"", "text/plain")
         split = urlsplit(target)
         path = split.path
+        if self.base_path:
+            if not path.startswith(self.base_path + "/"):
+                return json_response(404, {"error": "Not found."})
+            return self._with_base(self._dispatch_path(method, path[len(self.base_path):], split.query, lower,
+                                                       body, client_ip))
+        return self._dispatch_path(method, path, split.query, lower, body, client_ip)
+
+    def _with_base(self, resp: Response) -> Response:
+        """Under a prefix, root-relative links in HTML pages point inside it (JSON is unchanged)."""
+        if not resp.content_type.startswith("text/html") or not resp.body:
+            return resp
+        body = _ROOT_LINK.sub(lambda m: m.group(1) + self.base_path.encode("ascii") + b"/", resp.body)
+        return Response(resp.status, body, resp.content_type, resp.headers)
+
+    def _dispatch_path(self, method: str, path: str, query: str, lower: Dict[str, str], body: bytes,
+                       client_ip: str) -> Response:
         route, params_or_methods = self.match(method, path)
         if len(body) > (route.max_body if route else rules.JSON_CAP):
             return json_response(413, {"error": "Request too large."})
@@ -262,7 +293,7 @@ class App:
                 return json_response(405, {"error": "Method not allowed."})
             return json_response(404, {"error": "Not found."})
         req = Request(method=method, path=path, params=params_or_methods,
-                      query={k: v[-1] for k, v in parse_qs(split.query).items()}, headers=lower, body=body,
+                      query={k: v[-1] for k, v in parse_qs(query).items()}, headers=lower, body=body,
                       client_ip=client_ip)
         try:
             self.check_auth(route, req)
@@ -360,8 +391,9 @@ class Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
-def make_server(store: Store, port: int, lan: bool, extra_routes: Sequence[Route] = ()) -> Server:
-    app = App(store, lan, extra_routes)
+def make_server(store: Store, port: int, lan: bool, extra_routes: Sequence[Route] = (),
+                base_path: str = "") -> Server:
+    app = App(store, lan, extra_routes, base_path=base_path)
     bind_host = "0.0.0.0" if lan else "127.0.0.1"
     server = Server((bind_host, port), Handler)
     server.app = app
@@ -394,19 +426,19 @@ def ensure_sandbox(store: Store) -> Optional[str]:
         return store.create_event("simulated-incident", sample, now, name="FOSDEM 2025 (real schedule)")
 
 
-def serve(data_dir: Path, port: Optional[int], lan: bool) -> None:
+def serve(data_dir: Path, port: Optional[int], lan: bool, base_path: str = "") -> None:
     store = Store.open(Path(data_dir) / "wrongdoor.db")
     ensure_sandbox(store)
     chosen = resolve_port(store, port)
     try:
-        server = make_server(store, chosen, lan)
+        server = make_server(store, chosen, lan, base_path=base_path)
     except OSError:
         print(f"Port {chosen} is in use. Close the other Wrong Door or start with --port <another>.",
               file=sys.stderr)
         raise SystemExit(2)
     bound = server.server_address[1]
     remember_port(store, bound)
-    print(f"Desk: http://127.0.0.1:{bound}/desk#k={server.app.operator_key}", flush=True)
+    print(f"Desk: http://127.0.0.1:{bound}{server.app.base_path}/desk#k={server.app.operator_key}", flush=True)
     if lan:
         print(f"Phones and tablets on this network: {server.app.lan_url() or 'no network address found'}", flush=True)
     try:
