@@ -182,7 +182,7 @@ class _Drill:
         q = f"binding={self.doors[door]['binding']}&token={self.doors[door]['token']}"
         return self.srv.call("GET", f"/api/doors/{self.ev}/{door}/card?{q}")[1]["card"]
 
-    def steps_5_to_8(self) -> None:
+    def steps_5_and_6(self) -> None:
         self.publish(REV3_BODY, "e17-r3", 3)  # reopen A and close B in one update
         _report_all(self.srv, self.ev, self.others)
         self.say(5, f"step 5 | reopened {A} and closed {B} in update 3 | open")
@@ -191,6 +191,8 @@ class _Drill:
         st = self.state()
         assert _door(st, B)["paper"]["stale"] == ["S-UD2.218A-2-01"] and not st["closed"], st
         self.say(6, f"step 6 | volunteer posted old sheet {self.sheet['sheet_id']} (stale) | open")
+
+    def steps_7_and_8(self) -> None:
         card, card_a = self.card(B), self.card(A)
         assert card["door_rev"] == 3 and card["unavailable"], card
         assert {(r["guid"], r["to_room"]) for r in card["redirects"]} == {(GO, A), (SPEGEL, C)}, card
@@ -242,7 +244,8 @@ def run(data_dir: Path, out: TextIO, frames: Optional[List[Dict[str, Any]]] = No
     try:
         drill = _Drill(srv, out, frames)
         drill.steps_1_to_4()
-        drill.steps_5_to_8()
+        drill.steps_5_and_6()
+        drill.steps_7_and_8()
         ev, doors, port = drill.ev, drill.doors, srv.port
     finally:
         srv.stop()

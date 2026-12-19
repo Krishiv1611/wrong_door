@@ -1,16 +1,18 @@
 # Wrong Door · Endurance
 
-**Code Olympics Winter 2026 · Endurance lane · a team of four**
+**Code Olympics Winter 2026 · Endurance lane · a team of four** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
 
 > **The sign remembers which wrong room you were told to visit.**
 
-Two people walk up to **UD2.218A** holding different versions of the schedule: one expects **The state of Go** (moved there in update 2, now back in **UD2.120**); the other expects **Spegel** (originally there, now in **UB5.132**). Wrong Door keeps **both directions on the same sign**, repairs closures with the **fewest moves**, publishes one atomic update, and keeps the incident **open until every screen has caught up and every outdated paper sheet is down**.
+When a conference loses a room, people holding yesterday's schedule walk to the wrong door. Two of them arrive at **UD2.218A** with different versions: one looks for **The state of Go** (moved there in update 2, now back in **UD2.120**), the other for **Spegel** (originally there, now in **UB5.132**). Wrong Door repairs the schedule with the **fewest moves it can prove**, publishes one atomic update to every door, keeps **both directions on that one sign**, and keeps the incident **open until every screen has caught up and every outdated paper sheet is down**: no "mark done" button, ever.
 
-![The Wrong Door desk showing an open incident, selected sign UD2.218A with both directions, and the remaining old sheet](docs/img/desk-1366.png)
+**On FOSDEM 2025's real schedule change, <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> old tickets get the right room and time at the very door they would walk to.** Looking the talk up in the final timetable finds <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> by ID and <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> by title; a now-and-next door sign helps <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim -->.
 
-## Start here
+![The desk: an open incident, the selected sign UD2.218A with both directions, and the one old sheet still up](docs/img/desk-1366.png)
 
-Python **3.10+**, standard library only, offline after cloning.
+## Judging in five minutes
+
+Python **3.10+**, standard library only, nothing to install, offline after cloning.
 
 ```powershell
 git clone https://github.com/Krishiv1611/wrong_door
@@ -18,121 +20,130 @@ cd wrong_door
 python -m wrongdoor
 ```
 
-Or download the unpack-and-run release ZIP from GitHub Releases (`v1.0.0`, built with `python tools/build_release.py`) and run `run.bat` (Windows) or `./run.sh` (macOS/Linux). A static snapshot of real drill output, 64-ticket history, door-sign replay, and evidence lives on GitHub Pages at https://krishiv1611.github.io/wrong_door/.
-
-Run the scripted E17 incident over HTTP (with crash/restart checks) or the scorecard in a second terminal while the desk stays open:
+1. **Open the desk link it prints** and follow the guided drill at the top: lose a room, pause a door, publish, print its sheet, change again, put the old sheet up, resume, take it down. Two minutes.
+2. In the drill's preview, open **Try your own moves** and plan it by hand: a double booking or a talk about to start is refused with the rule it breaks; a valid plan with more moves than needed is told the proven minimum.
+3. Tick **Compare with a naive status board**: watch a simple board say "closed" when you print a sheet, while Wrong Door stays open until paper is posted and screens report.
+4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. **Tools → Simulate a power cut** shows what survives a restart.
+5. In a second terminal, with the desk still open:
 
 ```powershell
 python -m wrongdoor drill
 python -m wrongdoor verify
-python -m unittest discover -s tests -v
+python tools/audit_db.py wrongdoor-data/wrongdoor.db
 ```
+
+`drill` runs the whole incident over real HTTP, kills and restarts the server, and checks every rule. `verify` is the scorecard. `audit_db.py` imports nothing from Wrong Door: copy it next to any `wrongdoor.db` to check the history chain and every published schedule yourself.
+
+One file instead of a clone: `python wrongdoor.pyz` from the release (`python tools/build_release.py` writes it). Old tickets from real history: open `/history/ticket` on the running desk, for example **Nextcloud BOF**, `AW1.121`, Saturday `14:00` → **H.3244 at 17:00**.
 
 | On screen | Real or simulated |
 |---|---|
 | FOSDEM 2025 rooms, talks, times and seat capacities | **Real** (CC BY 2.0 BE) |
-| The closed room (`UD2.120`) and per-talk seat demand | **Simulated** |
-| The "FOSDEM 2025 history" event (`30 Jan → final`) | **Real** (`archive.fosdem.org` capture vs final schedule) |
-| Door wall tiles in the sandbox drill | Local browser clients on this computer, sandbox-only |
-| The sandbox clock | A replay clock you advance by hand |
-
-**One real old ticket (try `/history/ticket` on the running server):** holding the 30 January FOSDEM 2025 schedule for **Nextcloud BOF** (`AW1.121`, Saturday `14:00`) and arriving at `13:55`, Wrong Door directs you to **H.3244 at 17:00**, naming both schedule sources.
-
-## Results linked to tests and evidence
-
-Every number inside markers is populated from `evidence/*.json` by `python tools/fill_claims.py` after `python -m wrongdoor verify --full --record` on a clean commit. `tests/test_claims.py` fails if any number drifts.
-
-| Claim | Result | Test / evidence |
-|---|---|---|
-| Old-ticket benchmark: Wrong Door visible text (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.wrong_door.correct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> correct, <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> at the door | `evidence/benchmark.json` · `verify --full --record` |
-| Same tickets, matching final timetable by session ID (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> correct, <!-- claim:benchmark#details.counts.timetable_by_id.missing -->18<!-- /claim --> missing | `evidence/benchmark.json` · `verify --full --record` |
-| Same tickets, searching final timetable by exact old title (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> correct, <!-- claim:benchmark#details.counts.title_exact.missing -->22<!-- /claim --> missing, <!-- claim:benchmark#details.counts.title_exact.ambiguous -->0<!-- /claim --> ambiguous | `evidence/benchmark.json` · `verify --full --record` |
-| Same tickets, a now-and-next door sign (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing -->61<!-- /claim --> missing | `evidence/benchmark.json` · `verify --full --record` |
-| Real-data closure sweep (`tests.test_sweep`, CS01) | <!-- claim:sweep#details.denominator -->455<!-- /claim --> room-slot closures; <!-- claim:sweep#details.outcomes.plan_minimal -->247<!-- /claim --> proven-minimal, <!-- claim:sweep#details.outcomes.needs_decision -->109<!-- /claim --> need a person, <!-- claim:sweep#details.outcomes.inconclusive -->57<!-- /claim --> inconclusive, <!-- claim:sweep#details.outcomes.no_plan_within_k -->32<!-- /claim --> none within move limit, <!-- claim:sweep#details.outcomes.impossible -->10<!-- /claim --> impossible; <!-- claim:sweep#details.invalid_plans -->0<!-- /claim --> invalid; <!-- claim:sweep#details.variable_cases.len -->5<!-- /claim --> cases sit at the search time limit and changed outcome between repeated runs (listed in `evidence/sweep.json`) | `evidence/sweep.json` · `verify --full --record` |
-| Random sequences vs independent oracle (`tests.test_sequences`, SEQ01) | <!-- claim:sequences#details.seq01_agreed -->1,000<!-- /claim --> of <!-- claim:sequences#details.seq01_seeds -->1,000<!-- /claim --> seeds agree at every step | `evidence/sequences.json` · `verify --full --record` |
-| Naive status board on the same sequences (`tests.test_sequences`, SEQ02) | <!-- claim:sequences#details.seq02_naive_false_current -->19,600<!-- /claim --> false "up to date" and <!-- claim:sequences#details.seq02_naive_false_closed -->1,110<!-- /claim --> false "all done" over <!-- claim:sequences#details.seq02_door_steps -->160,000<!-- /claim --> door-steps; Wrong Door <!-- claim:sequences#details.seq02_wrong_door_false_current -->0<!-- /claim --> and <!-- claim:sequences#details.seq02_wrong_door_false_closed -->0<!-- /claim --> | `evidence/sequences.json` · `verify --full --record` |
-| Planner vs brute force on 5,000 random cases (`tests.test_repair_differential`) | <!-- claim:differential#counts.passed -->2<!-- /claim --> of <!-- claim:differential#counts.automated -->2<!-- /claim --> checks pass | `evidence/differential.json` · `verify --full --record` |
-| Scripted incident E17 over HTTP with restart (`tests.test_e17_http`) | <!-- claim:e17_http#counts.passed -->20<!-- /claim --> of <!-- claim:e17_http#counts.automated -->20<!-- /claim --> runs pass | `evidence/e17_http.json` · `verify --full --record` |
-| Crash drills: 50 seeded crash runs over 4 fault hooks (`tests.test_drills`) | <!-- claim:drills#counts.passed -->12<!-- /claim --> of <!-- claim:drills#counts.automated -->12<!-- /claim --> drill tests pass | `evidence/drills.json` · `verify --full --record` |
-| 50 simulated headless doors polling for a minute (`tests.test_verify`) | <!-- claim:load#details.polls -->1,358<!-- /claim --> polls, <!-- claim:load#details.errors -->0<!-- /claim --> errors; median <!-- claim:load#details.p50_ms -->130.59<!-- /claim --> ms, all but the slowest twentieth under <!-- claim:load#details.p95_ms -->223.04<!-- /claim --> ms | `evidence/load.json` · `verify --full --record` |
-| Security checks incl. 10,000 fuzzed requests (`tests.test_security`) | <!-- claim:security#counts.passed -->8<!-- /claim --> of <!-- claim:security#counts.automated -->8<!-- /claim --> pass | `evidence/security.json` · `verify --full --record` |
-| Unit, HTTP, format, re-import, review and static-site tests (`tests.test_store`, `tests.test_delivery`, `tests.test_publish`, `tests.test_review_fixes`, `tests.test_readme`) | <!-- claim:unit#counts.passed -->277<!-- /claim --> of <!-- claim:unit#counts.automated -->277<!-- /claim --> pass | `evidence/unit.json` · `verify --full --record` |
-
-More detail in [CLAIMS](docs/CLAIMS.md) and [EVIDENCE](docs/EVIDENCE.md), including checks that are **not run yet**.
-
----
-
-## Mobile view
-
-![Mobile desk layout at 390px wide](docs/img/desk-390.png)
-
-## The two-minute guided drill
-
-The desk opens with a durable **guided drill** (sandbox events only; live and historical events show none). Completed milestones persist across polls and restarts:
-
-1. **Lose a room…** `UD2.120`, `10:30–11:00` → **Preview the fix** (defaults to `UD2.120` in the sandbox).
-2. Open **Tools → Open door wall** and **Pause** `UD2.218A`.
-3. **Publish this change** (update 2). Three doors report update 2; `UD2.218A` stays behind.
-4. **Print sheet** for `UD2.218A`. Note the sheet ID (`S-UD2.218A-2-01`) and its 4-character check code.
-5. **Lose a room…** `UD2.218A`, tick *reopen UD2.120*, preview and publish (update 3).
-6. **Tools → Open volunteer view** → report the old sheet *put up* with its code before resuming. The desk warns **old sheet still up**.
-7. **Resume** `UD2.218A`. It shows both directions at once, while the incident stays open.
-8. Report the old sheet *taken down* with its code → **All doors done**.
-
-![Door UD2.218A at update 3](docs/img/door-b-update-3.png)
+| The closed room and each talk's seat demand in the sandbox | **Simulated** |
+| The "FOSDEM 2025 history" event (30 January schedule → final schedule) | **Real** ([provenance](wrongdoor/data/fosdem2025/PROVENANCE.md)) |
+| Door wall tiles, the naive board, the tamper and power-cut buttons | Sandbox only; never on a live or historical event |
 
 ## Try to break it
 
-| Do this | What happens |
-|---|---|
-| Advance the clock 7 minutes, then publish a 10:20 preview | Refused: notice window expired; re-preview |
-| Report a sheet taken down with a wrong 4-character code | Refused; incident stays open |
-| Re-pair door `UD2.218A`, then use its old link | Old link gets 403; sign hides routing |
-| Set demand for "The state of Go" to 364 seats | *Impossible (proven)*; nothing published |
-| Edit demand from 340 to 364 after previewing | Publish hides immediately until re-previewed |
-| Stop the server with the desk open | *Lost contact with Wrong Door* banner with restart command |
-| Restart after a stale sheet is up | Restart banner lists kept updates, sheets up, history rows, and screens that must report again |
+Every row is replayed by the named test (`tests/test_readme.py` checks that each one exists).
+
+| Do this | What happens | Replayed by |
+|---|---|---|
+| Close a room with a talk needing 364 seats | *Impossible (proven)*, and the single changes that would make a plan possible, each re-checked | `tests.test_what_would_help.WhatWouldHelpTests.test_364_says_which_room_and_how_many_seats` |
+| Plan it yourself with a double booking | Refused, naming the two talks and the room | `tests.test_own_plan.OwnPlanTests.test_own_plan_double_booking_refused` |
+| Upload a newer schedule with one bad time | The whole file is refused; nothing is cancelled by omission | `tests.test_reimport.ReimportTests.test_partial_import_cannot_cancel_a_talk` |
+| Mark a screen as switched off while it keeps polling | It stops counting at once; the door needs paper | `tests.test_delivery.DeliveryTests.test_off_screen_stops_covering_immediately` |
+| Leave the desk wall open on a live event | Tiles are read-only previews; they can never close a real incident | `tests.test_review_fixes.A2WallRehearsalOnlyTests.test_live_event_never_closed_by_tiles` |
+| Send the same door report twice | Counted once (`duplicate`) | `tests.test_hardening.A2DuplicateReceiptTests.test_duplicate_serve_seq_never_recounts` |
+| Take a sheet down with a wrong check code | Refused; the incident stays open | `tests.test_delivery.SheetLifecycleTests.test_E21_wrong_code_rejected` |
+| Send hostile bodies and queries to every route | No route ever answers 500 | `tests.test_hostile_http.HostileHttpTests.test_no_route_ever_returns_500` |
+| Change one byte of the history | The auditor names the table and row | `tests.test_audit_db.AuditDbTests.test_one_byte_tamper_named_in_each_table` |
+| Restart with an old sheet still up | History and paper survive; screens must report again before anything closes | `tests.test_drills.DurableDrillTests.test_restart_with_stale_sheet_up` |
+
+## Claims and proof
+
+| Claim | Where in the code | Test that proves it | Limit |
+|---|---|---|---|
+| "Fewest moves (proven)" means no smaller plan exists | [`repair.py`](wrongdoor/repair.py) (iterative deepening) | `tests.test_repair_differential.DifferentialTests.test_differential_5000_seeds` against an independent brute force; [`tools/check_plan.py`](tools/check_plan.py) re-proves recorded plans | The search stops at 2 s; an interrupted tie search is labelled |
+| Old tickets resolve after any number of changes | [`views.py`](wrongdoor/views.py) (published history) | `tests.test_benchmark.BenchmarkTests.test_wrong_door_never_wrong_and_answers_removed_talks` | Scored on the text a person reads, on one real event |
+| An incident closes only when every affected door is covered and no old sheet is up | [`delivery.py`](wrongdoor/delivery.py) `incident_state` | `tests.test_sequences` (independent oracle, random sequences) | A screen report means the page rendered, not that someone saw it |
+| Each safety rule is really tested | [`tests/test_mutations.py`](tests/test_mutations.py) | `tests.test_mutations.SabotageTests.test_every_sabotage_is_caught` breaks each rule on purpose | The listed rules only |
+| An impossible or unchecked plan cannot be published | [`publish.py`](wrongdoor/publish.py) | `tests.test_publish.PublishTests.test_rejected_repair_leaves_head` | — |
+| Organizer decisions survive newer schedule files | [`reimport.py`](wrongdoor/reimport.py) | `tests.test_review_fixes.I4ReimportKeepsDeskDecisionsTests.test_decisions_survive_two_imports_and_restart` | A desk *move* follows the newer file ([LIMITS](docs/LIMITS.md)) |
+| History edits are caught without trusting Wrong Door | [`tools/audit_db.py`](tools/audit_db.py) | `tests.test_audit_db.AuditDbTests.test_auditor_imports_nothing_from_wrongdoor` | No key: a full rewrite of the chain from some row on is not caught ([THREATS](docs/THREATS.md)) |
+
+## Results linked to tests and evidence
+
+Every number inside a marker comes from `evidence/*.json` (written by `python -m wrongdoor verify --full --record` on a clean commit) through `python tools/fill_claims.py`; `tests/test_claims.py` fails if any number drifts.
+
+| Claim | Result | Test / evidence |
+|---|---|---|
+| Old-ticket benchmark, Wrong Door's visible text (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.wrong_door.correct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> correct, <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> at the door | `evidence/benchmark.json` · `verify --full --record` |
+| Same tickets, final timetable by session ID (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> correct, <!-- claim:benchmark#details.counts.timetable_by_id.missing -->18<!-- /claim --> missing | `evidence/benchmark.json` · `verify --full --record` |
+| Same tickets, final timetable by exact old title (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> correct, <!-- claim:benchmark#details.counts.title_exact.missing -->22<!-- /claim --> missing, <!-- claim:benchmark#details.counts.title_exact.ambiguous -->0<!-- /claim --> ambiguous | `evidence/benchmark.json` · `verify --full --record` |
+| Same tickets, a now-and-next door sign (`tests.test_benchmark`) | <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing -->61<!-- /claim --> missing | `evidence/benchmark.json` · `verify --full --record` |
+| Every room closed in every slot of FOSDEM's real Saturday (`tests.test_sweep`, CS01) | <!-- claim:sweep#details.denominator -->455<!-- /claim --> room-slot closures; <!-- claim:sweep#details.outcomes.plan_minimal -->247<!-- /claim --> proven-minimal, <!-- claim:sweep#details.outcomes.needs_decision -->109<!-- /claim --> need a person, <!-- claim:sweep#details.outcomes.inconclusive -->57<!-- /claim --> inconclusive, <!-- claim:sweep#details.outcomes.no_plan_within_k -->32<!-- /claim --> none within move limit, <!-- claim:sweep#details.outcomes.impossible -->10<!-- /claim --> impossible; <!-- claim:sweep#details.invalid_plans -->0<!-- /claim --> invalid; <!-- claim:sweep#details.variable_cases.len -->5<!-- /claim --> cases sit at the search time limit and changed outcome between repeated runs (listed in `evidence/sweep.json`) | `evidence/sweep.json` · `verify --full --record` |
+| The same plans re-checked by an independent re-prover (`tests.test_check_plan`) | <!-- claim:sweep#details.replan.valid -->0<!-- /claim --> of <!-- claim:sweep#details.replan.plans -->0<!-- /claim --> plans valid; minimality re-proved for <!-- claim:sweep#details.replan.reproved -->0<!-- /claim --> of <!-- claim:sweep#details.replan.proven_minimal -->0<!-- /claim --> (the rest are beyond its bound, listed) | `evidence/sweep.json` · `verify --full --record` |
+| Simple planners on the same closures (`tests.test_baselines`) | Plans found: Wrong Door <!-- claim:sweep#details.baselines.wrong_door.plans -->0<!-- /claim -->, greedy <!-- claim:sweep#details.baselines.greedy.plans -->0<!-- /claim -->, largest-room-first <!-- claim:sweep#details.baselines.largest_room_first.plans -->0<!-- /claim --> | `evidence/sweep.json` · `verify --full --record` |
+| Random sequences against an independent oracle (`tests.test_sequences`, SEQ01) | <!-- claim:sequences#details.seq01_agreed -->1,000<!-- /claim --> of <!-- claim:sequences#details.seq01_seeds -->1,000<!-- /claim --> seeds agree at every step | `evidence/sequences.json` · `verify --full --record` |
+| A naive status board on the same sequences (`tests.test_sequences`, SEQ02) | <!-- claim:sequences#details.seq02_naive_false_current -->19,600<!-- /claim --> false "up to date" and <!-- claim:sequences#details.seq02_naive_false_closed -->1,110<!-- /claim --> false "all done" over <!-- claim:sequences#details.seq02_door_steps -->160,000<!-- /claim --> door-steps; Wrong Door <!-- claim:sequences#details.seq02_wrong_door_false_current -->0<!-- /claim --> and <!-- claim:sequences#details.seq02_wrong_door_false_closed -->0<!-- /claim --> | `evidence/sequences.json` · `verify --full --record` |
+| Safety rules broken on purpose (`tests.test_mutations`) | <!-- claim:sabotage#details.caught -->0<!-- /claim --> of <!-- claim:sabotage#details.sabotages -->0<!-- /claim --> caught by a named test | `evidence/sabotage.json` · `verify --full --record` |
+| Independent database auditor (`tests.test_audit_db`) | <!-- claim:audit#counts.passed -->0<!-- /claim --> of <!-- claim:audit#counts.automated -->0<!-- /claim --> checks pass, including a one-bit change in each history table | `evidence/audit.json` · `verify --full --record` |
+| Planner vs brute force on random cases (`tests.test_repair_differential`) | <!-- claim:differential#counts.passed -->2<!-- /claim --> of <!-- claim:differential#counts.automated -->2<!-- /claim --> checks pass | `evidence/differential.json` · `verify --full --record` |
+| The scripted incident over HTTP with a restart (`tests.test_e17_http`) | <!-- claim:e17_http#counts.passed -->20<!-- /claim --> of <!-- claim:e17_http#counts.automated -->20<!-- /claim --> runs pass | `evidence/e17_http.json` · `verify --full --record` |
+| Crash drills, seeded crash runs over four fault hooks (`tests.test_drills`) | <!-- claim:drills#counts.passed -->12<!-- /claim --> of <!-- claim:drills#counts.automated -->12<!-- /claim --> drill tests pass | `evidence/drills.json` · `verify --full --record` |
+| Simulated headless doors polling for a minute (`tests.test_verify`) | <!-- claim:load#details.polls -->1,358<!-- /claim --> polls, <!-- claim:load#details.errors -->0<!-- /claim --> errors; median <!-- claim:load#details.p50_ms -->130.59<!-- /claim --> ms, all but the slowest twentieth under <!-- claim:load#details.p95_ms -->223.04<!-- /claim --> ms | `evidence/load.json` · `verify --full --record` |
+| Security checks, including fuzzed requests and every route under hostile input (`tests.test_security`) | <!-- claim:security#counts.passed -->8<!-- /claim --> of <!-- claim:security#counts.automated -->8<!-- /claim --> pass | `evidence/security.json` · `verify --full --record` |
+| Unit, HTTP, format, re-import and quality tests (`tests.test_code_quality`) | <!-- claim:unit#counts.passed -->277<!-- /claim --> of <!-- claim:unit#counts.automated -->277<!-- /claim --> pass | `evidence/unit.json` · `verify --full --record` |
+
+Not run yet, and said so in [EVIDENCE](docs/EVIDENCE.md): the six-hour soak, a phone on venue Wi-Fi scanning a printed sheet, a non-author first-time-user test, and the held-out cases teammates write and seal in [`heldout/`](heldout/README.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[schedule.xml or CSV] --> B[(Store: SQLite WAL,<br/>immutable updates,<br/>hash-chained history)]
+  D[Desk] -- preview --> C[Planner: fewest moves,<br/>proven or labelled]
+  C -- one atomic publish --> B
+  B --> V[Views: one card per door per day,<br/>every old ticket redirected]
+  V --> S[Door signs: cards and receipts]
+  V --> P[Paper sheets: check codes, QR]
+  S --> L[Delivery: covered? stale? closed?]
+  P -- volunteers --> L
+  B -.-> X[tools/audit_db.py and tools/check_plan.py:<br/>re-check without Wrong Door's code]
+```
+
+Start reading at [DESIGN.md](DESIGN.md): the module map, the invariants, where each is enforced and which test holds it. The HTTP routes are in [docs/API.md](docs/API.md), generated from the route table.
 
 ## Use it at your own event
 
-1. Open **Tools → Use my schedule…** and upload pretalx `schedule.xml` or the downloadable CSV template (specify UTC offset for CSV; one fixed offset per event).
-2. Open **Tools → Rooms and settings…** to save rooms, seats, notice window, assumed demand, and optional public link URL (`PUT /api/events/{event}/setup` in one transaction).
-3. Use **Tools → Print all doors** at start of day; sheets are scoped to one day and never print loopback links.
-4. Use **Tools → Pair a phone…** with `python -m wrongdoor --lan`. Read [SETUP_AT_A_VENUE](docs/SETUP_AT_A_VENUE.md) first (client isolation).
-5. Use **Tools → Load a newer version…** to compare exports while preserving desk cancellations and additions.
-6. Rehearsal events expose **Go live…**, which requires typing the exact event name and creates a fresh `live` event with no old paired screens, sheets, or codes.
-7. Open **Tools → Publish for your website** for a staged static attendee site export that preserves the last good copy on error.
+1. **Tools → Use my schedule…**: pretalx `schedule.xml` or the CSV template (give the event's UTC offset for a CSV). Every row is accounted for: imported, rejected with the reason, or blank.
+2. **Tools → Rooms and settings…**: seats, screens, the notice window, assumed demand and an optional public link for paper; one save, one update.
+3. **Tools → Print all doors** at the start of each day. A sheet is for one day, never prints a loopback address, and carries a QR code when it has an address a phone can reach.
+4. **Tools → Pair a phone…** with `python -m wrongdoor --lan`. Read [SETUP_AT_A_VENUE](docs/SETUP_AT_A_VENUE.md) first: venue Wi-Fi often isolates clients.
+5. **Tools → Load a newer version…** compares a newer export talk by talk; the desk's cancellations and additions are kept, and you tick that you checked the list.
+6. A rehearsal becomes real through **Go live…** (type the event's name): a fresh live event with no old pairings, sheets or codes.
+7. **Tools → Publish for your website** writes a plain HTML copy for people off the venue network, keeping the last good copy if a write fails.
 
-## Architecture and reading order
-
-Start here: `wrongdoor/schedule.py` → `repair.py` → `views.py` → `delivery.py` → `drill.py` → `publish.py` → `store.py` → `web.py`. HTTP routes are documented in [docs/API.md](docs/API.md) (generated from `ROUTES`).
-
-| Module | Role |
-|---|---|
-| `wrongdoor/schedule.py` | Schedule model, interval rules, validation, diff |
-| `wrongdoor/repair.py` | Iterative-deepening minimum-move repair planner (`needs_seats`, `impossible`, ruled-out counts) |
-| `wrongdoor/views.py` | Day-scoped door cards, old-ticket rule, attendee pages, incident report, staged static site |
-| `wrongdoor/delivery.py` | Pairings, receipts, `current`/`quiet`/`behind`/`no_contact`, paper lifecycle, restart facts |
-| `wrongdoor/drill.py` | Durable guided-drill milestones (sandbox-only) |
-| `wrongdoor/drillscript.py` | Deterministic HTTP E17 drill (`python -m wrongdoor drill`) |
-| `wrongdoor/publish.py` | Preview, atomic idempotent publish, manual edits, holds, re-import provenance, `go_live` |
-| `wrongdoor/store.py` | SQLite WAL storage, additive migrations, chained history, invariants |
-| `wrongdoor/web.py` | Loopback-default HTTP server, single `ROUTES` table, allowlisted static assets |
-| `wrongdoor/benchmark.py` / `sweep.py` / `verify.py` / `loadgen.py` | Real-history benchmark, closure sweep, scorecard, load metrics |
-
-## Testing commands
+## Testing
 
 ```powershell
 python -m unittest discover -s tests -v
 python -m wrongdoor verify --full
+python -m wrongdoor heldout
 $env:WRONGDOOR_E2E="1"; python -m unittest discover -s tests/e2e -t . -v; Remove-Item Env:WRONGDOOR_E2E
 ```
 
-## Limits and disclosure
+The browser tests need `pip install -r requirements-dev.txt` and `python -m playwright install chromium` (development only). CI runs the unit tests on Linux, Windows and macOS with Python 3.10, 3.12 and 3.14, the scorecard, and the browser tests in Chromium (blocking), Firefox and WebKit (reported).
 
-- In the sandbox, closures and seat demand are simulated; rooms, schedules, and capacities are real.
-- Wall tiles bind doors only in sandbox/teaching events; live and historical events show read-only previews.
-- No TLS, no user accounts, one fixed UTC offset per event. See [THREATS](docs/THREATS.md) and [LIMITS](docs/LIMITS.md).
-- **AI use:** see [docs/AI.md](docs/AI.md) for factual status (human review status per module).
-- **Data:** FOSDEM 2025 (CC BY 2.0 BE) and Internet Archive 30 Jan capture; see [PROVENANCE](wrongdoor/data/fosdem2025/PROVENANCE.md).
-- **Build history:** [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
+## Main decisions
+
+- **Standard library only, one process, one SQLite file**, so a laptop with no internet can run a venue.
+- **Derive, never declare**: covered and closed are computed from stored reports each time.
+- **History is never deleted**: removed talks stay `removed`, so every old ticket still resolves.
+- **Say what was proven**: missing seats ask for data instead of claiming "impossible"; an interrupted tie search is labelled.
+- **Independent checks share no code** with what they check.
+
+## How AI tools were used, and limits
+
+Claude Code (Anthropic) and Antigravity (Google) wrote most of the code and tests, working from plans the team wrote and reviewed; the build log records the decisions those plans left open. Which teammate has read and signed off which module is recorded, factually, in [docs/AI.md](docs/AI.md). Limits: simulated closures and demand in the sandbox; no TLS or accounts (a trusted laptop on a local network, [THREATS](docs/THREATS.md)); one UTC offset per event; more in [LIMITS](docs/LIMITS.md). Data: FOSDEM 2025 (CC BY 2.0 BE) and an Internet Archive capture ([provenance](wrongdoor/data/fosdem2025/PROVENANCE.md)). Build history: [docs/BUILD_LOG.md](docs/BUILD_LOG.md).

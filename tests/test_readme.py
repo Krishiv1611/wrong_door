@@ -40,8 +40,46 @@ class ReadmeTests(unittest.TestCase):
             if "`evidence/" in line and line.startswith("|"):
                 ev_m = re.search(r"`(evidence/[a-z0-9_]+\.json)`", line)
                 self.assertIsNotNone(ev_m, line)
-                self.assertTrue((ROOT / ev_m.group(1)).exists(), ev_m.group(1))
+                # The file exists, or verify --record will write it (a section it runs by default).
+                from wrongdoor.verify import DEFAULT_SECTIONS
+                stem = Path(ev_m.group(1)).stem
+                self.assertTrue((ROOT / ev_m.group(1)).exists() or stem in DEFAULT_SECTIONS, ev_m.group(1))
                 self.assertRegex(line, r"tests\.test_[a-z0-9_]+|verify --full --record", line)
+
+
+class CitedTestsExistTests(unittest.TestCase):
+    def test_every_cited_test_exists(self):
+        """A README row that names a test must name one that exists (module, class and method)."""
+        import importlib
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        cited = sorted(set(re.findall(r"`(tests\.[A-Za-z0-9_.]+)`", text)))
+        self.assertGreater(len(cited), 10)
+        for name in cited:
+            parts = name.split(".")
+            for cut in range(len(parts), 1, -1):
+                try:
+                    obj = importlib.import_module(".".join(parts[:cut]))
+                except ImportError:
+                    continue
+                for attr in parts[cut:]:
+                    self.assertTrue(hasattr(obj, attr), f"README cites {name}, which does not exist")
+                    obj = getattr(obj, attr)
+                break
+            else:
+                self.fail(f"README cites {name}, which cannot be imported")
+
+
+class MediaTests(unittest.TestCase):
+    def test_readme_images_come_from_the_media_tool(self):
+        """Every screenshot the README shows is one tools/make_media.py regenerates from the real app."""
+        import ast
+        tool = ast.parse((ROOT / "tools" / "make_media.py").read_text(encoding="utf-8"))
+        outputs = next(ast.literal_eval(n.value) for n in tool.body
+                       if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "OUTPUTS")
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        for image in re.findall(r"!\[[^\]]*\]\((docs/img/[^)]+)\)", text):
+            self.assertIn(image, outputs)
+            self.assertTrue((ROOT / image).exists(), image)
 
 
 class DesignDocTests(unittest.TestCase):

@@ -357,6 +357,19 @@ def _replan(schedule: Any, res: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     return summary, doc
 
 
+def _sabotage() -> SectionResult:
+    """P2.3: the sabotage tests, plus how many safety rules they break on purpose (each must be caught)."""
+    import importlib
+
+    sec = _run_tests("sabotage", SECTION_TESTS["sabotage"])
+    if not (ROOT / "tests").is_dir():
+        return sec
+    total = len(importlib.import_module("tests.test_mutations").SABOTAGES)
+    details = {"sabotages": total, "caught": total if sec.failed == 0 and sec.automated else 0}
+    return SectionResult("sabotage", sec.automated, sec.passed, sec.failed, sec.skipped, sec.unsupported,
+                         sec.seconds, sec.first_failure, sec.required_skips, details)
+
+
 def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, quick: bool = False,
                load_seconds: Optional[float] = None) -> VerifyReport:
     global _IN_VERIFY
@@ -376,6 +389,8 @@ def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, qui
                 results.append(_sweep(full))
             elif name == "sequences":
                 results.append(_sequences(full))
+            elif name == "sabotage":
+                results.append(_sabotage())
             elif name == "load":
                 secs = load_seconds or (5.0 if quick else 60.0 if full else 20.0)
                 results.append(_load_check(secs))
@@ -454,7 +469,8 @@ def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = 
         plans_doc = s.details.pop("_plans_doc", None) if s.details else None
         if plans_doc is not None:  # the input tools/check_plan.py re-checks: python tools/check_plan.py <file>
             plans_path = out_dir / "sweep_plans.json"
-            plans_path.write_text(json.dumps(plans_doc, sort_keys=True) + "\n", encoding="utf-8")
+            stamped = dict(plans_doc, commit=g.commit, dirty=g.dirty)  # which code produced these plans
+            plans_path.write_text(json.dumps(stamped, sort_keys=True) + "\n", encoding="utf-8")
             paths.append(plans_path)
         data = {"section": s.name, "commit": g.commit, "dirty": g.dirty, "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version, "os": f"{platform.system()} {platform.release()}",
