@@ -30,3 +30,20 @@ The naive desk is what a simple status board would do, with none of Wrong Door's
 - the incident is **closed** once every door is updated or done.
 
 It runs on exactly the SEQ01 seeds and steps. We count, per step and door, a **false current** (the board says updated, the oracle says the screen is not current) and, per step, a **false closed** (the board says closed, the oracle says not). Wrong Door's own counts must be 0; the naive desk's are reported as they come out.
+
+## Recorded evidence
+
+`python -m wrongdoor verify --record` writes one stamped file per section to `evidence/` (commit, clean-tree
+flag, Python, SQLite, OS, date, counts, details). The README's and CLAIMS' numbers are filled from those files
+by `tools/fill_claims.py` and checked by `tests/test_claims.py`.
+
+## Not run yet (no claim is made)
+
+| Item | Status |
+|---|---|
+| SOAK01, 6 hours overnight | **Not run.** A 2-minute smoke run passed (2 kill-and-restarts, 5 publications, 0 lost, 0 oracle disagreements, every actor labelled scripted or simulated). The 6-hour run is a team step on a spare machine. |
+| O1, an outside organizer's real schedule | **Not run.** Depends on an organizer replying. |
+| Blind retest (`BLIND_TEST_FINAL.md`) | **Not run.** Needs a person who has never seen the product. |
+| G2 and G4b with a non-author on a fresh clone | **Not run.** Team step. |
+| Fresh clones on Windows, macOS and Linux | Windows by the author only. CI ran 3.10 and 3.13 on all three while it was enabled; it is paused to save Actions minutes. |
+| QR codes on sheets | Not built: it needs a third-party encoder vendored into the repo, which waits for the team's approval. Sheets print the short URL. |

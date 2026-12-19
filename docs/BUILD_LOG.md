@@ -9,3 +9,5 @@ One entry per gate: time (IST), commit SHA, what a non-author verified, and what
 | CI | Sat 19 Dec 00:00 | 570a6ea | GitHub Actions run 50360018263: 6/6 jobs green (ubuntu, windows, macos × Python 3.10, 3.13) | — |
 | G2 (L1) | pending | — | **Needs a non-author on a fresh Windows clone:** preview → pause B → publish → B outstanding → reconnect, then R01, R07 and one invalid edit | — |
 | SOAK01 | pending (Sun 23:30) | s2 tag | **Team action:** on the spare machine, `git checkout s2 && python tools/soak.py --hours 6 --doors 20 --out evidence/`; read the JSON Monday 08:30. A 2-minute smoke run already passed (2 restarts, 5 publications, 0 lost, 0 oracle disagreements) | — |
+| CI paused | Sat 19 Dec ~11:30 | 7761d19 | GitHub Actions disabled at the team's request (90% of the account's minutes used). Re-enable with `gh workflow enable ci` | — |
+| L3 + L4 | Sat 19 Dec afternoon | see git log | Author checks only: manual changes, import, re-import, demand prompt, no-screen doors, static site, LAN pairing, FOSDEM history, benchmark, sweep, round trip, API doc, tamper check, R21 | Non-author gates still pending |
