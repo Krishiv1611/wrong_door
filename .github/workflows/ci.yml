@@ -3,6 +3,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -24,15 +25,37 @@ jobs:
       - name: Tests
         shell: bash
         run: |
-          python -m unittest discover -s tests -v 2>&1 | tee test-output.txt
+          python -m unittest discover -s tests -t . -v 2>&1 | tee test-output.txt
           test "${PIPESTATUS[0]}" -eq 0
       - name: Guard against zero collected tests
         shell: bash
         run: |
           if grep -q "^Ran 0 tests" test-output.txt; then echo "No tests were collected"; exit 1; fi
 
-  e2e:
+  verify:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scorecard (default sections; the recorded full run is in evidence/)
+        run: python -m wrongdoor verify
+      - name: Independent checks on a fresh drill database
+        shell: bash
+        run: |
+          python -m wrongdoor drill --data-dir drill-data
+          python tools/audit_db.py drill-data/wrongdoor.db
+
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    runs-on: ubuntu-latest
+    # Chromium is the browser the suite is developed against; Firefox and WebKit are reported but do not block.
+    continue-on-error: ${{ matrix.browser != 'chromium' }}
+    name: e2e (${{ matrix.browser }}${{ matrix.browser != 'chromium' && ', informational' || '' }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,8 +64,9 @@ jobs:
       - name: Install dev tools
         run: |
           python -m pip install --quiet -r requirements-dev.txt
-          python -m playwright install --with-deps chromium
-      - name: Browser tests (E17, E22, classify parity, hidden tab)
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser tests
         env:
           WRONGDOOR_E2E: "1"
+          WRONGDOOR_BROWSER: ${{ matrix.browser }}
         run: python -m unittest discover -s tests/e2e -t . -v

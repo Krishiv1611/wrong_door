@@ -28,7 +28,8 @@ class BrowserE17(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch()
+        # WRONGDOOR_BROWSER=firefox or webkit runs the same tests in another engine (CI runs all three).
+        cls.browser = getattr(cls.pw, os.environ.get("WRONGDOOR_BROWSER", "chromium")).launch()
 
     @classmethod
     def tearDownClass(cls):
