@@ -45,8 +45,8 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "wording": ["tests.test_desk"],
     "sequences": ["tests.test_sequences"],
 }
-DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "load",
-                    "security", "wording"]
+DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "sweep",
+                    "load", "security", "wording"]
 
 
 @dataclass(frozen=True)
@@ -213,6 +213,24 @@ def _benchmark() -> SectionResult:
                          time.monotonic() - began, first, 0, {"rows": len(res.rows), "counts": res.counts})
 
 
+def _sweep(full: bool) -> SectionResult:
+    """CS01: close rooms on FOSDEM's real Saturday; a fixed 10-case sample by default, every case with --full."""
+    from datetime import date
+
+    from wrongdoor.history import load_schedule
+    from wrongdoor.sweep import run_sweep
+
+    began = time.monotonic()
+    res = run_sweep(load_schedule("A"), date(2025, 2, 1), reps=3 if full else 1, sample=None if full else 10)
+    details = {"denominator": res.denominator, "outcomes": res.outcomes, "moves_hist": res.moves_hist,
+               "p50_s": res.p50_s, "p95_s": res.p95_s, "max_s": res.max_s, "invalid_plans": res.invalid_plans,
+               "nondeterministic": list(res.nondeterministic), "scope": "all cases" if full else "10-case sample",
+               "simulated": "closures and demand are simulated on the real schedule"}
+    first = f"{res.invalid_plans} plans failed validate" if res.invalid_plans else None
+    return SectionResult("sweep", res.denominator, res.denominator - res.invalid_plans, res.invalid_plans, 0, 0,
+                         time.monotonic() - began, first, 0, details)
+
+
 def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, quick: bool = False,
                load_seconds: Optional[float] = None) -> VerifyReport:
     chosen = list(sections or DEFAULT_SECTIONS)
@@ -224,6 +242,8 @@ def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, qui
         for name in chosen:
             if name == "benchmark":
                 results.append(_benchmark())
+            elif name == "sweep":
+                results.append(_sweep(full))
             elif name == "load":
                 secs = load_seconds or (5.0 if quick else 60.0 if full else 20.0)
                 results.append(_load_check(secs))
@@ -255,6 +275,10 @@ def print_report(report: VerifyReport, g: GitState) -> None:
             print(f"    load: {d['doors']} headless doors for {d['seconds']:g} s, {d['polls']} polls, "
                   f"p50 {d['p50_ms']} ms, p95 {d['p95_ms']} ms, errors {d['errors']} "
                   f"(on this machine: {d['machine']})")
+        if s.name == "sweep" and s.details:
+            d = s.details
+            print(f"    sweep ({d['scope']}): {d['outcomes']}, moves {d['moves_hist']}, "
+                  f"p50 {d['p50_s']} s, p95 {d['p95_s']} s, max {d['max_s']} s, invalid plans {d['invalid_plans']}")
         if s.name == "benchmark" and s.details:
             for system, c in s.details["counts"].items():
                 print(f"    {system}: correct {c['correct']} (at the door {c['direct']}), wrong {c['wrong']}, "

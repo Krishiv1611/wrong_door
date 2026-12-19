@@ -88,5 +88,16 @@ class Seq01(unittest.TestCase):
         self.assertIsNotNone(found, "the harness could not tell a planted bug from correct code")
 
 
+class Seq02(unittest.TestCase):
+    def test_seq02_wrong_door_zero(self):
+        from tests.naive_desk import run_baseline
+
+        res = run_baseline(range(100))
+        self.assertGreater(res.denominator, 0)
+        self.assertEqual((res.wrong_door_false_current, res.wrong_door_false_closed), (0, 0))
+        print(f"\nSEQ02 over {res.denominator} door-steps: naive false current {res.naive_false_current}, "
+              f"naive false closed {res.naive_false_closed}; Wrong Door 0 and 0")
+
+
 if __name__ == "__main__":
     unittest.main()

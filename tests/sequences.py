@@ -38,7 +38,8 @@ class Pending:
     body: dict
 
 
-def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
+def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[str, int]] = None) -> SequenceResult:
+    """naive/tally: for SEQ02, also feed a naive board (a class) and count false current / false closed."""
     rng = random.Random(seed)
     # In memory: the same SQL as production, without thousands of short-lived files on disk.
     store = Store.open(Path(":memory:"), durable=False, reuse_connection=True)
@@ -46,6 +47,7 @@ def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
     ev = store.create_event("simulated-incident", sample, now)
     doors = sorted(sample.rooms)
     oracle = Oracle({d: sample.rooms[d].has_screen for d in doors}, delivery.reset_epoch())
+    board = naive({d: True for d in doors}) if naive is not None else None
     bindings: Dict[str, str] = {}
     for d in doors:
         bindings[d] = delivery.bind_door(store, ev, d)[0]
@@ -62,6 +64,8 @@ def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
         delivery.accept_receipt(store, ev, p.door, p.body, mono)
         oracle.on_receipt(p.door, p.body["binding"], p.body["epoch"], p.body["serve_seq"], p.body["door_rev"],
                           True, mono)
+        if board is not None:
+            board.on_receipt(p.door)
 
     for step in range(steps):
         kind = rng.choice(STEP_KINDS)
@@ -84,6 +88,8 @@ def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
                 published += 1
                 revs = store.revisions(ev)
                 oracle.on_publish({d: door_rev(revs, d, 1) for d in doors})
+                if board is not None:
+                    board.on_publish({})
         elif kind == "pause":
             paused.add(rng.choice(doors))
         elif kind == "resume" and paused:
@@ -127,6 +133,8 @@ def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
             d = rng.choice(doors)
             rev = door_rev(store.revisions(ev), d, 1)
             tickets.append((delivery.create_sheet(store, ev, d, rev, mono), d, rev))
+            if board is not None:
+                board.on_print(d)
         elif kind in ("post", "remove", "wrong_code") and tickets:
             ticket, d, rev = rng.choice(tickets)
             action = "removed" if kind == "remove" or (kind == "wrong_code" and rng.random() < 0.5) else "posted"
@@ -150,6 +158,15 @@ def run_sequence(seed: int, steps: int = 40) -> SequenceResult:
         if state.closed != oracle.closed(mono):
             disagreements.append(f"SEQ01 seed={seed} step={step} ({kind}): closed oracle={oracle.closed(mono)} "
                                  f"desk={state.closed}")
+        if board is not None and tally is not None:
+            truly_closed = oracle.closed(mono)
+            for d in doors:
+                truth = oracle.state(d, mono) == "current"
+                tally["door_steps"] += 1
+                tally["wd_current"] += state.doors[d].screen.kind == "current" and not truth
+                tally["naive_current"] += board.state(d) == "current" and not truth
+            tally["wd_closed"] += state.closed and not truly_closed
+            tally["naive_closed"] += board.closed() and not truly_closed
         problems += [f"seed={seed} step={step}: {p}" for p in check_invariants(store, ev)]
         if disagreements or problems:
             store.close()
