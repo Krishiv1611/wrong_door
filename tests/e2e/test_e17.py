@@ -99,7 +99,7 @@ class BrowserE17(unittest.TestCase):
         vol.locator("#sheet-id").fill(sheet_id)
         vol.locator("#code").fill(code.lower())
         vol.get_by_role("button", name="I put it up").click()
-        expect(vol.locator("#sheet-result")).to_have_text("Recorded. Thank you.")
+        expect(vol.locator("#sheet-result")).to_have_text("Recorded · this sheet is old · take it down")
         expect(self.row(B)).to_contain_text("OLD SHEET STILL UP · S-UD2.218A-2-01 · remove it", timeout=10000)
         expect(page.locator("#incident")).to_have_text("Not done yet")
         # 6. Resume B: it shows update 3 with both directions; the incident is still not closed.
@@ -244,6 +244,97 @@ class BrowserE17(unittest.TestCase):
         self.start()
         expect(sign.locator("#stale")).to_be_hidden(timeout=10000)
         expect(sign.locator("#directions")).to_contain_text("Go to UB5.132")
+
+    def test_volunteer_over_plain_http(self):
+        from datetime import datetime, timedelta, timezone
+        from wrongdoor import delivery
+        from wrongdoor.model import Room, Schedule, Session
+        from wrongdoor.store import Store
+
+        srv = self.start()
+        store = Store.open(self.data / "wrongdoor.db")
+        tz = timezone(timedelta(hours=1))
+        rooms = {"A+B": Room("A+B", "Room A+B", 100), "R&D": Room("R&D", "Room R&D", 100)}
+        sessions = {
+            "t1": Session("t1", "Talk 1", "A+B", datetime(2025, 2, 1, 10, 0, tzinfo=tz),
+                          datetime(2025, 2, 1, 10, 30, tzinfo=tz)),
+        }
+        ev = store.create_event("rehearsal", Schedule(rooms, sessions),
+                                datetime(2025, 2, 1, 9, 30, tzinfo=tz), name="HTTP Test")
+        ticket = delivery.create_sheet(store, ev, "A+B", 1, 0.0)
+        code_pair = delivery.create_pairing_code(store, ev, "volunteer", None)
+        origin = f"http://127.0.0.1:{srv.port}"
+
+        def proxy(route):
+            req = route.request
+            url = req.url.replace("http://venue.test", origin, 1)
+            headers = {k: v for k, v in req.headers.items() if k.lower() not in ("host", "origin")}
+            headers["host"] = f"127.0.0.1:{srv.port}"
+            if "origin" in req.headers:
+                headers["origin"] = origin
+            try:
+                resp = route.fetch(url=url, headers=headers)
+                route.fulfill(response=resp)
+            except Exception:
+                return
+
+        page = self.page
+        page.route("http://venue.test/**", proxy)
+        page.goto("http://venue.test/pair")
+        self.assertFalse(page.evaluate("window.isSecureContext"))
+        page.locator("#code").fill(code_pair)
+        page.get_by_role("button", name="Pair").click()
+        expect(page.locator("#status")).to_contain_text("All doors done.", timeout=10000)
+        # Wrong code keeps fields
+        page.locator("#actor").fill("Sam")
+        page.locator("#sheet-id").fill(ticket.sheet_id)
+        page.locator("#code").fill("ZZZZ")
+        page.get_by_role("button", name="I put it up").click()
+        expect(page.locator("#sheet-result")).to_contain_text("doesn't match", timeout=10000)
+        self.assertEqual(page.locator("#sheet-id").input_value(), ticket.sheet_id)
+        # Abort the first POST response, then retry with the same intent -> exactly one sheet event
+        aborted = [False]
+
+        def abort_once(route):
+            if route.request.method == "POST" and "/sheet" in route.request.url and not aborted[0]:
+                aborted[0] = True
+                route.abort("failed")
+                return
+            proxy(route)
+
+        page.unroute("http://venue.test/**")
+        page.route("http://venue.test/**", abort_once)
+        page.locator("#code").fill(ticket.check_code)
+        page.get_by_role("button", name="I put it up").click()
+        expect(page.locator("#sheet-result")).to_contain_text("Not confirmed", timeout=10000)
+        self.assertEqual(page.locator("#code").input_value(), ticket.check_code)
+        page.get_by_role("button", name="I put it up").click()
+        expect(page.locator("#sheet-result")).to_contain_text("Recorded", timeout=10000)
+        # Remove works
+        page.locator("#code").fill(ticket.check_code)
+        page.get_by_role("button", name="I took it down").click()
+        expect(page.locator("#sheet-result")).to_contain_text("Recorded. Thank you.", timeout=10000)
+        with store.read() as conn:
+            recorded = [r["action"] for r in conn.execute(
+                "SELECT action FROM sheet_events WHERE event_id=? AND sheet_id=? AND verdict='recorded' "
+                "ORDER BY chain_seq", (ev, ticket.sheet_id)).fetchall()]
+        self.assertEqual(recorded, ["posted", "removed"])
+        # Posting an old sheet says so directly (derived from server state)
+        from wrongdoor import publish as pub
+        old_ticket = delivery.create_sheet(store, ev, "A+B", 1, 0.0)
+        prev = pub.preview_manual(store, ev, [pub.ManualChange("move", "t1", "R&D", None, None, None, None)],
+                                  datetime(2025, 2, 1, 9, 30, tzinfo=tz))
+        pub.publish(store, ev, prev.id, "move-t1", "d-move", "desk", datetime(2025, 2, 1, 9, 30, tzinfo=tz))
+        page.locator("#sheet-id").fill(old_ticket.sheet_id)
+        page.locator("#code").fill(old_ticket.check_code)
+        page.get_by_role("button", name="I put it up").click()
+        expect(page.locator("#sheet-result")).to_have_text("Recorded · this sheet is old · take it down", timeout=10000)
+        page.locator("#code").fill(old_ticket.check_code)
+        page.get_by_role("button", name="I took it down").click()
+        expect(page.locator("#sheet-result")).to_have_text("Recorded. Thank you.", timeout=10000)
+        # R&D door option present
+        expect(page.locator("#screen-door")).to_contain_text("R&D")
+        page.unroute_all(behavior="ignoreErrors")
 
 
 if __name__ == "__main__":

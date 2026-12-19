@@ -19,10 +19,17 @@
 <script>
 document.getElementById("pair").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const res = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: document.getElementById("code").value }) });
+  const msg = document.getElementById("msg");
+  let res;
+  try {
+    res = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: document.getElementById("code").value }) });
+  } catch (err) {
+    msg.textContent = "Can't reach the desk. Check Wi-Fi and try again.";
+    return;
+  }
   const body = await res.json().catch(() => ({}));
-  if (res.ok) { location.replace(body.url); } else { document.getElementById("msg").textContent = body.error; }
+  if (res.ok && body.url) { location.replace(body.url); } else { msg.textContent = body.error || "Could not pair."; }
 });
 </script>
 </body>

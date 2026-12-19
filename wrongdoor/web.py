@@ -39,6 +39,7 @@ STATIC_FILES: Dict[str, str] = {
     "/static/styles.css": "styles.css",
     "/static/volunteer.js": "volunteer.js",
     "/static/drill.js": "drill.js",
+    "/static/request-key.js": "request-key.js",
 }
 CONTENT_TYPES = {
     ".csv": "text/csv; charset=utf-8",
@@ -702,10 +703,18 @@ SHEET_MESSAGES = {
 }
 
 
-def _sheet_result(verdict: str, sheet_id: str) -> Response:
+def _sheet_result(app: "App", ev: str, verdict: str, sheet_id: str) -> Response:
     if verdict.startswith("rejected"):
         return json_response(422, {"verdict": verdict, "error": SHEET_MESSAGES[verdict].format(sheet=sheet_id)})
-    return json_response(200, {"verdict": verdict})
+    stale = False
+    with app.store.snapshot() as conn:
+        row = conn.execute("SELECT sheet_id, door FROM sheets WHERE event_id=? AND sheet_id=? COLLATE NOCASE",
+                           (ev, sheet_id.strip())).fetchone()
+        if row is not None:
+            inc = delivery.incident_state(app.store, ev, time.monotonic(), conn=conn)
+            ds = inc.doors.get(row["door"])
+            stale = ds is not None and row["sheet_id"] in ds.paper.stale_sheets
+    return json_response(200, {"verdict": verdict, "stale": stale})
 
 
 def _require_volunteer(app: "App", req: Request) -> str:
@@ -739,7 +748,7 @@ def _vol_sheet(app: "App", req: Request) -> Response:
     actor = str(body.get("actor") or "volunteer")[:80]
     verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), actor,
                                          str(body.get("idem_key") or ""), str(body.get("code") or ""))
-    return _sheet_result(verdict, sheet_id)
+    return _sheet_result(app, ev, verdict, sheet_id)
 
 
 def _vol_screen(app: "App", req: Request) -> Response:
@@ -758,7 +767,7 @@ def _desk_sheet_event(app: "App", req: Request) -> Response:
     ev, sheet_id, body = req.params["event"], req.params["sheet"], req.json()
     verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), "desk",
                                          str(body.get("idem_key") or ""), None, str(body.get("reason") or ""))
-    return _sheet_result(verdict, sheet_id)
+    return _sheet_result(app, ev, verdict, sheet_id)
 
 
 def _desk_screen_off(app: "App", req: Request) -> Response:

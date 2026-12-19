@@ -1,4 +1,6 @@
 // The organizer's desk. Shows decisions made by the server; decides nothing itself.
+import { requestKey } from "/static/request-key.js";
+
 const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get("k")) { sessionStorage.setItem("wd-key", hash.get("k")); }
 if (hash.get("event")) { sessionStorage.setItem("wd-event", hash.get("event")); }
@@ -6,9 +8,7 @@ if (location.hash) { history.replaceState(null, "", location.pathname); }
 const KEY = sessionStorage.getItem("wd-key") || "";
 const $ = (id) => document.getElementById(id);
 const hhmm = (iso) => iso.slice(11, 16);
-// crypto.randomUUID exists only on secure pages; a desk opened over plain-http LAN still needs request keys.
-const newKey = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID()
-  : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`);
+const newKey = () => requestKey();
 
 let eventId = sessionStorage.getItem("wd-event");
 let state = null;
