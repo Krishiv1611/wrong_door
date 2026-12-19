@@ -889,7 +889,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
-        expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
+        expect(page.locator("#doors tr")).to_have_count(4, timeout=15000)
         # locator.press focuses and presses in one step, so a desk poll in between cannot steal focus.
         page.locator("#lose-open").press("Enter")
         expect(page.locator("#lose-form")).to_be_visible()

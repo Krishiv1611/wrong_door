@@ -689,6 +689,7 @@ for (const id of ["lose-room", "lose-from", "lose-to"]) {
 
 $("lose-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!state) { showError("Still loading the event. Try again in a moment."); return; }
   explicitDemands.clear();
   overrideText = "";
   $("override-reason").value = "";
