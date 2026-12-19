@@ -13,15 +13,20 @@ const newKey = () => requestKey();
 
 let eventId = sessionStorage.getItem("wd-event");
 let state = null;
+let selectedDoor = null;
 let currentPreview = null;
 let currentDiffHash = null;
 let lastClosureRequest = null;
 let overrideText = "";
+let wallOpened = false;
 const explicitDemands = new Map();
 const publishKeys = new Map();
+const doorRows = new Map(); // door -> {tr, selectBtn, here, screen, paper, covered, printBtn, offBtn}
 let publishBusy = false;
 let stateAbort = null;
 let previewAbort = null;
+let signAbort = null;
+let lastSignKey = "";
 let failures = 0;
 
 async function api(method, path, body, signal) {
@@ -90,7 +95,7 @@ function syncPublishButton() {
   $("publish").disabled = false;
 }
 
-// ---------------------------------------------------------------- words (spec §2 wording table)
+// ---------------------------------------------------------------- wording
 
 function screenWords(s) {
   switch (s.kind) {
@@ -119,6 +124,185 @@ const OUTCOME_WORDS = {
   restore: "Restore an earlier update",
 };
 
+function shortTitle(title) {
+  if (!title) { return ""; }
+  if (title.includes("Spegel")) { return "Spegel"; }
+  if (title.includes("Iceberg")) { return "Iceberg"; }
+  if (title.startsWith("The state of Go")) { return "Go"; }
+  return title.length > 34 ? `${title.slice(0, 32)}…` : title;
+}
+
+function doorPriority(d) {
+  if (d.paper.stale.length) { return 0; }
+  if (d.affected && !d.covered) { return 1; }
+  if (d.screen.kind === "behind" || d.screen.kind === "no_contact") { return 2; }
+  if (d.affected) { return 3; }
+  return 4;
+}
+
+// ---------------------------------------------------------------- keyed door rows
+
+function ensureDoorRow(door) {
+  const existing = doorRows.get(door);
+  if (existing) { return existing; }
+  const tr = document.createElement("tr");
+  tr.dataset.door = door;
+  const room = document.createElement("th");
+  room.scope = "row";
+  const selectBtn = document.createElement("button");
+  selectBtn.type = "button";
+  selectBtn.className = "room-select";
+  selectBtn.addEventListener("click", () => {
+    selectedDoor = door;
+    renderSelection();
+    loadSelectedSign(true);
+  });
+  room.append(selectBtn);
+  const here = document.createElement("td");
+  const screen = document.createElement("td");
+  const paper = document.createElement("td");
+  paper.className = "paper";
+  const covered = document.createElement("td");
+  const act = document.createElement("td");
+  act.className = "row-actions";
+  const printBtn = document.createElement("button");
+  printBtn.type = "button";
+  printBtn.textContent = "Print sheet";
+  printBtn.addEventListener("click", () => printSheet(door));
+  const offBtn = document.createElement("button");
+  offBtn.type = "button";
+  offBtn.textContent = "Screen covered/off";
+  offBtn.addEventListener("click", async () => {
+    const res = await api("POST", `/api/events/${encodeURIComponent(eventId)}/screen-off`, { door });
+    if (res.status !== 200) { showError(res.data.error || "Could not record screen off."); }
+    refresh();
+  });
+  act.append(printBtn, offBtn);
+  tr.append(room, here, screen, paper, covered, act);
+  const entry = { tr, selectBtn, here, screen, paper, covered, printBtn, offBtn };
+  doorRows.set(door, entry);
+  return entry;
+}
+
+function chooseSelectedDoor() {
+  if (selectedDoor && state.doors.some((d) => d.door === selectedDoor)) {
+    return;
+  }
+  const stale = state.doors.find((d) => d.paper.stale.length);
+  const closedRoom = state.closures && state.closures[0] && state.doors.find((d) => d.door === state.closures[0].room);
+  const uncovered = state.doors.find((d) => d.affected && !d.covered);
+  const sandB = state.doors.find((d) => d.door === "UD2.218A");
+  selectedDoor = (stale && stale.door) || (closedRoom && closedRoom.door) || (uncovered && uncovered.door)
+    || (sandB && sandB.door) || (state.doors[0] && state.doors[0].door) || null;
+}
+
+function renderSelection() {
+  for (const [door, entry] of doorRows) {
+    entry.tr.classList.toggle("selected-door", door === selectedDoor);
+  }
+  const d = state && state.doors.find((x) => x.door === selectedDoor);
+  const ticketTitle = $("ticket-title");
+  const ticketExplain = $("ticket-explain");
+  const ticketBox = $("selected-ticket");
+  if (!d) {
+    ticketBox.className = "paper-ticket";
+    ticketTitle.textContent = "No sheet posted";
+    ticketExplain.textContent = "A print request alone cannot confirm that paper is up.";
+    return;
+  }
+  if (d.paper.stale.length) {
+    ticketBox.className = "paper-ticket stale";
+    ticketTitle.textContent = `${d.paper.stale.join(", ")} · Old sheet posted`;
+    ticketExplain.textContent = "Printed for an earlier update. Remove it from the door and report the 4-character code.";
+  } else if (d.paper.posted.length) {
+    ticketBox.className = "paper-ticket";
+    ticketTitle.textContent = `${d.paper.posted.join(", ")} · Sheet up`;
+    ticketExplain.textContent = "A volunteer recorded posting this sheet for the current update.";
+  } else {
+    ticketBox.className = "paper-ticket";
+    ticketTitle.textContent = "No sheet posted";
+    ticketExplain.textContent = "A print request alone cannot confirm that paper is up.";
+  }
+}
+
+async function loadSelectedSign(force = false) {
+  if (!state || !selectedDoor) { return; }
+  const d = state.doors.find((x) => x.door === selectedDoor);
+  if (!d) { return; }
+  const key = `${eventId}:${selectedDoor}:${state.head}:${d.required_rev}:${state.event_time.slice(0, 16)}`;
+  if (!force && key === lastSignKey) { return; }
+  lastSignKey = key;
+  if (signAbort) { signAbort.abort(); }
+  signAbort = new AbortController();
+  const token = begin("sign");
+  const path = `/api/doors/${encodeURIComponent(eventId)}/${encodeURIComponent(selectedDoor)}/preview`;
+  const { status, data, aborted } = await api("GET", path, undefined, signAbort.signal);
+  if (aborted || status !== 200 || !isCurrent(token)) { return; }
+  const card = data.card;
+  $("sign-room").textContent = card.door_label === card.door ? card.door : `${card.door} (${card.door_label})`;
+  const paused = d.screen.kind === "behind" || d.screen.kind === "no_contact";
+  $("sign-meta").textContent = paused
+    ? `Screen last reported update ${d.reported_rev ?? "—"} · needs ${d.required_rev}`
+    : `Update ${card.door_rev}`;
+  const banner = $("sign-banner");
+  if (card.unavailable && card.unavailable.length) {
+    banner.hidden = false;
+    banner.textContent = `Room unavailable · ${card.unavailable.map(([s, e]) => `${hhmm(s)}–${hhmm(e)}`).join(", ")}`;
+  } else if (d.paper.stale.length) {
+    banner.hidden = false;
+    banner.textContent = `Old sheet still up: ${d.paper.stale.join(", ")}`;
+  } else {
+    banner.hidden = true;
+  }
+  const routes = [];
+  const fullTitles = [];
+  for (const g of card.grouped || []) {
+    routes.push([`${g.track} · all talks`, `${g.to_room}${g.same_times ? " (same times)" : ""}`]);
+    fullTitles.push(`The ${g.track} devroom is now in ${g.to_room}`);
+  }
+  const stateRank = { started: 0, go_to: 1, on_hold: 2, not_listed: 3, ended: 4 };
+  const orderedRedirects = [...(card.redirects || [])].sort((a, b) =>
+    (stateRank[a.state] ?? 5) - (stateRank[b.state] ?? 5)
+    || String(a.to_start || "").localeCompare(String(b.to_start || ""))
+    || shortTitle(a.title).localeCompare(shortTitle(b.title)));
+  for (const r of orderedRedirects) {
+    const dest = r.to_room ? `${r.to_room}${r.to_start ? ` · ${hhmm(r.to_start)}` : ""}` : r.state;
+    const label = `${shortTitle(r.title)}${r.to_start ? ` · ${hhmm(r.to_start)}` : ""}`;
+    routes.push([label, dest]);
+    fullTitles.push(`${r.title} → ${dest}`);
+  }
+  if (!routes.length && card.here && card.here.length) {
+    const x = card.here[0];
+    routes.push([`${shortTitle(x.title)} · ${hhmm(x.start)}`, "Here"]);
+    fullTitles.push(`${x.title} · ${hhmm(x.start)} (here)`);
+  }
+  $("sign-routes").replaceChildren(...routes.map(([lbl, dest]) => {
+    const row = document.createElement("div");
+    row.className = "sign-route";
+    const arrow = document.createElement("span");
+    arrow.className = "sign-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "→";
+    const text = document.createElement("div");
+    const sm = document.createElement("small");
+    sm.textContent = lbl;
+    const st = document.createElement("strong");
+    st.textContent = dest;
+    text.append(sm, st);
+    row.append(arrow, text);
+    return row;
+  }));
+  $("sign-full").hidden = fullTitles.length === 0;
+  $("sign-full-list").replaceChildren(...fullTitles.map((t) => {
+    const li = document.createElement("li");
+    li.textContent = t;
+    return li;
+  }));
+  $("sign-foot").textContent = card.more_count
+    ? `+${card.more_count} more on the door page · preview only`
+    : (routes.length ? "Preview of what this door should show" : "No changes at this door");
+}
+
 // ---------------------------------------------------------------- rendering
 
 function renderState() {
@@ -128,50 +312,71 @@ function renderState() {
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
   $("advance").hidden = !state.replay_now;
-  $("doors").replaceChildren(...state.doors.map((d) => {
-    const tr = document.createElement("tr");
-    const room = document.createElement("th");
-    room.scope = "row";
-    room.textContent = d.label === d.door ? d.door : `${d.door} (${d.label})`;
-    const here = document.createElement("td");
-    here.textContent = d.here.length ? d.here.map((x) => `${x.title} · ${hhmm(x.start)}`).join("; ") : "—";
-    const [cls, words] = screenWords(d.screen);
-    const screen = document.createElement("td");
-    screen.className = `screen ${cls}`;
-    screen.textContent = words;
-    const paper = document.createElement("td");
-    if (d.paper.stale.length) {
-      paper.className = "paper stale";
-      paper.textContent = `⚠ OLD SHEET STILL UP · ${d.paper.stale.join(", ")} · remove it`;
-    } else if (d.affected && d.covered) {
-      paper.className = "paper done";
-      paper.textContent = "Done";
-    } else if (d.paper.kind === "current") {
-      paper.textContent = `Sheet up (${d.paper.posted.join(", ")})`;
-    } else {
-      paper.textContent = "—";
+  chooseSelectedDoor();
+
+  const sorted = [...state.doors].sort((a, b) => doorPriority(a) - doorPriority(b) || (a.door < b.door ? -1 : 1));
+  const tbody = $("doors");
+  const liveSet = new Set(sorted.map((d) => d.door));
+  for (const [door, entry] of doorRows) {
+    if (!liveSet.has(door)) {
+      entry.tr.remove();
+      doorRows.delete(door);
     }
-    if (d.screen_off_confirmed) { screen.textContent += " · covered/off"; }
-    if (d.screen.source === "wall") { screen.textContent += " · desk wall tile, not a real screen"; }
-    const act = document.createElement("td");
-    const print = document.createElement("button");
-    print.type = "button";
-    print.textContent = "Print sheet";
-    print.addEventListener("click", () => printSheet(d.door));
-    if (d.has_screen === false) { screen.textContent = "No screen (paper only)"; screen.className = "screen wait"; }
-    const off = document.createElement("button");
-    off.type = "button";
-    off.textContent = "Screen covered/off";
-    off.addEventListener("click", async () => {
-      const res = await api("POST", `/api/events/${encodeURIComponent(eventId)}/screen-off`, { door: d.door });
-      if (res.status !== 200) { showError(res.data.error || "Could not record screen off."); }
-      refresh();
-    });
-    act.append(print, " ", off);
-    tr.append(room, here, screen, paper, act);
-    return tr;
-  }));
+  }
+  const orderedNodes = [];
+  for (const d of sorted) {
+    const entry = ensureDoorRow(d.door);
+    entry.selectBtn.textContent = d.label === d.door ? d.door : `${d.door} (${d.label})`;
+    entry.here.textContent = d.here.length ? d.here.map((x) => `${shortTitle(x.title)} · ${hhmm(x.start)}`).join("; ") : "—";
+    if (d.has_screen === false) {
+      entry.screen.className = "screen wait";
+      entry.screen.textContent = "No screen (paper only)";
+    } else {
+      const [cls, words] = screenWords(d.screen);
+      let txt = `${words} · req ${d.required_rev} / rep ${d.reported_rev ?? "—"}`;
+      if (d.screen.age_s !== null && d.screen.age_s !== undefined && d.screen.kind !== "quiet") {
+        txt += ` · ${Math.max(0, Math.round(d.screen.age_s))}s`;
+      }
+      if (d.screen_off_confirmed) { txt += " · covered/off"; }
+      if (d.screen.source === "wall") { txt += " · desk wall tile"; }
+      entry.screen.className = `screen ${cls}`;
+      entry.screen.textContent = txt;
+    }
+    if (d.paper.stale.length) {
+      entry.paper.className = "paper stale";
+      entry.paper.textContent = `⚠ OLD SHEET STILL UP · ${d.paper.stale.join(", ")} · remove it`;
+    } else if (d.paper.posted.length) {
+      entry.paper.className = "paper up";
+      entry.paper.textContent = `Sheet up (${d.paper.posted.join(", ")})`;
+    } else {
+      entry.paper.className = "paper";
+      entry.paper.textContent = "—";
+    }
+    if (d.paper.stale.length) {
+      entry.covered.className = "covered-no";
+      entry.covered.textContent = "Not covered";
+    } else if (d.affected) {
+      entry.covered.className = d.covered ? "covered-ok" : "covered-no";
+      entry.covered.textContent = d.covered ? "Covered" : "Not covered";
+    } else {
+      entry.covered.className = "";
+      entry.covered.textContent = "—";
+    }
+    orderedNodes.push(entry.tr);
+  }
+  // Only reorder DOM if order actually changed, so activeElement focus survives polls.
+  let sameOrder = tbody.children.length === orderedNodes.length;
+  if (sameOrder) {
+    for (let i = 0; i < orderedNodes.length; i += 1) {
+      if (tbody.children[i] !== orderedNodes[i]) { sameOrder = false; break; }
+    }
+  }
+  if (!sameOrder) {
+    tbody.replaceChildren(...orderedNodes);
+  }
+
   const last = state.history[state.history.length - 1];
+  $("problem-meta").textContent = `${state.mode || ""} · ${selectedDoor || "—"} · ${hhmm(state.event_time)} · update ${state.head}`;
   $("happening").textContent = state.head === 1 ? "Nothing has changed yet." : `Update ${last.update}: ${last.reason}`;
   $("incident").textContent = state.head === 1 ? "" : (state.closed ? "All doors done" : "Not done yet");
   $("incident").className = state.closed ? "incident done" : "incident open";
@@ -180,9 +385,13 @@ function renderState() {
     ? `Website copy is out of date (last generated: update ${site.last_generated}). Publish it again and upload it.`
     : `Website copy is current (update ${site.last_generated}).`;
   $("site-status").className = site && site.out_of_date ? "site-status stale" : "site-status";
+  $("why-open").hidden = state.actions.length === 0;
   $("todo").replaceChildren(...state.actions.map((a) => { const li = document.createElement("li"); li.textContent = a; return li; }));
   if (!$("lose-room").options.length) {
     $("lose-room").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
+    if (state.mode === "sandbox" && state.doors.some((d) => d.door === "UD2.120")) {
+      $("lose-room").value = "UD2.120";
+    }
   }
   const go = state.sessions.find((x) => x.title === "The state of Go");
   $("try").hidden = !go;
@@ -191,6 +400,8 @@ function renderState() {
     $("try-demand").value = go.demand || 340;
     $("try-slider").value = go.demand || 340;
   }
+  renderSelection();
+  loadSelectedSign(false);
 }
 
 function renderDemands(p) {
@@ -226,11 +437,21 @@ function renderPreview(p, diffHash = null) {
   const o = p.outcome;
   $("preview").hidden = false;
   $("preview-kind").textContent = OUTCOME_WORDS[o.kind] || o.kind;
+  const affectedMap = new Map((p.affected || []).map((a) => [a.guid, a.demand]));
+  const roomsMap = new Map((state.rooms || []).map((r) => [r.id, r.seats]));
   $("preview-moves").replaceChildren(...o.moves.map((m) => {
-    const li = document.createElement("li");
+    const tr = document.createElement("tr");
     const s = state.sessions.find((x) => x.guid === m.guid);
-    li.textContent = `${s ? s.title : m.guid}: ${m.from_room} → ${m.to_room}`;
-    return li;
+    const tdTalk = document.createElement("td");
+    tdTalk.textContent = s ? shortTitle(s.title) : m.guid;
+    const tdMove = document.createElement("td");
+    tdMove.textContent = `${m.from_room} → ${m.to_room}`;
+    const tdSeats = document.createElement("td");
+    const needed = affectedMap.has(m.guid) ? affectedMap.get(m.guid) : (s ? s.demand : null);
+    const avail = roomsMap.get(m.to_room);
+    tdSeats.textContent = `${needed ?? "?"} / ${avail ?? "?"}`;
+    tr.append(tdTalk, tdMove, tdSeats);
+    return tr;
   }));
   $("preview-why").replaceChildren(...o.explanation.map((line) => {
     const li = document.createElement("li");
@@ -347,21 +568,25 @@ function showError(message) {
   $("publish").hidden = true;
 }
 
+function rebuildReopenCheckboxes() {
+  const closed = [...new Set(((state && state.closures) || []).map((c) => c.room))];
+  $("reopen-box").hidden = closed.length === 0;
+  $("reopen").replaceChildren(...closed.map((room) => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = room;
+    box.addEventListener("change", () => invalidatePreview("edit"));
+    label.append(box, ` ${room}`);
+    return label;
+  }));
+}
+
 $("lose-open").addEventListener("click", () => {
   $("lose-form").hidden = !$("lose-form").hidden;
   if (!$("lose-from").value) { $("lose-from").value = "10:30"; $("lose-to").value = "11:00"; }
   if (!$("lose-form").hidden) {
-    const closed = [...new Set(state.closures.map((c) => c.room))];
-    $("reopen-box").hidden = closed.length === 0;
-    $("reopen").replaceChildren(...closed.map((room) => {
-      const label = document.createElement("label");
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.value = room;
-      box.addEventListener("change", () => invalidatePreview("edit"));
-      label.append(box, ` ${room}`);
-      return label;
-    }));
+    rebuildReopenCheckboxes();
     $("lose-room").focus();
   }
 });
@@ -490,15 +715,32 @@ $("publish").addEventListener("click", async () => {
     $("publish-result").textContent = data.kind === "unchanged"
       ? "No changes to publish."
       : `Published as update ${data.revision}.`;
+    $("lose-form").hidden = true;
     invalidatePreview("write");
     await refresh();
+    rebuildReopenCheckboxes();
+    // Highlight the most urgent affected door after publish.
+    selectedDoor = null;
+    chooseSelectedDoor();
+    renderSelection();
+    loadSelectedSign(true);
   } else {
     $("publish-result").textContent = `${data.reason || data.error || `Publish failed (${status})`} `;
     syncPublishButton();
   }
 });
 
-// Start-of-day sheets
+// ---------------------------------------------------------------- tools actions
+
+$("wall-open").addEventListener("click", () => {
+  wallOpened = true;
+  $("wall-wrap").hidden = false;
+  $("wall-frame").hidden = false;
+  if (!$("wall-frame").src && eventId) {
+    $("wall-frame").src = `/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`;
+  }
+});
+
 $("print-all").addEventListener("click", async () => {
   const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/start-of-day`,
                                      { day: state.event_day });
@@ -578,18 +820,26 @@ async function loadEvents() {
 function switchTo(id) {
   if (stateAbort) { stateAbort.abort(); stateAbort = null; }
   if (previewAbort) { previewAbort.abort(); previewAbort = null; }
+  if (signAbort) { signAbort.abort(); signAbort = null; }
   invalidate("event");
   eventId = id;
   sessionStorage.setItem("wd-event", id);
   state = null;
+  selectedDoor = null;
+  lastSignKey = "";
   currentPreview = null;
   currentDiffHash = null;
   lastClosureRequest = null;
   overrideText = "";
+  wallOpened = false;
   explicitDemands.clear();
   publishKeys.clear();
   publishBusy = false;
+  doorRows.clear();
+  $("doors").replaceChildren();
   $("wall-frame").removeAttribute("src");
+  $("wall-wrap").hidden = true;
+  $("wall-frame").hidden = true;
   $("preview").hidden = true;
   $("publish").hidden = true;
   $("publish-result").textContent = "";
@@ -615,6 +865,7 @@ function switchTo(id) {
 $("event-switch").addEventListener("change", () => switchTo($("event-switch").value));
 
 $("go-live").addEventListener("click", () => {
+  $("tools").open = true;
   $("go-live-form").hidden = !$("go-live-form").hidden;
   $("go-live-result").textContent = "";
 });
@@ -787,7 +1038,7 @@ $("rooms-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ---------------------------------------------------------------- polling and the lost-contact banner (K5)
+// ---------------------------------------------------------------- polling and lost-contact banner
 
 async function refresh() {
   if (!eventId) {
@@ -816,7 +1067,7 @@ async function refresh() {
     state = data;
     renderState();
     renderHeld();
-    if (!$("wall-frame").src) {
+    if (wallOpened && !$("wall-frame").src) {
       $("wall-frame").src = `/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`;
     }
   }

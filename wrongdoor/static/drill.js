@@ -1,6 +1,7 @@
 // Guided drill panel (D4). Shows durable milestones recorded by the server; health is separate.
 const KEY = sessionStorage.getItem("wd-key") || "";
 const panel = document.getElementById("drill");
+const detail = document.getElementById("drill-detail");
 const list = document.getElementById("drill-steps");
 const title = document.getElementById("drill-title");
 const newBtn = document.getElementById("drill-new");
@@ -17,10 +18,14 @@ async function refresh() {
   const steps = data.steps || [];
   if (!data.eligible || !steps.length) {
     panel.hidden = true;
+    if (detail) { detail.hidden = true; }
     document.getElementById("drill-show").hidden = true;
     return;
   }
-  if (!sessionStorage.getItem("wd-drill-hidden")) { panel.hidden = false; }
+  if (!sessionStorage.getItem("wd-drill-hidden")) {
+    panel.hidden = false;
+    if (detail) { detail.hidden = false; }
+  }
   const next = steps.find((s) => !s.ok);
   const healthNote = data.health
     ? (data.health.closed ? "Health: all doors done" : "Health: waiting for fresh reports or paper removal")
@@ -39,11 +44,13 @@ async function refresh() {
 
 document.getElementById("drill-hide").addEventListener("click", () => {
   panel.hidden = true;
+  if (detail) { detail.hidden = true; }
   sessionStorage.setItem("wd-drill-hidden", "1");
   document.getElementById("drill-show").hidden = false;
 });
 document.getElementById("drill-show").addEventListener("click", () => {
   panel.hidden = false;
+  if (detail) { detail.hidden = false; }
   sessionStorage.removeItem("wd-drill-hidden");
   document.getElementById("drill-show").hidden = true;
   refresh();
@@ -66,6 +73,10 @@ if (newBtn) {
     }
   });
 }
-if (sessionStorage.getItem("wd-drill-hidden")) { panel.hidden = true; document.getElementById("drill-show").hidden = false; }
+if (sessionStorage.getItem("wd-drill-hidden")) {
+  panel.hidden = true;
+  if (detail) { detail.hidden = true; }
+  document.getElementById("drill-show").hidden = false;
+}
 refresh();
 setInterval(refresh, 2000);

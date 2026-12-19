@@ -62,10 +62,22 @@ class BrowserE17(unittest.TestCase):
     def tile_button(self, door):
         return self.page.frame_locator("#wall-frame").locator(".wall-tile", has_text=door).get_by_role("button")
 
+    def open_tools(self):
+        tools = self.page.locator("#tools")
+        if tools.count() and not tools.evaluate("el => el.open"):
+            self.page.locator("#tools > summary").click()
+
+    def open_wall(self):
+        self.open_tools()
+        btn = self.page.locator("#wall-open")
+        if btn.count():
+            btn.click()
+
     def test_e17(self):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         # 1-2. Pause B, then preview and publish the R01 repair (update 2).
         self.tile_button(B).click()
@@ -131,6 +143,7 @@ class BrowserE17(unittest.TestCase):
     def test_E22_lost_contact_banner(self):
         srv = self.start()
         self.page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         srv.stop()
         banner = self.page.locator("#lost")
@@ -146,6 +159,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#change-open").click()
         page.locator("#change-kind").select_option("swap")
@@ -163,6 +177,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         for minute in range(21, 27):  # 10:26: The state of Go (10:30) is now inside the 5-minute notice rule
             page.locator("#advance").click()
@@ -190,6 +205,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#import-open").click()
         page.locator("#import-name").fill("Campus Fest")
@@ -234,6 +250,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#try-go").click()
         page.locator("#publish").click()
@@ -343,6 +360,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#try-demand").fill("340")
         page.locator("#try-go").click()
@@ -357,6 +375,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         gate = threading.Event()
         first = [True]
@@ -394,6 +413,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         for minute in range(21, 27):
             page.locator("#advance").click()
@@ -414,6 +434,7 @@ class BrowserE17(unittest.TestCase):
         ev2_name = srv.call("GET", "/api/events", operator=True)[1]["events"][1]["name"]
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}&event={ev1}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         gate = threading.Event()
         held = [False]
@@ -444,6 +465,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#import-open").click()
         page.locator("#import-name").fill("Campus Fest")
@@ -459,6 +481,7 @@ class BrowserE17(unittest.TestCase):
         crashing = self.start(fault="after_commit_before_response")
         page = self.page
         page.goto(f"http://127.0.0.1:{crashing.port}/desk#k={crashing.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.locator("#try-demand").fill("340")
         page.locator("#try-go").click()
@@ -479,6 +502,7 @@ class BrowserE17(unittest.TestCase):
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         page.evaluate("window.open = () => null;")
         self.row(B).get_by_role("button", name="Print sheet").click()
@@ -593,6 +617,169 @@ class BrowserE17(unittest.TestCase):
         page.wait_for_timeout(4500)
         self.assertEqual(page.evaluate("window.__polls"), 0)
         page.unroute_all(behavior="ignoreErrors")
+
+    def test_first_screen_fits(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
+        for width, height in [(320, 680), (390, 844), (420, 850), (1024, 768), (1366, 768)]:
+            page.set_viewport_size({"width": width, "height": height})
+            sw = page.evaluate("document.documentElement.scrollWidth")
+            self.assertLessEqual(sw, width, f"horizontal overflow at {width}x{height}: {sw} > {width}")
+            expect(page.locator("#lose-open")).to_be_in_viewport()
+            expect(page.locator("#drill-title")).to_be_in_viewport()
+
+    def test_e17_with_lose_a_room(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        # First preview via Lose a room defaulting to UD2.120 in the sandbox drill
+        page.locator("#lose-open").click()
+        self.assertEqual(page.locator("#lose-room").input_value(), "UD2.120")
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)")
+        # Pause B then publish update 2
+        self.tile_button(B).click()
+        expect(self.tile_button(B)).to_have_text("Resume")
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.")
+        # Print sheet for B
+        with page.expect_popup() as pop:
+            self.row(B).get_by_role("button", name="Print sheet").click()
+        sheet = pop.value
+        sheet_id = sheet.locator(".sheet-id").inner_text()
+        code = sheet.locator(".sheet-code").inner_text()
+        # After publish the lose form closes; opening it shows reopen checkbox immediately
+        expect(page.locator("#lose-form")).to_be_hidden()
+        page.locator("#lose-open").click()
+        expect(page.locator("#reopen input[value='UD2.120']")).to_be_visible()
+        page.locator("#lose-room").select_option(B)
+        page.locator("#reopen input[value='UD2.120']").check()
+        page.get_by_role("button", name="Preview the fix").click()
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 3.")
+        # Volunteer posts old sheet; wrong code keeps it open; correct code closes after resume
+        with page.expect_popup() as vpop:
+            self.open_tools()
+            page.locator("#volunteer").click()
+        vol = vpop.value
+        vol.locator("#actor").fill("Sam")
+        vol.locator("#sheet-id").fill(sheet_id)
+        vol.locator("#code").fill(code)
+        vol.get_by_role("button", name="I put it up").click()
+        expect(vol.locator("#sheet-result")).to_have_text("Recorded · this sheet is old · take it down")
+        self.tile_button(B).click()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=10000)
+        vol.locator("#code").fill("ZZZZ")
+        vol.get_by_role("button", name="I took it down").click()
+        expect(vol.locator("#sheet-result")).to_contain_text("doesn't match")
+        expect(page.locator("#incident")).to_have_text("Not done yet")
+        vol.locator("#code").fill(code)
+        vol.get_by_role("button", name="I took it down").click()
+        expect(page.locator("#incident")).to_have_text("All doors done", timeout=10000)
+        expect(page.locator("#drill-title")).to_contain_text("done", timeout=10000)
+        expect(page.locator("#drill-steps li.todo")).to_have_count(0)
+        # Poll and restart: drill stays done
+        srv.stop()
+        self.start()
+        expect(page.locator("#lost")).to_be_hidden(timeout=10000)
+        expect(page.locator("#drill-title")).to_contain_text("done", timeout=10000)
+
+    def test_keyboard_only_flow(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
+        page.locator("#lose-open").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#lose-form")).to_be_visible()
+        page.locator("#lose-form button[type='submit']").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#publish")).to_be_visible(timeout=5000)
+        page.locator("#publish").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=5000)
+        btn = self.row(B).get_by_role("button", name="Print sheet")
+        btn.focus()
+        with page.expect_popup():
+            page.keyboard.press("Enter")
+
+    def test_focus_survives_two_polls(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        btn = self.row(B).get_by_role("button", name="Print sheet")
+        expect(btn).to_be_visible(timeout=15000)
+        btn.focus()
+        page.wait_for_timeout(4500)
+        self.assertTrue(page.evaluate(
+            "document.activeElement && document.activeElement.textContent === 'Print sheet' && "
+            "document.activeElement.closest('tr') && document.activeElement.closest('tr').dataset.door === 'UD2.218A'"
+        ))
+
+    def test_35_doors_long_titles(self):
+        srv = self.start()
+        events = srv.call("GET", "/api/events", operator=True)[1]["events"]
+        hist = next(e["id"] for e in events if e["kind"] == "historical-real")
+        page = self.page
+        page.set_viewport_size({"width": 1366, "height": 768})
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}&event={hist}")
+        expect(page.locator("#doors tr").first).to_be_visible(timeout=15000)
+        self.assertGreaterEqual(page.locator("#doors tr").count(), 30)
+        sw = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(sw, 1366, f"horizontal overflow with 35 doors: {sw} > 1366")
+
+    def test_zoom_200(self):
+        srv = self.start()
+        ctx = self.browser.new_context(viewport={"width": 683, "height": 768}, device_scale_factor=2)
+        try:
+            page = ctx.new_page()
+            page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+            expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
+            sw = page.evaluate("document.documentElement.scrollWidth")
+            self.assertLessEqual(sw, 683, f"horizontal overflow at 200% zoom: {sw} > 683")
+        finally:
+            ctx.close()
+
+    def test_paper_cell_never_done_when_empty(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#lose-open").click()
+        page.get_by_role("button", name="Preview the fix").click()
+        page.locator("#publish").click()
+        expect(page.locator("#incident")).to_have_text("All doors done", timeout=10000)
+        paper_text = self.row(B).locator("td.paper").inner_text()
+        self.assertNotIn("Done", paper_text)
+        self.assertIn("—", paper_text)
+
+    def test_two_directions_in_order(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        page.locator("#lose-open").click()
+        page.get_by_role("button", name="Preview the fix").click()
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=5000)
+        page.locator("#lose-open").click()
+        page.locator("#lose-room").select_option(B)
+        page.locator("#reopen input[value='UD2.120']").check()
+        page.get_by_role("button", name="Preview the fix").click()
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 3.", timeout=5000)
+        expect(page.locator("#selected-sign")).to_contain_text("UD2.218A", timeout=5000)
+        expect(page.locator("#selected-sign")).to_contain_text("UB5.132", timeout=5000)
+        sign_text = page.locator("#selected-sign").inner_text()
+        self.assertIn("Go", sign_text)
+        self.assertIn("UD2.120", sign_text)
+        self.assertIn("Spegel", sign_text)
+        self.assertIn("UB5.132", sign_text)
+        self.assertLess(sign_text.index("Go"), sign_text.index("Spegel"))
 
 
 if __name__ == "__main__":
