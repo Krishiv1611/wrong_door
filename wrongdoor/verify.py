@@ -216,6 +216,29 @@ def _benchmark() -> SectionResult:
                          time.monotonic() - began, first, 0, {"rows": len(res.rows), "counts": res.counts})
 
 
+def _sequences(full: bool) -> SectionResult:
+    """SEQ01 (the tests) plus the counts behind them: seeds agreed with the oracle, and SEQ02's baseline."""
+    sec = _run_tests("sequences", SECTION_TESTS["sequences"])
+    if not (ROOT / "tests").is_dir():
+        return sec
+    from tests.naive_desk import run_baseline
+    from tests.sequences import run_sequence
+
+    seeds = range(1000 if full else 100)
+    agreed = sum(1 for s in seeds if not (lambda r: r.disagreements or r.invariant_errors)(run_sequence(s)))
+    base = run_baseline(seeds)
+    details = {"seq01_seeds": len(seeds), "seq01_agreed": agreed, "steps_per_seed": 40,
+               "seq02_door_steps": base.denominator,
+               "seq02_naive_false_current": base.naive_false_current,
+               "seq02_naive_false_closed": base.naive_false_closed,
+               "seq02_wrong_door_false_current": base.wrong_door_false_current,
+               "seq02_wrong_door_false_closed": base.wrong_door_false_closed,
+               "simulated": "in-process store on a fake clock; scripted operator, doors and volunteer"}
+    failed = sec.failed + (len(seeds) - agreed) + base.wrong_door_false_current + base.wrong_door_false_closed
+    return SectionResult("sequences", sec.automated + len(seeds), sec.passed + agreed, failed, sec.skipped,
+                         sec.unsupported, sec.seconds, sec.first_failure, sec.required_skips, details)
+
+
 def _sweep(full: bool) -> SectionResult:
     """CS01: close rooms on FOSDEM's real Saturday; a fixed 10-case sample by default, every case with --full."""
     from datetime import date
@@ -247,6 +270,8 @@ def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, qui
                 results.append(_benchmark())
             elif name == "sweep":
                 results.append(_sweep(full))
+            elif name == "sequences":
+                results.append(_sequences(full))
             elif name == "load":
                 secs = load_seconds or (5.0 if quick else 60.0 if full else 20.0)
                 results.append(_load_check(secs))
@@ -278,6 +303,12 @@ def print_report(report: VerifyReport, g: GitState) -> None:
             print(f"    load: {d['doors']} headless doors for {d['seconds']:g} s, {d['polls']} polls, "
                   f"p50 {d['p50_ms']} ms, p95 {d['p95_ms']} ms, errors {d['errors']} "
                   f"(on this machine: {d['machine']})")
+        if s.name == "sequences" and s.details:
+            d = s.details
+            print(f"    SEQ01: {d['seq01_agreed']}/{d['seq01_seeds']} seeds agreed with the oracle. SEQ02 over "
+                  f"{d['seq02_door_steps']} door-steps: naive board false current {d['seq02_naive_false_current']}, "
+                  f"false closed {d['seq02_naive_false_closed']}; Wrong Door {d['seq02_wrong_door_false_current']} "
+                  f"and {d['seq02_wrong_door_false_closed']}")
         if s.name == "sweep" and s.details:
             d = s.details
             print(f"    sweep ({d['scope']}): {d['outcomes']}, moves {d['moves_hist']}, "
