@@ -673,12 +673,13 @@ class BrowserE17(unittest.TestCase):
         page.locator("#own-add").select_option(label="Cache me if you can: P2P Image Sharing in Kubernetes with Spegel")
         page.get_by_role("button", name="Add this talk").click()
         page.get_by_label("New room for The state of Go").select_option("UD2.218A")
-        page.get_by_label("New room for Cache me if you can: P2P Image Sharing in Kubernetes with Spegel").select_option(
-            "UB5.132")
-        page.get_by_label("New room for What the Spec?!: New Features in Apache Iceberg™ Table Format V3").select_option(
-            "UA2.220")
+        spegel = "New room for Cache me if you can: P2P Image Sharing in Kubernetes with Spegel"
+        iceberg = "New room for What the Spec?!: New Features in Apache Iceberg™ Table Format V3"
+        page.get_by_label(spegel).select_option("UB5.132")
+        page.get_by_label(iceberg).select_option("UA2.220")
         page.get_by_role("button", name="Check my plan").click()
-        expect(page.locator("#own-result")).to_contain_text("Valid, but 3 moves; the proven minimum is 2", timeout=10000)
+        expect(page.locator("#own-result")).to_contain_text("Valid, but 3 moves; the proven minimum is 2",
+                                                            timeout=10000)
         page.get_by_label("New room for The state of Go").select_option("UA2.220")
         page.get_by_role("button", name="Check my plan").click()
         expect(page.locator("#own-result")).to_contain_text("Refused", timeout=10000)
