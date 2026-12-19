@@ -36,7 +36,7 @@ SECTION_TESTS: Dict[str, List[str]] = {
              "tests.test_fixtures", "tests.test_store", "tests.test_repair", "tests.test_casebook",
              "tests.test_views", "tests.test_delivery", "tests.test_publish", "tests.test_web",
              "tests.test_http_integration", "tests.test_manual_changes", "tests.test_formats", "tests.test_reimport",
-             "tests.test_static_site"],
+             "tests.test_static_site", "tests.test_review_fixes"],
     "history": ["tests.test_history", "tests.test_benchmark"],
     "roundtrip": ["tests.test_formats.RoundTripTests"],
     "api_doc": ["tests.test_api_doc"],
@@ -50,6 +50,9 @@ SECTION_TESTS: Dict[str, List[str]] = {
 }
 DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "sweep",
                     "roundtrip", "api_doc", "chain", "load", "security", "wording"]
+SEPARATE = ("tests.test_verify", "tests.test_claims", "tests.test_soak", "tests.test_sweep")
+SIMULATED_SECTIONS = ("load", "sequences", "drills", "e17_http", "sweep")
+_IN_VERIFY = False
 
 
 @dataclass(frozen=True)
@@ -253,7 +256,8 @@ def _sweep(full: bool) -> SectionResult:
     res = run_sweep(load_schedule("A"), date(2025, 2, 1), reps=3 if full else 1, sample=None if full else 10)
     details = {"denominator": res.denominator, "outcomes": res.outcomes, "moves_hist": res.moves_hist,
                "p50_s": res.p50_s, "p95_s": res.p95_s, "max_s": res.max_s, "invalid_plans": res.invalid_plans,
-               "nondeterministic": list(res.nondeterministic), "scope": "all cases" if full else "10-case sample",
+               "nondeterministic": list(res.nondeterministic), "variable_cases": list(res.variable_cases),
+               "scope": "all cases" if full else "10-case sample",
                "simulated": "closures and demand are simulated on the real schedule"}
     first = f"{res.invalid_plans} plans failed validate" if res.invalid_plans else None
     return SectionResult("sweep", res.denominator, res.denominator - res.invalid_plans, res.invalid_plans, 0, 0,
@@ -262,6 +266,10 @@ def _sweep(full: bool) -> SectionResult:
 
 def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, quick: bool = False,
                load_seconds: Optional[float] = None) -> VerifyReport:
+    global _IN_VERIFY
+    if _IN_VERIFY:
+        raise RuntimeError("verify cannot run recursively inside a verify section")
+    _IN_VERIFY = True
     chosen = list(sections or DEFAULT_SECTIONS)
     previous = os.environ.get("WRONGDOOR_FULL")
     if full:
@@ -284,6 +292,7 @@ def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, qui
             else:
                 results.append(SectionResult(name, 0, 0, 0, 0, 1, 0.0, f"unknown section {name}"))
     finally:
+        _IN_VERIFY = False
         if previous is None:
             os.environ.pop("WRONGDOOR_FULL", None)
         else:
@@ -318,27 +327,38 @@ def print_report(report: VerifyReport, g: GitState) -> None:
                   f"p50 {d['p50_s']} s, p95 {d['p95_s']} s, max {d['max_s']} s, invalid plans {d['invalid_plans']}")
         if s.name == "benchmark" and s.details:
             for system, c in s.details["counts"].items():
+                amb = f", ambiguous {c['ambiguous']}" if c.get("ambiguous") else ""
                 print(f"    {system}: correct {c['correct']} (at the door {c['direct']}), wrong {c['wrong']}, "
-                      f"missing {c['missing']} of {s.details['rows']}")
+                      f"missing {c['missing']}{amb} of {s.details['rows']}")
         if s.first_failure:
             print(f"    first failure: {s.first_failure}"[:300])
+    print("Run separately: " + ", ".join(SEPARATE))
     print("RESULT: " + ("ok" if report.ok else "FAILED"))
     print(LAST_LINE)
 
 
-def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = None) -> List[Path]:
-    g = git_state(repo)
+def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = None,
+                    argv: Optional[Sequence[str]] = None, before: Optional[GitState] = None,
+                    after: Optional[GitState] = None) -> List[Path]:
+    g = after if after is not None else git_state(repo)
+    b = before if before is not None else g
     if g.commit is None or g.dirty is not False:
         print("verify --record needs a clean, committed git tree. Commit or stash your changes, then run it again.",
               file=sys.stderr)
         raise SystemExit(4)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
+    rec_argv = list(argv) if argv is not None else list(sys.argv)
+    tree_changed = (b.commit != g.commit) or (b.dirty != g.dirty)
     for s in report.sections:
         data = {"section": s.name, "commit": g.commit, "dirty": g.dirty, "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version, "os": f"{platform.system()} {platform.release()}",
                 "date_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "command": "python -m wrongdoor verify --record", "ok": section_ok(s),
+                "command": "python -m wrongdoor verify --record", "argv": rec_argv,
+                "git_before": asdict(b), "git_after": asdict(g),
+                "tree_changed_during_run": tree_changed,
+                "simulated": s.name in SIMULATED_SECTIONS,
+                "ok": section_ok(s),
                 "counts": {k: v for k, v in asdict(s).items() if k not in ("details", "name")},
                 "details": s.details}
         path = out_dir / f"{s.name}.json"
@@ -349,12 +369,13 @@ def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = 
 
 def main(full: bool, record: bool, quick: bool, load_seconds: Optional[float],
          sections: Optional[Sequence[str]]) -> int:
-    g = git_state()
-    if record and (g.commit is None or g.dirty is not False):
-        record_evidence(VerifyReport((), False), ROOT / "evidence")  # prints the one line and exits 4
+    before = git_state()
+    if record and (before.commit is None or before.dirty is not False):
+        record_evidence(VerifyReport((), False), ROOT / "evidence", before=before, after=before)
     report = run_verify(sections, full=full or record, quick=quick, load_seconds=load_seconds)
-    print_report(report, g)
+    after = git_state()
+    print_report(report, after)
     if record:
-        for p in record_evidence(report, ROOT / "evidence"):
+        for p in record_evidence(report, ROOT / "evidence", argv=sys.argv, before=before, after=after):
             print(f"wrote {p.relative_to(ROOT)}")
     return 0 if report.ok else 1

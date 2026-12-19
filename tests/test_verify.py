@@ -89,6 +89,25 @@ class VerifyTests(unittest.TestCase):
                 self.assertIn(key, data)
             self.assertTrue(re.match(r"\d{4}-\d\d-\d\dT", data["date_utc"]))
 
+    def test_evidence_records_argv_and_tree_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git(repo, "init", "-q")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty",
+                "-m", "x")
+            before = verify.GitState("0" * 40, False)
+            after = verify.git_state(repo)
+            paths = verify.record_evidence(
+                fake_report(name="load"), repo / "evidence", repo=repo,
+                argv=["python", "-m", "wrongdoor", "verify", "--record"],
+                before=before, after=after,
+            )
+            data = json.loads(paths[0].read_text(encoding="utf-8"))
+            self.assertEqual(data["argv"], ["python", "-m", "wrongdoor", "verify", "--record"])
+            self.assertTrue(data["tree_changed_during_run"])
+            self.assertTrue(data["simulated"])
+            self.assertIn("seconds", data["counts"])
+
 
 if __name__ == "__main__":
     unittest.main()

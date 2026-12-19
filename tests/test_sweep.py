@@ -32,6 +32,30 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(res.invalid_plans, 0)
         self.assertEqual(sum(res.outcomes.values()), 5)
 
+    def test_sweep_validates_every_repetition(self):
+        from unittest import mock
+        from wrongdoor.repair import Move, RepairOutcome
+
+        sample, _ = load_sample()
+        good = RepairOutcome("impossible", (), True, 0, ("none",), ())
+        bad = RepairOutcome("plan_minimal", (Move("10fe3dac-5ae0-526e-b23a-e5fac70816ee", "UD2.120", "UD2.120"),),
+                            True, 1, ("bad",), ())
+        with mock.patch("wrongdoor.sweep.repair", side_effect=[good, bad, good]):
+            res = run_sweep(sample, SAT, reps=3, only=["UD2.120"])
+        self.assertEqual(res.invalid_plans, 1)
+
+    def test_sweep_reports_variable_outcomes(self):
+        from unittest import mock
+        from wrongdoor.repair import RepairOutcome
+
+        sample, _ = load_sample()
+        a = RepairOutcome("plan_minimal", (), True, 0, ("a",), ())
+        b = RepairOutcome("inconclusive", (), False, 0, ("b",), ())
+        with mock.patch("wrongdoor.sweep.repair", side_effect=[a, b, a]):
+            res = run_sweep(sample, SAT, reps=3, only=["UD2.120"])
+        self.assertEqual(len(res.variable_cases), 1)
+        self.assertIn("UD2.120", res.variable_cases[0])
+
 
 if __name__ == "__main__":
     unittest.main()

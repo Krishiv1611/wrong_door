@@ -23,8 +23,7 @@ claims for it.
 ## The history chain (T01): detection, not prevention
 
 Revisions, receipts, sheet events and screen confirmations are chained: each row stores the hash of the
-previous row and of itself. `python -m wrongdoor verify` walks the chain and names the first row that was
-edited or deleted behind the store's back.
+previous row and of itself. `python -m wrongdoor verify` checks the hash chain on its own fixture databases; it does not read your event database.
 
 **Limit:** the chain has no secret key. Someone with write access to the database file who rewrites the
 chain from the edited row onward is not detected. A key stored in the same data directory would not help

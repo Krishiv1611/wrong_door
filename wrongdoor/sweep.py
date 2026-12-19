@@ -28,6 +28,7 @@ class SweepResult:
     max_s: Optional[float]
     invalid_plans: int
     nondeterministic: Tuple[str, ...]
+    variable_cases: Tuple[str, ...] = ()
 
 
 def _slot_start(dt: datetime) -> datetime:
@@ -66,20 +67,22 @@ def run_sweep(s: Schedule, day: date, reps: int = 3, sample: Optional[int] = Non
             out = repair(s, [c], now)
             times.append(time.perf_counter() - began)
             kinds.append(out.kind)
+            if out.kind in ("plan_minimal", "plan_unproven"):
+                moved = {m.guid: m.to_room for m in out.moves}
+                result = replace(s, sessions={g: replace(x, room=moved[g]) if g in moved else x
+                                              for g, x in s.sessions.items()})
+                if validate(result, [c]):
+                    invalid += 1
             if rep == 0:
                 outcomes[out.kind] = outcomes.get(out.kind, 0) + 1
                 if out.kind in ("plan_minimal", "plan_unproven"):
                     hist[len(out.moves)] = hist.get(len(out.moves), 0) + 1
-                    moved = {m.guid: m.to_room for m in out.moves}
-                    result = replace(s, sessions={g: replace(x, room=moved[g]) if g in moved else x
-                                                  for g, x in s.sessions.items()})
-                    if validate(result, [c]):
-                        invalid += 1
         if len(set(kinds)) > 1:
             flaky.append(f"{c.room} {c.start.strftime('%H:%M')}: {', '.join(kinds)}")
     ordered = sorted(times)
+    variable = tuple(flaky)
     return SweepResult(
         len(cases), dict(sorted(outcomes.items())), dict(sorted(hist.items())),
         round(statistics.median(ordered), 4) if ordered else None,
         round(ordered[int(0.95 * (len(ordered) - 1))], 4) if ordered else None,
-        round(ordered[-1], 4) if ordered else None, invalid, tuple(flaky))
+        round(ordered[-1], 4) if ordered else None, invalid, variable, variable)
