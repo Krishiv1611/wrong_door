@@ -286,13 +286,13 @@ def outcome_to_dict(o: RepairOutcome) -> Dict[str, Any]:
     return {"kind": o.kind, "moves": [m.__dict__ for m in o.moves], "tie_break_checked": o.tie_break_checked,
             "searched_to_k": o.searched_to_k, "explanation": list(o.explanation),
             "needs_decision": list(o.needs_decision),
-            "needs_seats_rooms": list(o.needs_seats_rooms)}
+            "needs_seats_rooms": list(o.needs_seats_rooms), "suggestions": list(o.suggestions)}
 
 
 def outcome_from_dict(d: Dict[str, Any]) -> RepairOutcome:
     return RepairOutcome(d["kind"], tuple(Move(**m) for m in d["moves"]), d["tie_break_checked"],
                          d["searched_to_k"], tuple(d["explanation"]), tuple(d["needs_decision"]),
-                         tuple(d.get("needs_seats_rooms") or ()))
+                         tuple(d.get("needs_seats_rooms") or ()), tuple(d.get("suggestions") or ()))
 
 
 def _diff_to_list(diff: Sequence[TalkChange]) -> List[Dict[str, Any]]:
@@ -441,6 +441,11 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
         store, event_id, closures, demands, now, notice_override_reason, reopen)
     notice = 0 if override else settings.notice_min
     outcome = repair(base, all_closures, now, notice_min=notice, assumed_pct=settings.assumed_demand_pct)
+    if outcome.kind in ("impossible", "no_plan_within_k"):  # say what single change would help (J4)
+        from wrongdoor.repair import what_would_make_it_possible
+        ideas = what_would_make_it_possible(base, all_closures, now, notice_min=notice,
+                                            assumed_pct=settings.assumed_demand_pct)
+        outcome = replace(outcome, suggestions=tuple(i.text for i in ideas))
     draft = base
     if outcome.kind in PUBLISHABLE:
         moved = {m.guid: m.to_room for m in outcome.moves}

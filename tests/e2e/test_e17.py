@@ -709,6 +709,18 @@ class BrowserE17(unittest.TestCase):
         expect(banner).to_contain_text("would call this incident closed now", timeout=15000)
         expect(banner).to_contain_text("Wrong Door keeps it open")
 
+    def test_impossible_says_what_would_help(self):
+        """J4: 364 seats is impossible; the desk names the single changes that would make a plan exist."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_be_visible(timeout=15000)
+        page.locator("#tools").evaluate("(d) => { d.open = true; }")
+        page.locator("#try-demand").fill("364")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Impossible (proven)", timeout=10000)
+        expect(page.locator("#suggest")).to_contain_text("If UD2.218A had 364 seats (1 more), a 3-move plan exists.")
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()

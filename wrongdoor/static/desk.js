@@ -439,6 +439,9 @@ $("demand-form").addEventListener("submit", (e) => {
 function renderPreview(p, diffHash = null) {
   currentPreview = p;
   renderOwnPlan(p);
+  const ideas = (p.outcome && p.outcome.suggestions) || [];
+  $("suggest").hidden = ideas.length === 0;
+  $("suggest-list").replaceChildren(...ideas.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
   currentDiffHash = diffHash;
   renderDemands(p);
   const o = p.outcome;

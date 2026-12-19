@@ -23,7 +23,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from wrongdoor import rules
 from wrongdoor.model import Closure, Room, Schedule, Session
@@ -50,6 +50,7 @@ class RepairOutcome:
     explanation: Tuple[str, ...]
     needs_decision: Tuple[str, ...]  # talk GUIDs a person must decide about (never room IDs)
     needs_seats_rooms: Tuple[str, ...] = ()  # rooms whose seat count the desk must enter ("needs_seats")
+    suggestions: Tuple[str, ...] = ()  # single changes that would make a plan exist, each re-verified (J4)
 
 
 class _Interrupted(Exception):
@@ -443,3 +444,85 @@ def evaluate_manual_plan(s: Schedule, closures: Sequence[Closure], now: datetime
         status = "optimal" if len(moved) <= len(best.moves) else "suboptimal"
     return PlanVerdict(status, tuple(dict.fromkeys(problems)), len(moved), optimal_moves,
                        tuple(best.moves) if proven else (), tuple(best.explanation))
+
+
+# ---------------------------------------------------------------- what would make it possible (J4)
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """One change that would turn "no plan" into a plan. Never applied by Wrong Door; shown to a person."""
+    text: str
+    moves: int
+    apply: Callable[[Schedule, Sequence[Closure]], Tuple[Schedule, Tuple[Closure, ...]]]
+
+
+def _with_seats(room_id: str, seats: int):
+    def apply(s: Schedule, closures: Sequence[Closure]) -> Tuple[Schedule, Tuple[Closure, ...]]:
+        rooms = dict(s.rooms)
+        rooms[room_id] = replace(rooms[room_id], seats=seats)
+        return replace(s, rooms=rooms), tuple(closures)
+    return apply
+
+
+def _with_demand(guid: str, demand: int):
+    def apply(s: Schedule, closures: Sequence[Closure]) -> Tuple[Schedule, Tuple[Closure, ...]]:
+        sessions = dict(s.sessions)
+        sessions[guid] = replace(sessions[guid], demand=demand, demand_kind="given")
+        return replace(s, sessions=sessions), tuple(closures)
+    return apply
+
+
+def _ending_by(index: int, end: datetime):
+    def apply(s: Schedule, closures: Sequence[Closure]) -> Tuple[Schedule, Tuple[Closure, ...]]:
+        changed = list(closures)
+        changed[index] = replace(changed[index], end=end)
+        return s, tuple(changed)
+    return apply
+
+
+def what_would_make_it_possible(s: Schedule, closures: Sequence[Closure], now: datetime,
+                                notice_min: int = rules.NOTICE_MIN, assumed_pct: int = rules.ASSUMED_DEMAND_PCT,
+                                limit: int = 3, budget_s: float = 3.0,
+                                clock: Callable[[], float] = time.monotonic) -> Tuple[Suggestion, ...]:
+    """Up to ``limit`` single changes (more seats in one room, a smaller seat need, a shorter closure) after which
+    repair() finds a plan. Every suggestion is checked by running repair() again; nothing unverified is shown."""
+    if repair(s, closures, now, notice_min=notice_min, assumed_pct=assumed_pct).kind not in (
+            "impossible", "no_plan_within_k"):
+        return ()
+    p = _Planner(s, closures, now, notice_min, rules.TIME_LIMIT_S, time.monotonic, assumed_pct)
+    displaced = sorted(g for g, x in p.live.items() if not p.room_open(x.room, x) and p.demand[g] is not None)
+    candidates: List[Tuple[int, str, Any]] = []  # (size of the change, text template, apply)
+    for g in displaced:
+        x, need = p.live[g], p.demand[g]
+        open_rooms = [r for r in p.rooms if p.room_open(r.id, x) and x.needs <= r.tags and r.seats is not None]
+        for r in open_rooms:
+            if r.seats < need:
+                candidates.append((need - r.seats, f"If {r.id} had {need} seats ({need - r.seats} more)",
+                                   _with_seats(r.id, need)))
+        biggest = max((r.seats for r in open_rooms), default=None)
+        if biggest is not None and biggest < need:
+            candidates.append((need - biggest, f"If {x.title} needed at most {biggest} seats",
+                               _with_demand(g, biggest)))
+    for i, c in enumerate(closures):
+        starts = [p.live[g].start for g in displaced if p.live[g].room == c.room and p.live[g].start > c.start]
+        if starts:
+            end = min(starts)
+            candidates.append((int((c.end - end).total_seconds() // 60),
+                               f"If the {c.room} closure ended by {end.strftime('%H:%M')}", _ending_by(i, end)))
+    found: List[Suggestion] = []
+    stop_at = clock() + budget_s  # a preview must stay quick: unchecked ideas are dropped, never shown
+    for _, text, apply in sorted(candidates, key=lambda c: c[0]):
+        left = stop_at - clock()
+        if left <= 0:
+            break
+        changed, changed_closures = apply(s, closures)
+        out = repair(changed, changed_closures, now, notice_min=notice_min, assumed_pct=assumed_pct,
+                     time_limit_s=min(rules.TIME_LIMIT_S, left), clock=clock)
+        if out.kind in ("plan_minimal", "plan_unproven"):
+            n = len(out.moves)
+            tail = "nothing would need to move" if n == 0 else f"a {n}-move plan exists"
+            found.append(Suggestion(f"{text}, {tail}.", n, apply))
+            if len(found) == limit:
+                break
+    return tuple(found)
