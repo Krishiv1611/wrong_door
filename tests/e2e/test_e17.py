@@ -688,6 +688,27 @@ class BrowserE17(unittest.TestCase):
         sandbox = next(e for e in events if e["name"] == "FOSDEM 2025 (real schedule)")
         self.assertEqual(sandbox["head"], 1)  # checking a plan publishes nothing
 
+    def test_naive_board_says_closed_too_early(self):
+        """J3: with the comparison on, the naive board claims 'closed' after a print; Wrong Door stays open."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.get_by_label("Compare with a naive status board").check()
+        self.tile_button(B).click()
+        expect(self.tile_button(B)).to_have_text("Resume")
+        page.locator("#try-demand").fill("340")
+        page.locator("#try-go").click()
+        expect(page.locator("#publish")).to_be_visible(timeout=10000)
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_contain_text("update 2")
+        with page.expect_popup():
+            self.row(B).get_by_role("button", name="Print sheet").click()
+        banner = page.locator("#naive-banner")
+        expect(banner).to_contain_text("would call this incident closed now", timeout=15000)
+        expect(banner).to_contain_text("Wrong Door keeps it open")
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()

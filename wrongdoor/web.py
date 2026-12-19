@@ -445,7 +445,15 @@ def _state(app: "App", req: Request) -> Response:
                 for x in sorted(head.snapshot.sessions.values(), key=lambda x: (x.start, x.room, x.guid))]
     notice_min = rules.NOTICE_MIN if info["notice_min"] is None else info["notice_min"]
     assumed_pct = rules.ASSUMED_DEMAND_PCT if info["assumed_demand_pct"] is None else info["assumed_demand_pct"]
+    naive_comparison = None
+    if EVENT_MODES.get(info["kind"]) == "sandbox":  # a teaching comparison, never shown on a real event (J3)
+        from wrongdoor import naive
+
+        board = naive.board_state(app.store, ev)
+        naive_comparison = {"naive_closed": board.closed, "wrong_door_closed": incident.closed,
+                            "discrepancy": naive.discrepancy(board, incident)}
     return json_response(200, {
+        "naive_comparison": naive_comparison,
         "event": ev, "name": info["name"], "mode": EVENT_MODES.get(info["kind"], info["kind"]),
         "head": head.number, "replay_now": info["replay_now"],
         "event_time": now.isoformat(), "event_day": now.date().isoformat(),

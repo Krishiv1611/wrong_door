@@ -269,3 +269,6 @@ tr.selected-door { background: #edf4ff; }
 #rooms-body tr.needs-seats { outline: 3px solid #ffdc52; outline-offset: -3px; }
 
 .tamper-out { white-space: pre-wrap; background: #0d1b2a; color: #e8eef5; padding: 0.75rem; border-radius: 6px; font-size: 0.85rem; }
+.naive-wrap { display: inline-flex; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+.naive-banner { padding: 0.5rem 0.7rem; border-radius: 6px; background: #eef2f6; }
+.naive-banner.naive-wrong { background: #fff4c2; border-left: 4px solid #ffdc52; }

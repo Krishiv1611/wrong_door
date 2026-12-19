@@ -300,6 +300,7 @@ function renderState() {
   $("event-mode").textContent = state.mode || "";
   $("go-live").hidden = state.mode !== "rehearsal";
   $("tamper-open").hidden = state.mode !== "sandbox";  // never offered on a real event's history
+  renderNaive();
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
   $("advance").hidden = !state.replay_now;
@@ -1194,3 +1195,18 @@ $("own-check").addEventListener("click", async () => {
   }
   $("own-result").replaceChildren(...lines.map((t) => { const el = document.createElement("p"); el.textContent = t; return el; }));
 });
+
+// ---------------------------------------------------------------- naive board comparison (J3, sandbox only)
+// The same three rules a simple status board would use, computed by the server from the same ledger.
+function renderNaive() {
+  const cmp = state.naive_comparison;
+  $("naive-wrap").hidden = !cmp;
+  const on = Boolean(cmp) && $("naive-toggle").checked;
+  $("naive-banner").hidden = !on;
+  if (!on) return;
+  const word = (closed) => (closed ? "closed" : "open");
+  $("naive-banner").className = `naive-banner ${cmp.discrepancy ? "naive-wrong" : ""}`;
+  $("naive-banner").textContent = cmp.discrepancy
+    || `Naive board: ${word(cmp.naive_closed)} · Wrong Door: ${word(cmp.wrong_door_closed)} (they agree right now).`;
+}
+$("naive-toggle").addEventListener("change", renderNaive);
