@@ -28,7 +28,7 @@ Times are half-open `[start, end)` in event-local time with the source's UTC off
 | `GET` card, `POST` receipt | Door | door binding token (event, door, binding); one authoritative binding per door | Loopback (LAN with `--lan`) |
 | `GET` tasks, `POST` sheet or screen report | Volunteer | volunteer token (event); sheet reports also need the sheet's check code | Loopback (LAN with `--lan`) |
 | Attendee pages | Anyone | none, read only | Loopback (LAN with `--lan`) |
-| Redeem pairing code | Device | single-use 6 digits, 120 s, 5 failures/min/client, burned after 10 total | LAN |
+| Redeem pairing code | Device | single-use 6 digits, 120 s, 5 failures/min/client, burned after 10 total; invalid after a server restart | LAN |
 
 Every route: Host allowlist (else 421), JSON body ≤ 64 KiB, uploads ≤ 8 MiB, socket timeout 15 s.
 
@@ -40,7 +40,7 @@ Every route: Host allowlist (else 421), JSON body ≤ 64 KiB, uploads ≤ 8 MiB,
 
 - **Card:** `{door, door_label, door_rev, unavailable[], here[], redirects[], grouped[], more_count}`; at most 4 redirect lines on the live card (`door_card_full` returns all lines for print and `/door/{event}/{door}`). `door_rev` and receipts are scoped to the event day (`issued_cards.day`).
 - **Card response:** `{card, fingerprint, door_rev, epoch, serve_seq, event_time}`; `fingerprint = sha256(canonical card JSON incl. door_rev)`, no clocks.
-- **Receipt:** `{binding, epoch, serve_seq, door_rev, fingerprint}` → verdict `counted`, `late`, or `rejected:<binding|epoch|not_issued|mismatch>`. Counts only within 10 s of issue; `display` is fresh up to 8 s (`HIDE_AFTER_S`), `quiet` from 8–30 s (not counted), and `no_contact` after 30 s.
+- **Receipt:** `{binding, epoch, serve_seq, door_rev, fingerprint}` → verdict `counted`, `late`, `duplicate` (the same `serve_seq` reported again; never counted twice), or `rejected:<binding|epoch|not_issued|mismatch>`. Counts only within 10 s of issue; `display` is fresh up to 8 s (`HIDE_AFTER_S`), `quiet` from 8–30 s (not counted), and `no_contact` after 30 s.
 - **Screen off:** only receipts for cards issued at or after the off confirmation (`issued_chain_seq >= off`) clear `screen_off_confirmed`.
 - **Wall bindings:** allowed only in `simulated-incident` and `teaching` events; read-only previews everywhere else.
 - **Sheet:** `{sheet_id, door, door_rev, day, check_code}`; events `posted` / `removed` with actor and time; verdicts `recorded`, `duplicate`, `rejected:code`, `rejected:reason_required`.

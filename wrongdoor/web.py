@@ -581,7 +581,7 @@ def _pairing_code(app: "App", req: Request) -> Response:
 def _pair(app: "App", req: Request) -> Response:
     """A device redeems a pairing code."""
     code = str(req.json().get("code") or "")[:12]
-    got = delivery.redeem_pairing_code(app.store, code, req.client_ip, time.monotonic())
+    got = delivery.redeem_pairing_code(app.store, code, req.client_ip, time.time())  # wall clock (A4)
     if got is None:
         raise HTTPError(403, "That code did not work. Codes last two minutes and work once; "
                              "ask the desk for a new one.")
@@ -1432,13 +1432,17 @@ class App:
         return Response(200, file.read_bytes(), ctype, {"Cache-Control": "no-store"})
 
 
-DRAIN_LIMIT = 2 * rules.UPLOAD_CAP
+DRAIN_LIMIT = 64 * 1024  # never read megabytes from an unauthenticated client (A3)
 
 
 def _drain(rfile: Any, length: int) -> None:
     """Read and discard an oversized body (bounded) so the client sees the 413 instead of a reset."""
     remaining = min(length, DRAIN_LIMIT)
     try:
+        sock = getattr(rfile, "raw", None)
+        sock = getattr(sock, "_sock", None)
+        if sock is not None:
+            sock.settimeout(1.0)  # a client that sends nothing more cannot hold the thread
         while remaining > 0:
             chunk = rfile.read(min(1 << 16, remaining))
             if not chunk:

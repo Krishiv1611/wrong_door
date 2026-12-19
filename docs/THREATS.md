@@ -13,7 +13,7 @@ claims for it.
 | DNS rebinding | Every request's `Host` must be `127.0.0.1`, `localhost`, `[::1]` (or the LAN address with `--lan`) on our port; anything else gets 421 | D08 |
 | A stale or rogue sign claims a door is up to date | A receipt counts only from the door's current pairing, in this process, for a card we issued, matching its update and fingerprint, within 10 s | E04, E15, SEQ01 |
 | A volunteer mis-taps, or someone who never held the sheet reports it | Sheet reports need the 4-letter code printed on that sheet | E21 |
-| Brute-forcing a pairing code | Single use, 2 minutes, 5 wrong tries a minute per client, every code burned after 10 wrong tries in total | D07, D10 |
+| Brute-forcing a pairing code | Single use, 2 minutes, 5 wrong tries a minute per client, every code burned after 10 wrong tries in total; a restart invalidates every code; a request body over the cap is refused after reading at most 64 KiB | D07, D10 |
 | Path traversal to files | Static files come from an allowlist; request paths are never joined onto the filesystem | D04 |
 | Script injection through talk titles | Output is escaped; the browser code uses `textContent` only; titles are never rejected for their characters | E10, A02, U06 |
 | Oversized or hostile uploads | 8 MiB cap, UTF-8 only, DOCTYPE and ENTITY refused, row and room caps | U03 |

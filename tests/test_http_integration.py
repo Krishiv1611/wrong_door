@@ -251,7 +251,7 @@ class SheetAndAttendeeTests(unittest.TestCase):
             pst, _, _ = self.live.request("GET", sheet["url"], headers=self.hdr)
             self.assertEqual(pst, 200, (rid, sheet["url"]))
             # Pairing fragment parses cleanly back to the exact door ID
-            code = delivery.create_pairing_code(self.live.store, ev, "door", rid, mono=10.0)
+            code = delivery.create_pairing_code(self.live.store, ev, "door", rid, 10.0)
             got = delivery.redeem_pairing_code(self.live.store, code, "127.0.0.1", 10.0)
             self.assertIsNotNone(got)
             frag = parse_qs(got[0].split("#", 1)[1], keep_blank_values=True)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -198,6 +199,8 @@ def _verdict(conn: Any, event_id: str, door: str, r: Dict[str, Any], mono: float
     best = conn.execute(
         "SELECT MAX(serve_seq) AS m FROM receipts WHERE binding_id=? AND epoch=? AND verdict='counted'",
         (binding, r.get("epoch"))).fetchone()["m"]
+    if best is not None and r.get("serve_seq") == best:
+        return "duplicate"  # the same card reported again: never counted twice (A2)
     if best is not None and r.get("serve_seq") < best:
         return "late"
     return "counted"
@@ -514,11 +517,18 @@ def create_pairing_code(store: Store, event_id: str, role: str, door: Optional[s
 
     if role not in ("door", "volunteer") or (role == "door" and not door):
         raise ValueError("role must be 'door' (with a door) or 'volunteer'")
-    code = f"{secrets.randbelow(10 ** 6):06d}"
-    with store.transaction() as conn:
-        conn.execute("INSERT INTO pairing_codes (code_hash, event_id, role, door, created_mono) VALUES (?, ?, ?, ?, ?)",
-                     (_hash_token(code), event_id, role, door, _time.monotonic() if mono is None else mono))
-    return code
+    now = _time.time() if mono is None else mono  # wall-clock seconds: a stored value must mean the same later
+    for _ in range(8):  # a 6-digit code can collide with a stored one; draw again (A4)
+        code = f"{secrets.randbelow(10 ** 6):06d}"
+        try:
+            with store.transaction() as conn:
+                conn.execute("INSERT INTO pairing_codes (code_hash, event_id, role, door, created_mono, epoch)"
+                             " VALUES (?, ?, ?, ?, ?, ?)",
+                             (_hash_token(code), event_id, role, door, now, current_epoch()))
+            return code
+        except sqlite3.IntegrityError:
+            continue
+    raise RuntimeError("Could not draw an unused pairing code; try again.")
 
 
 def redeem_pairing_code(store: Store, code: str, client_ip: str, mono: float) -> Optional[Tuple[str, str]]:
@@ -533,8 +543,9 @@ def redeem_pairing_code(store: Store, code: str, client_ip: str, mono: float) ->
         if recent >= rules.PAIR_FAILS_PER_MIN:
             return None
         active = conn.execute(
-            "SELECT * FROM pairing_codes WHERE used=0 AND failures<? AND created_mono<=? AND created_mono>?",
-            (rules.PAIR_BURN_AFTER, mono, mono - rules.PAIR_CODE_TTL_S)).fetchall()
+            "SELECT * FROM pairing_codes WHERE used=0 AND failures<? AND created_mono<=? AND created_mono>?"
+            " AND epoch=?",  # a code dies with the server process that issued it (A4)
+            (rules.PAIR_BURN_AFTER, mono, mono - rules.PAIR_CODE_TTL_S, current_epoch())).fetchall()
         given = _hash_token(code.strip()) if isinstance(code, str) else ""
         match = None
         for row in active:  # compare every candidate in constant time

@@ -113,6 +113,7 @@ def utc_now() -> str:
 
 # Columns added after the first release; Store.open adds them to older databases.
 _ADDED_COLUMNS = (
+    ("pairing_codes", "epoch", "TEXT"),
     ("bindings", "kind", "TEXT NOT NULL DEFAULT 'device'"),
     ("sheets", "day", "TEXT"),
     ("issued_cards", "issued_chain_seq", "INTEGER"),

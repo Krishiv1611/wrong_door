@@ -25,8 +25,8 @@ def _text(el: ET.Element, tag: str) -> str:
 def parse_frab(data: bytes) -> ParseResult:
     if len(data) > rules.UPLOAD_CAP:
         return fatal("file", f"The file is larger than {rules.UPLOAD_CAP // 2**20} MiB.")
-    head = data[:4096].upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in data.upper():
+    upper = data.upper()  # the whole file: a DOCTYPE after a long comment is still refused (A5)
+    if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
         return fatal("file", "DOCTYPE and ENTITY declarations are not accepted.")
     try:
         text = data.decode("utf-8")
