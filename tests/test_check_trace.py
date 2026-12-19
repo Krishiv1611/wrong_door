@@ -2,8 +2,10 @@
 import ast
 import copy
 import io
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools.check_trace import check_trace
 from wrongdoor import drillscript
@@ -79,6 +81,23 @@ class CheckTraceTests(unittest.TestCase):
         )
         code, lines = check_trace(bad)
         self.assertEqual(code, 1, lines)
+
+    def test_report_all_polls_doors_concurrently_in_sorted_order(self):
+        doors = {d: {"binding": d, "token": "t"} for d in ("D4", "D2", "D3", "D1")}
+        obs = []
+        last_cards = {}
+
+        def fake_one(srv, ev, door, pair, lc=None, ob=None):
+            time.sleep(0.25)
+            return {"card": {}, "event_time": "", "door_rev": 3}
+
+        with mock.patch.object(drillscript, "_report_one", side_effect=fake_one):
+            t0 = time.monotonic()
+            drillscript._report_all(None, "ev", doors, last_cards, obs)
+            elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 0.7, f"_report_all polled sequentially ({elapsed:.2f}s)")
+        self.assertEqual([e["door"] for e in obs], ["D1", "D2", "D3", "D4"])
+        self.assertEqual(sorted(last_cards), ["D1", "D2", "D3", "D4"])
 
 
 if __name__ == "__main__":

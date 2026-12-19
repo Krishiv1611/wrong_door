@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, TextIO, Tuple
 
@@ -134,8 +135,22 @@ def _report_one(srv: _Server, ev: str, door: str, pair: Dict[str, str],
 def _report_all(srv: _Server, ev: str, doors: Dict[str, Dict[str, str]],
                 last_cards: Optional[Dict[str, Dict[str, Any]]] = None,
                 obs: Optional[List[Dict[str, Any]]] = None) -> None:
-    for door, pair in sorted(doors.items()):
-        _report_one(srv, ev, door, pair, last_cards, obs)
+    items = sorted(doors.items())
+    if not items:
+        return
+    if len(items) == 1:
+        door, pair = items[0]
+        rec = _report_one(srv, ev, door, pair, None, None)
+        results = [(door, rec)]
+    else:
+        with ThreadPoolExecutor(max_workers=len(items)) as pool:
+            futs = [(door, pool.submit(_report_one, srv, ev, door, pair, None, None)) for door, pair in items]
+            results = [(door, fut.result()) for door, fut in futs]
+    for door, rec in results:
+        if last_cards is not None:
+            last_cards[door] = rec
+        if obs is not None:
+            obs.append({"kind": "receipt", "door": door, "door_rev": rec["door_rev"], "counted": True})
 
 
 def _capture_frames(srv: _Server, ev: str, door_ids: List[str], step: int,
@@ -331,7 +346,8 @@ def _restart_check(data_dir: Path, ev: str, doors: Dict[str, Any], port: int, ou
     crashing = _Server(data_dir, fault="mid_receipt")
     try:
         try:
-            _report_all(crashing, ev, doors)
+            for door, pair in sorted(doors.items()):
+                _report_one(crashing, ev, door, pair)
         except OSError:
             pass
         _require(crashing.died(), "crashing server did not exit on mid_receipt")
@@ -358,7 +374,8 @@ def _restart_check(data_dir: Path, ev: str, doors: Dict[str, Any], port: int, ou
                                          {}, previews))
         _report_all(again, ev, doors, last_cards, obs)
         after = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
-        _require(after["closed"] is True, "expected closed after fresh post-restart reports")
+        status_info = [(d["door"], d["screen"], d["paper"], d["covered"]) for d in after["doors"]]
+        _require(after["closed"] is True, f"expected closed after fresh post-restart reports: {status_info}")
         if steps is not None:
             previews = {}
             for d in sorted(doors):
