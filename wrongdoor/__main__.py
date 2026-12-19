@@ -23,8 +23,8 @@ def check_python(version_info: tuple[int, int]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wrongdoor", description="Wrong Door change desk")
-    parser.add_argument("command", nargs="?", choices=["serve", "verify"], default="serve",
-                        help="serve the desk (default) or run the verify scorecard")
+    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill"], default="serve",
+                        help="serve the desk (default), run the verify scorecard, or run the E17 drill")
     parser.add_argument("--version", action="version", version=f"wrongdoor {__version__}")
     parser.add_argument("--full", action="store_true", help="verify: also run the slow sections")
     parser.add_argument("--record", action="store_true", help="verify: write stamped evidence (clean tree only)")
@@ -35,8 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"port to serve on (default: the last one used, else {rules.DEFAULT_PORT})")
     parser.add_argument("--lan", action="store_true",
                         help="also serve door, volunteer and attendee pages on the local network")
-    parser.add_argument("--data-dir", default="wrongdoor-data",
-                        help="where the database lives (default: ./wrongdoor-data)")
+    parser.add_argument("--data-dir", default=None,
+                        help="where the database lives (default: ./wrongdoor-data for serve, temp dir for drill)")
     return parser
 
 
@@ -48,9 +48,17 @@ def main(argv: list[str] | None = None) -> int:
 
         sections = args.sections.split(",") if args.sections else None
         return verify.main(args.full, args.record, args.quick, args.load_seconds, sections)
+    if args.command == "drill":
+        import tempfile
+        from wrongdoor import drillscript
+
+        if args.data_dir is not None:
+            return 0 if drillscript.run(Path(args.data_dir), sys.stdout) else 1
+        with tempfile.TemporaryDirectory() as tmp:
+            return 0 if drillscript.run(Path(tmp) / "data", sys.stdout) else 1
     from wrongdoor.web import serve
 
-    serve(Path(args.data_dir), args.port, args.lan)
+    serve(Path(args.data_dir or "wrongdoor-data"), args.port, args.lan)
     return 0
 
 

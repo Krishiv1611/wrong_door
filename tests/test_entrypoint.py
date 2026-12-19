@@ -68,6 +68,16 @@ class EntrypointTests(unittest.TestCase):
         self.assertIn(str(busy), out.stderr)
         self.assertNotIn("I/O operation on closed file", out.stderr)
 
+    def test_drill_command_runs_and_closes(self):
+        out = subprocess.run(
+            [sys.executable, "-m", "wrongdoor", "drill"],
+            cwd=ROOT, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("closed", out.stdout.lower())
+        for step in range(1, 9):
+            self.assertIn(f"step {step}", out.stdout.lower(), out.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
