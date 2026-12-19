@@ -245,7 +245,8 @@ def _publish(app: "App", req: Request) -> Response:
         raise HTTPError(400, "preview_id and idem_key are required.")
     try:
         res = publish.publish(app.store, ev, body["preview_id"], str(body["idem_key"]), _digest(body),
-                              str(body.get("actor") or "desk"), app.store.event_time(ev))
+                              str(body.get("actor") or "desk"), app.store.event_time(ev),
+                              ack_diff_hash=body.get("ack_diff_hash"))
     except KeyError:
         raise HTTPError(404, "Unknown event or preview. Re-preview.")
     if res.kind == "ok":
@@ -697,6 +698,12 @@ def _import(app: "App", req: Request) -> Response:
     res = parse_frab(data) if is_xml else parse_csv(data, rooms, utc_offset=offset)
     if res.schedule is None:
         return json_response(422, _summary_json(res))
+    accept_partial = fields.get("accept_partial", (None, b""))[1].strip().lower() in (b"1", b"true", b"yes")
+    if res.summary.rejected > 0 and not accept_partial:
+        out = _summary_json(res)
+        out["error"] = f"{res.summary.rejected} row(s) were rejected. Fix them or accept the partial import."
+        out["needs_accept_partial"] = True
+        return json_response(422, out)
     schedule = res.schedule
     if is_xml and rooms:  # seats for a schedule.xml come from the rooms CSV too
         from wrongdoor.formats.csvtemplate import _rooms
@@ -735,10 +742,15 @@ def _reimport(app: "App", req: Request) -> Response:
     confirm = fields.get("confirm", (None, b""))[1].strip() in (b"1", b"true", b"yes")
     try:
         p, summary = publish.preview_reimport(app.store, ev, data, fmt, app.store.event_time(ev), confirm)
+    except publish.ReimportRefused as exc:
+        return json_response(422, {"error": str(exc), "problems": list(exc.problems)})
     except ValueError as exc:
         raise HTTPError(422, str(exc))
+    diff_json = [{"guid": tc.guid, "title": tc.title, "changes": [list(c) for c in tc.changes],
+                  "flags": sorted(tc.flags)} for tc in p.diff]
     return json_response(200, {"preview": {"id": p.id, "base_rev": p.base_rev,
-                                           "outcome": publish.outcome_to_dict(p.outcome)},
+                                           "outcome": publish.outcome_to_dict(p.outcome),
+                                           "diff": diff_json, "diff_hash": p.diff_hash},
                                "summary": asdict(summary)})
 
 

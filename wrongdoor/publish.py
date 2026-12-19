@@ -15,7 +15,7 @@ import secrets
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from wrongdoor import rules
 from wrongdoor.model import Closure, Schedule, Session
@@ -36,6 +36,22 @@ PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore", "manual")
 MANUAL_KINDS = ("move", "swap", "retime", "cancel", "add")
 
 
+class ReimportRefused(ValueError):
+    """A replacement file had rejected rows, fatal errors, or no talks; nothing changed."""
+
+    def __init__(self, problems: Sequence[str]):
+        self.problems: Tuple[str, ...] = tuple(problems)
+        super().__init__("; ".join(self.problems) or "Replacement file refused.")
+
+
+@dataclass(frozen=True)
+class TalkChange:
+    guid: str
+    title: str
+    changes: Tuple[Tuple[str, str, str], ...]
+    flags: FrozenSet[str]
+
+
 @dataclass(frozen=True)
 class Preview:
     id: str
@@ -46,6 +62,8 @@ class Preview:
     draft: Schedule
     closures: Tuple[Closure, ...]
     affected: Tuple[Tuple[str, Optional[int], str], ...] = ()  # (guid, demand, given|assumed) to ask about
+    diff: Tuple[TalkChange, ...] = ()
+    diff_hash: str = ""
 
 
 @dataclass(frozen=True)
@@ -151,10 +169,72 @@ def outcome_from_dict(d: Dict[str, Any]) -> RepairOutcome:
                          d["searched_to_k"], tuple(d["explanation"]), tuple(d["needs_decision"]))
 
 
+def _diff_to_list(diff: Sequence[TalkChange]) -> List[Dict[str, Any]]:
+    return [{"guid": tc.guid, "title": tc.title, "changes": [list(c) for c in tc.changes],
+             "flags": sorted(tc.flags)} for tc in diff]
+
+
+def _diff_from_list(items: Sequence[Mapping[str, Any]]) -> Tuple[TalkChange, ...]:
+    return tuple(TalkChange(str(d["guid"]), str(d["title"]),
+                            tuple((str(c[0]), str(c[1]), str(c[2])) for c in d.get("changes", ())),
+                            frozenset(str(f) for f in d.get("flags", ()))) for d in items)
+
+
+def _diff_hash(diff: Sequence[TalkChange]) -> str:
+    return hashlib.sha256(canonical_json(_diff_to_list(diff)).encode("utf-8")).hexdigest()
+
+
+def _talk_diff(old: Schedule, new: Schedule, now: datetime, notice_min: int) -> Tuple[TalkChange, ...]:
+    out: List[TalkChange] = []
+    for guid in sorted(set(old.sessions) | set(new.sessions)):
+        before = old.sessions.get(guid)
+        after = new.sessions.get(guid)
+        changes: List[Tuple[str, str, str]] = []
+        flags: set[str] = set()
+        if before is None and after is not None:
+            if after.status == "removed":
+                continue
+            changes = [("status", "", after.status), ("room", "", after.room),
+                       ("start", "", after.start.isoformat()), ("end", "", after.end.isoformat()),
+                       ("title", "", after.title)]
+            if after.track:
+                changes.append(("track", "", after.track))
+            if after.demand is not None:
+                changes.append(("demand", "", str(after.demand)))
+            title = after.title
+        elif before is not None and after is not None:
+            for field in ("room", "start", "end", "title", "track", "status", "demand"):
+                bv = getattr(before, field)
+                av = getattr(after, field)
+                if bv != av:
+                    bs = bv.isoformat() if isinstance(bv, datetime) else ("" if bv is None else str(bv))
+                    as_ = av.isoformat() if isinstance(av, datetime) else ("" if av is None else str(av))
+                    changes.append((field, bs, as_))
+            if not changes:
+                continue
+            title = after.title
+            if after.status == "removed" and before.status != "removed":
+                flags.add("destructive")
+            if before.start <= now:
+                flags.add("started")
+            elif (before.start - now).total_seconds() < notice_min * 60:
+                flags.add("near_start")
+            if before.locked:
+                flags.add("locked")
+            if before.status == "held":
+                flags.add("held")
+        else:
+            continue
+        out.append(TalkChange(guid, title, tuple(changes), frozenset(flags)))
+    out.sort(key=lambda tc: (not bool(tc.flags), tc.title.casefold(), tc.guid))
+    return tuple(out)
+
+
 def _save_preview(store: Store, event_id: str, p: Preview, inputs: Mapping[str, Any]) -> None:
     payload = {"inputs": dict(inputs), "draft": schedule_to_dict(p.draft),
                "closures": closures_to_list(p.closures),
-               "outcome": outcome_to_dict(p.outcome) if p.outcome else None}
+               "outcome": outcome_to_dict(p.outcome) if p.outcome else None,
+               "diff": _diff_to_list(p.diff), "diff_hash": p.diff_hash}
     with store.transaction() as conn:
         conn.execute("INSERT INTO previews (id, event_id, base_rev, inputs_hash, event_time, payload, created_at)"
                      " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -170,7 +250,8 @@ def load_preview(store: Store, event_id: str, preview_id: str) -> Tuple[Preview,
     payload = json.loads(row["payload"])
     p = Preview(row["id"], row["base_rev"], row["inputs_hash"], datetime.fromisoformat(row["event_time"]),
                 outcome_from_dict(payload["outcome"]) if payload["outcome"] else None,
-                schedule_from_dict(payload["draft"]), closures_from_list(payload["closures"]))
+                schedule_from_dict(payload["draft"]), closures_from_list(payload["closures"]),
+                diff=_diff_from_list(payload.get("diff", ())), diff_hash=payload.get("diff_hash", ""))
     return p, payload["inputs"]
 
 
@@ -419,8 +500,11 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
     head = store.head(event_id)
     offset = next(iter(head.snapshot.sessions.values())).start.utcoffset() if head.snapshot.sessions else None
     res = parse_frab(data) if fmt == "frab" else parse_csv(data, None, utc_offset=offset)
-    if res.schedule is None:
-        raise ValueError("; ".join(f"{e.where}: {e.message}" for e in res.errors) or "The file could not be read.")
+    fatal_errors = [f"{e.where}: {e.message}" for e in res.errors if not e.message.startswith("Warning:")]
+    if res.schedule is None or res.summary.rejected > 0 or fatal_errors:
+        raise ReimportRefused(fatal_errors or ["The file could not be read."])
+    if not res.schedule.sessions:
+        raise ReimportRefused(["The replacement file has no talks."])
     new = res.schedule
     rooms = dict(head.snapshot.rooms)
     for rid, r in new.rooms.items():
@@ -453,6 +537,9 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
     draft = replace(head.snapshot, rooms=rooms, sessions=sessions)
     had_ids = fmt == "frab" or res.summary.derived_ids == 0
     summary = reimport_summary(head.snapshot, draft, had_ids)
+    notice = _notice(store, event_id)
+    diff = _talk_diff(head.snapshot, draft, now, notice)
+    diff_hash = _diff_hash(diff)
     violations = [v for v in validate(draft, head.closures) if v.code != "over_capacity"]
     covered, short_lines = _shortfalls(head.snapshot, draft, unknown_counts=False, given_only=True)
     moves = tuple(Move(g, head.snapshot.sessions[g].room, sessions[g].room) for g in summary.moved)
@@ -460,6 +547,8 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
               f"{len(summary.removed)} removed")
     if violations:
         outcome = RepairOutcome("impossible", (), False, 0, tuple(f"{v.message}." for v in violations[:20]), ())
+    elif not diff:
+        outcome = RepairOutcome("unchanged", (), False, 0, (counts,) + tuple(kept) + ("No talks changed.",), ())
     elif covered and not confirm_shortfall:
         outcome = RepairOutcome("needs_confirmation", moves, False, len(moves), (counts,) + tuple(kept)
                                 + short_lines + ("Confirm the seat warning to publish anyway.",), ())
@@ -470,10 +559,12 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
                       "add an id column so moves are tracked.",)
         outcome = RepairOutcome("manual", moves, False, len(moves), lines + ("Newer version of the schedule.",), ())
     digest = hashlib.sha256(data).hexdigest()
-    inputs = {"kind": "reimport", "file": digest, "confirmed": covered if confirm_shortfall else {},
-              "closures": closures_to_list(head.closures), "notice": _notice(store, event_id)}
+    inputs = {"kind": "reimport", "file": digest, "diff_hash": diff_hash,
+              "confirmed": covered if confirm_shortfall else {},
+              "closures": closures_to_list(head.closures), "notice": notice}
     p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs), now,
-                outcome, draft if outcome.kind != "impossible" else head.snapshot, tuple(head.closures))
+                outcome, draft if outcome.kind != "impossible" else head.snapshot, tuple(head.closures),
+                diff=diff, diff_hash=diff_hash)
     _save_preview(store, event_id, p, inputs)
     return p, summary
 
@@ -509,7 +600,7 @@ def _write(store: Store, event_id: str, base_rev: int, draft: Schedule, closures
 
 
 def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request_digest: str, actor: str,
-            now: datetime) -> PublishResult:
+            now: datetime, ack_diff_hash: Optional[str] = None) -> PublishResult:
     try:
         dup = _idempotent(store, event_id, idem_key, request_digest)
         if dup is not None:
@@ -528,6 +619,8 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
     if p.outcome is None or p.outcome.kind not in PUBLISHABLE:
         kind = p.outcome.kind if p.outcome else "none"
         return PublishResult("rejected", None, f"This preview has no plan to publish ({kind}).")
+    if inputs.get("kind") == "reimport" and ack_diff_hash != p.diff_hash:
+        return PublishResult("rejected", None, "Review the list of changes and tick that you checked it.")
     notice = inputs.get("notice", rules.NOTICE_MIN)
     # Manual changes are the organizer's explicit decision; the notice rule governs automatic moves.
     for m in (p.outcome.moves if p.outcome.kind != "manual" else ()):

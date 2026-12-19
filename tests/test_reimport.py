@@ -74,7 +74,7 @@ class ReimportTests(unittest.TestCase):
     def test_reimport_removed_become_not_listed(self):
         p, _ = preview_reimport(self.store, self.event, NEWER.encode(), "frab", self.now)
         self.assertEqual(p.draft.sessions["g-iceberg"].status, "removed")
-        res = publish(self.store, self.event, p.id, "re1", "d", "desk", self.now)
+        res = publish(self.store, self.event, p.id, "re1", "d", "desk", self.now, ack_diff_hash=p.diff_hash)
         self.assertEqual(res.kind, "ok", res)
         card = door_card(self.store.revisions(self.event), "UB5.132", 1, date(2025, 2, 1))
         self.assertIn(("g-iceberg", "not_listed"), [(r.guid, r.state) for r in card.redirects])
@@ -97,11 +97,55 @@ class ReimportTests(unittest.TestCase):
         self.assertEqual((len(summary.moved), len(summary.retimed), len(summary.added), len(summary.removed)),
                          (31, 16, 34, 18))
         self.assertEqual(len(set(summary.moved) & set(summary.retimed)), 1)
-        self.assertEqual(publish(self.store, ev, p.id, "u8", "d", "desk", dt(2025, 1, 31, 12, 0, tzinfo=tz)).kind, "ok")
+        self.assertEqual(publish(self.store, ev, p.id, "u8", "d", "desk", dt(2025, 1, 31, 12, 0, tzinfo=tz),
+                                 ack_diff_hash=p.diff_hash).kind, "ok")
         card = door_card(self.store.revisions(ev), "AW1.121", 1, date(2025, 2, 1),
                          now=dt(2025, 2, 1, 13, 55, tzinfo=tz))
         r = next(r for r in card.redirects if r.guid == "300f8a08-5aea-5a74-81bf-7eca3dc24f9c")
         self.assertEqual((r.to_room, r.to_start.strftime("%H:%M")), ("H.3244", "17:00"))
+
+    def test_partial_import_cannot_cancel_a_talk(self):
+        bad = FRAB.replace("<title>Spegel</title>", "<title></title>").encode()
+        with self.assertRaises(ValueError):
+            preview_reimport(self.store, self.event, bad, "frab", self.now)
+        self.assertEqual(self.store.head(self.event).number, 1)
+
+    def test_header_only_replacement_is_refused(self):
+        empty_csv = csv_bytes([HEADER])
+        with self.assertRaises(ValueError):
+            preview_reimport(self.store, self.event, empty_csv, "csv", self.now)
+        empty_xml = b'<?xml version="1.0"?><schedule></schedule>'
+        with self.assertRaises(ValueError):
+            preview_reimport(self.store, self.event, empty_xml, "frab", self.now)
+        self.assertEqual(self.store.head(self.event).number, 1)
+
+    def test_rename_only_names_the_talk(self):
+        renamed = FRAB.replace("<title>Spegel</title>", "<title>Spegel v2</title>").encode()
+        p, _ = preview_reimport(self.store, self.event, renamed, "frab", self.now)
+        self.assertEqual(len(p.diff), 1, p.diff)
+        tc = p.diff[0]
+        self.assertEqual(tc.guid, "g-spegel")
+        self.assertIn(("title", "Spegel", "Spegel v2"), tc.changes)
+        self.assertTrue(p.diff_hash)
+
+    def test_reimport_needs_exact_ack(self):
+        renamed = FRAB.replace("<title>Spegel</title>", "<title>Spegel v2</title>").encode()
+        p, _ = preview_reimport(self.store, self.event, renamed, "frab", self.now)
+        no_ack = publish(self.store, self.event, p.id, "ack0", "d0", "desk", self.now)
+        self.assertEqual(no_ack.kind, "rejected")
+        self.assertIn("checked", no_ack.reason)
+        bad_ack = publish(self.store, self.event, p.id, "ack1", "d1", "desk", self.now, ack_diff_hash="wrong")
+        self.assertEqual(bad_ack.kind, "rejected")
+        ok = publish(self.store, self.event, p.id, "ack2", "d2", "desk", self.now, ack_diff_hash=p.diff_hash)
+        self.assertEqual(ok.kind, "ok")
+
+    def test_same_file_twice_is_unchanged(self):
+        p, _ = preview_reimport(self.store, self.event, FRAB.encode(), "frab", self.now)
+        self.assertEqual(p.outcome.kind, "unchanged")
+        self.assertEqual(p.diff, ())
+        res = publish(self.store, self.event, p.id, "same", "d", "desk", self.now, ack_diff_hash=p.diff_hash)
+        self.assertEqual(res.kind, "rejected")
+        self.assertEqual(self.store.head(self.event).number, 1)
 
 
 class ReimportHttpTests(unittest.TestCase):
@@ -123,11 +167,36 @@ class ReimportHttpTests(unittest.TestCase):
             self.assertEqual(res["summary"]["moved"], ["g-spegel"])
             self.assertEqual(res["preview"]["outcome"]["kind"], "manual")
             status, pub = live.json("POST", f"/api/events/{ev}/publish",
-                                    {"preview_id": res["preview"]["id"], "idem_key": "r"}, headers=hdr)
+                                    {"preview_id": res["preview"]["id"], "idem_key": "r",
+                                     "ack_diff_hash": res["preview"]["diff_hash"]}, headers=hdr)
             self.assertEqual((status, pub["revision"]), (200, 2))
             bad, ctype = multipart({"schedule": ("x.xml", b"<!DOCTYPE x><schedule/>")})
             self.assertEqual(live.request("POST", f"/api/events/{ev}/reimport", raw=bad,
                                           headers={**hdr, "Content-Type": ctype})[0], 422)
+        finally:
+            live.close()
+
+    def test_bad_time_replacement_is_refused(self):
+        from tests.test_formats import multipart
+        from tests.webtest import LiveServer
+        import json
+
+        live = LiveServer()
+        try:
+            first = parse_csv(csv_bytes([HEADER, "2025-02-01,10:30,11:00,A1,One,,t1,"]), None).schedule
+            ev = live.store.create_event("rehearsal", first, first.sessions["t1"].start.replace(hour=9))
+            hdr = live.operator_headers()
+            bad_csv = csv_bytes([HEADER, "2025-02-01,10:30,11:00,A1,One,,t1,",
+                                 "2025-02-01,12:00,12:62,A1,Bad,,t2,"])
+            body, ctype = multipart({"schedule": ("bad.csv", bad_csv)})
+            status, raw, _ = live.request("POST", f"/api/events/{ev}/reimport", raw=body,
+                                          headers={**hdr, "Content-Type": ctype})
+            res = json.loads(raw)
+            self.assertEqual(status, 422, res)
+            self.assertTrue(res.get("problems"), res)
+            self.assertEqual(live.store.head(ev).number, 1)
+            with live.store.read() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM previews WHERE event_id=?", (ev,)).fetchone()[0], 0)
         finally:
             live.close()
 

@@ -238,12 +238,25 @@ class ImportHttpTests(unittest.TestCase):
         rows = csv_bytes([HEADER + ",notes", "2025-02-01,10:30,11:00,A1,One,,a,50,x", ",,,,,,,,",
                           "2025-02-01,1x:00,12:30,B1,Bad,,d,,"])
         rooms = csv_bytes(["room,seats,screen", "A1,100,yes"])
-        status, res = self.upload({"schedule": ("s.csv", rows), "rooms": ("rooms.csv", rooms)})
+        status, res = self.upload({"schedule": ("s.csv", rows), "rooms": ("rooms.csv", rooms),
+                                   "accept_partial": (None, b"true")})
         self.assertEqual(status, 200, res)
         sm = res["summary"]
         self.assertEqual((sm["rows_read"], sm["imported"], sm["rejected"], sm["blank"]), (3, 1, 1, 1))
         self.assertEqual(sm["ignored_columns"], ["notes"])
         self.assertEqual(res["errors"][0]["where"], "row 4, column start")
+
+    def test_initial_partial_import_needs_acceptance(self):
+        count = len(self.live.store.list_events())
+        rows = csv_bytes([HEADER, "2025-02-01,10:30,11:00,A1,One,,a,",
+                          "2025-02-01,1x:00,12:30,B1,Bad,,d,"])
+        status, res = self.upload({"schedule": ("s.csv", rows)})
+        self.assertEqual(status, 422, res)
+        self.assertTrue(res["errors"])
+        self.assertEqual(len(self.live.store.list_events()), count)
+        ok_status, ok_res = self.upload({"schedule": ("s.csv", rows), "accept_partial": (None, b"true")})
+        self.assertEqual(ok_status, 200, ok_res)
+        self.assertEqual(len(self.live.store.list_events()), count + 1)
 
     def test_import_rejects_hostile_without_creating_event(self):
         count = len(self.live.store.list_events())
@@ -282,12 +295,12 @@ class ImportHttpTests(unittest.TestCase):
         import html as _html
         import json as _json
         nfc = lambda x: unicodedata.normalize("NFC", x)  # noqa: E731
+        from wrongdoor import delivery
+
         for i, title in enumerate(TITLES):
             door = f"R{i}"
-            if i == 0:
-                _, wall = self.live.json("POST", f"/api/events/{ev}/wall", {}, headers=self.hdr)
-            d = next(x for x in wall["doors"] if x["door"] == door)
-            _, card = self.live.json("GET", f"/api/doors/{ev}/{door}/card?binding={d['binding']}&token={d['token']}")
+            b_id, tok = delivery.bind_door(self.live.store, ev, door, kind="device")
+            _, card = self.live.json("GET", f"/api/doors/{ev}/{door}/card?binding={b_id}&token={tok}")
             self.assertEqual(nfc(card["card"]["here"][0]["title"]), nfc(title))
             _, sheet = self.live.json("POST", f"/api/events/{ev}/sheets", {"door": door}, headers=self.hdr)
             page = self.live.request("GET", sheet["url"], headers=self.hdr)[1].decode("utf-8")
