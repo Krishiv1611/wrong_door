@@ -57,14 +57,24 @@ def build_event(data_dir: Path, doors: int) -> tuple:
 
 class Server:
     def __init__(self, data_dir: Path, port: int = 0):
-        args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
-        args += ["--port", str(port)] if port else []
-        self.proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        data_dir.mkdir(parents=True, exist_ok=True)
+        args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir), "--port", str(port)]
+        self.stderr_path = data_dir / f"soak-stderr-{time.monotonic_ns()}.log"
+        self._err = open(self.stderr_path, "w", encoding="utf-8")
+        self.proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=self._err, text=True,
+                                     encoding="utf-8")
         line = self.proc.stdout.readline()
         m = re.search(r"127\.0\.0\.1:(\d+)/desk#k=(\S+)", line)
         if not m:
-            raise RuntimeError(f"server did not start: {line!r}")
+            err = self.stderr()
+            self.kill()
+            raise RuntimeError(f"server did not start: {line!r} {err}")
         self.port, self.key = int(m.group(1)), m.group(2)
+
+    def stderr(self) -> str:
+        if not self._err.closed:
+            self._err.flush()
+        return self.stderr_path.read_text(encoding="utf-8", errors="replace") if self.stderr_path.exists() else ""
 
     def call(self, method: str, path: str, body=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
@@ -92,9 +102,13 @@ class Server:
             return False
 
     def kill(self) -> None:
-        self.proc.kill()
-        self.proc.wait(timeout=30)
-        self.proc.stdout.close()
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(timeout=30)
+        if not self.proc.stdout.closed:
+            self.proc.stdout.close()
+        if not self._err.closed:
+            self._err.close()
 
 
 def rss_mb(pid: int):

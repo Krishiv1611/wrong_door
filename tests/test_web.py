@@ -2,6 +2,7 @@ import io
 import re
 from contextlib import redirect_stderr
 import socket
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 from tests.webtest import LiveServer
 from wrongdoor import rules
 from wrongdoor.store import Store
-from wrongdoor.web import Route, json_response, resolve_port, serve
+from wrongdoor.web import Route, json_response, remember_port, resolve_port, serve
 
 
 def _boom(app, req):
@@ -77,13 +78,21 @@ class PortTests(unittest.TestCase):
         store = Store.open(self.data / "wrongdoor.db")
         first = resolve_port(store, None)
         self.assertEqual(first, rules.DEFAULT_PORT)
-        self.assertEqual(resolve_port(store, None), first)
-        self.assertEqual(store.get_setting("port"), str(first))
-        self.assertEqual(resolve_port(store, 9001), 9001)
+        self.assertIsNone(store.get_setting("port"))
+        self.assertEqual(resolve_port(store, 0), 0)
+        self.assertIsNone(store.get_setting("port"))
+        remember_port(store, 0)
+        self.assertIsNone(store.get_setting("port"))
+        remember_port(store, 9001)
+        self.assertEqual(store.get_setting("port"), "9001")
         self.assertEqual(resolve_port(store, None), 9001)
+        self.assertEqual(resolve_port(store, 9002), 9002)
+        self.assertEqual(store.get_setting("port"), "9001")
 
-    def test_busy_port_exits_3(self):
+    def test_busy_port_exits_2(self):
         blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            blocker.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         blocker.bind(("127.0.0.1", 0))
         blocker.listen(1)
         port = blocker.getsockname()[1]
@@ -91,8 +100,11 @@ class PortTests(unittest.TestCase):
         try:
             with redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
                 serve(self.data, port, False)
-            self.assertEqual(ctx.exception.code, 3)
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn(str(port), err.getvalue())
             self.assertIn("--port", err.getvalue())
+            store = Store.open(self.data / "wrongdoor.db")
+            self.assertIsNone(store.get_setting("port"))
         finally:
             blocker.close()
 

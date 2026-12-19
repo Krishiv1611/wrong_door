@@ -6,6 +6,8 @@ import json
 import os
 import random
 import re
+import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,20 @@ R01_BODY = {"closures": [{"room": A, "start": "2025-02-01T10:30:00+01:00", "end"
             "demands": {}}
 
 
+def _has_saved_port(data_dir: Path) -> bool:
+    db = data_dir / "wrongdoor.db"
+    if not db.exists():
+        return False
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key='port'").fetchone()
+        return bool(row and row[0] and int(row[0]) > 0)
+    except (sqlite3.OperationalError, ValueError):
+        return False
+    finally:
+        conn.close()
+
+
 class Server:
     """``python -m wrongdoor`` in a subprocess, on a data directory that survives restarts."""
 
@@ -35,26 +51,36 @@ class Server:
         args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
         if port is not None:
             args += ["--port", str(port)]
+        elif not _has_saved_port(data_dir):
+            args += ["--port", "0"]
         self._err = open(self.stderr_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=self._err,
                                      text=True, encoding="utf-8")
         line = self.proc.stdout.readline()
         m = re.search(r"http://127\.0\.0\.1:(\d+)/desk#k=(\S+)", line)
         if not m:
+            err = self.stderr()
             self.stop()
-            raise RuntimeError(f"server did not start: {line!r} {self.stderr()}")
+            raise RuntimeError(f"server did not start: {line!r} {err}")
         self.port, self.key = int(m.group(1)), m.group(2)
         self.wait_healthy()
 
-    def wait_healthy(self) -> None:
-        for _ in range(100):
+    def wait_healthy(self, timeout: float = 15.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                err = self.stderr()
+                self.stop()
+                raise RuntimeError(f"server exited during startup: {err}")
             try:
                 if self.call("GET", "/api/health")[0] == 200:
                     return
             except OSError:
                 pass
             time.sleep(0.05)
-        raise RuntimeError("server never became healthy")
+        err = self.stderr()
+        self.stop()
+        raise RuntimeError(f"server never became healthy within {timeout:.0f}s: {err}")
 
     def call(self, method: str, path: str, body: Any = None, headers: Optional[Dict[str, str]] = None,
              operator: bool = False) -> Tuple[int, Any]:
@@ -77,15 +103,18 @@ class Server:
             return False
 
     def stderr(self) -> str:
-        self._err.flush()
-        return self.stderr_path.read_text(encoding="utf-8", errors="replace")
+        if not self._err.closed:
+            self._err.flush()
+        return self.stderr_path.read_text(encoding="utf-8", errors="replace") if self.stderr_path.exists() else ""
 
     def stop(self) -> None:
         if self.proc.poll() is None:
             self.proc.kill()
             self.proc.wait(timeout=10)
-        self.proc.stdout.close()
-        self._err.close()
+        if not self.proc.stdout.closed:
+            self.proc.stdout.close()
+        if not self._err.closed:
+            self._err.close()
 
 
 def event_id(srv: Server) -> str:
@@ -213,6 +242,39 @@ class Drills(unittest.TestCase):
         ok = [r for r in results if r.head_ok and r.partial_writes == 0 and r.duplicate_revisions == 0 and r.same_port]
         print(f"\nE24: {len(ok)}/{len(results)} recovered")
         self.assertEqual(len(ok), len(results), [r for r in results if r not in ok])
+
+    def test_verify_servers_avoid_an_open_desk(self):
+        blocker: Optional[socket.socket] = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            blocker.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            blocker.bind(("127.0.0.1", 8765))
+            blocker.listen(1)
+        except OSError:
+            blocker.close()
+            blocker = None  # an open desk is already holding 8765
+        try:
+            s1 = Server(Path(self.tmp.name) / "fresh-1")
+            self.servers.append(s1)
+            s2 = Server(Path(self.tmp.name) / "fresh-2")
+            self.servers.append(s2)
+            self.assertNotEqual(s1.port, 8765)
+            self.assertNotEqual(s2.port, 8765)
+            self.assertNotEqual(s1.port, s2.port)
+            self.assertGreater(s1.port, 0)
+            self.assertGreater(s2.port, 0)
+        finally:
+            if blocker is not None:
+                blocker.close()
+
+    def test_restart_keeps_its_port(self):
+        first = self.start()
+        ev, port = event_id(first), first.port
+        self.assertGreater(port, 0)
+        first.stop()
+        again = self.start()
+        self.assertEqual(again.port, port)
+        self.assertEqual(event_id(again), ev)
 
 
 @dataclass(frozen=True)

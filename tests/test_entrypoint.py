@@ -46,6 +46,28 @@ class EntrypointTests(unittest.TestCase):
 
         self.assertIsNone(check_python((3, 10)))
 
+    def test_port_in_use_names_the_port(self):
+        import socket
+        import tempfile
+
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            blocker.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        busy = blocker.getsockname()[1]
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = subprocess.run(
+                    [sys.executable, "-m", "wrongdoor", "--port", str(busy), "--data-dir", tmp],
+                    cwd=ROOT, capture_output=True, text=True, timeout=30,
+                )
+        finally:
+            blocker.close()
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertIn(str(busy), out.stderr)
+        self.assertNotIn("I/O operation on closed file", out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

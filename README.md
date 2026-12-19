@@ -15,6 +15,11 @@ Python **3.10+**, nothing to install, works offline after cloning.
 ```
 git clone https://github.com/Krishiv1611/wrong_door && cd wrong_door
 python -m wrongdoor                       # prints the desk link; open it
+```
+
+In a second terminal (leaving the desk running is fine):
+
+```
 python -m wrongdoor verify                # the scorecard (~90 s); it lists what it does not cover
 python -m unittest discover -s tests -v   # the test suite (~1-2 min)
 ```

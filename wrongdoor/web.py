@@ -818,11 +818,17 @@ def operator_key(store: Store) -> str:
 
 
 def resolve_port(store: Store, requested: Optional[int]) -> int:
-    """The requested port, else the saved one, else the default. The result is saved."""
+    """The requested port (0 allowed), else the saved one, else the default. Saves nothing."""
+    if requested is not None:
+        return requested
     saved = store.get_setting("port")
-    port = requested if requested is not None else (int(saved) if saved else rules.DEFAULT_PORT)
-    store.set_setting("port", str(port))
-    return port
+    return int(saved) if saved else rules.DEFAULT_PORT
+
+
+def remember_port(store: Store, port: int) -> None:
+    """Record the actually bound port after bind succeeds; never record 0."""
+    if port > 0:
+        store.set_setting("port", str(port))
 
 
 def _is_loopback(ip: str) -> bool:
@@ -1050,10 +1056,12 @@ def serve(data_dir: Path, port: Optional[int], lan: bool) -> None:
     try:
         server = make_server(store, chosen, lan)
     except OSError:
-        print(f"Port {chosen} is already in use. Start on another one with --port, "
-              f"for example: python -m wrongdoor --port {chosen + 1}", file=sys.stderr)
-        raise SystemExit(3)
-    print(f"Desk: http://127.0.0.1:{chosen}/desk#k={server.app.operator_key}", flush=True)
+        print(f"Port {chosen} is in use. Close the other Wrong Door or start with --port <another>.",
+              file=sys.stderr)
+        raise SystemExit(2)
+    bound = server.server_address[1]
+    remember_port(store, bound)
+    print(f"Desk: http://127.0.0.1:{bound}/desk#k={server.app.operator_key}", flush=True)
     if lan:
         print(f"Phones and tablets on this network: {server.app.lan_url() or 'no network address found'}", flush=True)
     try:
