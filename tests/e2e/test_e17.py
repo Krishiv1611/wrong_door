@@ -506,6 +506,14 @@ class BrowserE17(unittest.TestCase):
         state = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
         self.assertEqual(state["head"], 2)
 
+    def test_desk_forgets_an_event_that_is_gone(self):
+        """A remembered event that no longer exists (fresh database, live demo reset) falls back to the first."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}&event=ev_gone")
+        expect(page.locator("#doors tr")).to_have_count(4, timeout=15000)
+        self.assertNotEqual(page.evaluate("sessionStorage.getItem('wd-event')"), "ev_gone")
+
     def test_popup_blocked_shows_link(self):
         srv = self.start()
         page = self.page

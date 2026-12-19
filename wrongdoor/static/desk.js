@@ -1128,6 +1128,14 @@ async function refresh() {
     $("happening").textContent = "This desk needs its key. Open the desk from the link printed when Wrong Door started.";
     return;
   }
+  if (status === 404 && eventId) {
+    // The remembered event is gone (a fresh database, or the live demo was reset): start from the first event.
+    sessionStorage.removeItem("wd-event");
+    eventId = null;
+    state = null;
+    refresh();
+    return;
+  }
   if (status === 200) {
     // Drop a preview only when it is stale: made on an earlier update than the one now published. A preview
     // requested right after this desk's own save is already based on the new head and stays.
