@@ -171,9 +171,20 @@ def _result(res: "publish.PublishResult", app: Optional["App"] = None) -> Respon
 
 
 def _closures(items: Any) -> List[Closure]:
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise HTTPError(400, "closures must be a list.")
+    out: List[Closure] = []
     try:
-        return [Closure(c["room"], datetime.fromisoformat(c["start"]), datetime.fromisoformat(c["end"]),
-                        c.get("reason", "")) for c in items or []]
+        for c in items:
+            if not isinstance(c, dict) or not isinstance(c.get("room"), str):
+                raise HTTPError(400, "Each closure needs a room, a start and an end.")
+            out.append(Closure(c["room"], datetime.fromisoformat(c["start"]), datetime.fromisoformat(c["end"]),
+                               str(c.get("reason", ""))))
+        return out
+    except HTTPError:
+        raise
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPError(400, f"Each closure needs a room, a start and an end ({exc}).")
 
@@ -194,10 +205,14 @@ def _changes(items: Any, confirm: Any) -> List["publish.ManualChange"]:
                 title = str(n.get("title") or "").strip()
                 if not title:
                     raise HTTPError(400, "A new talk needs a title.")
+                raw_demand = n.get("demand")
+                if raw_demand not in (None, ""):
+                    if not isinstance(raw_demand, int) or isinstance(raw_demand, bool) or raw_demand < 1:
+                        raise HTTPError(400, "A new talk's demand must be a whole number of at least 1.")
                 new = Session(str(n.get("guid") or f"added-{secrets.token_hex(4)}"), title[:300], str(n["room"]),
                               datetime.fromisoformat(n["start"]), datetime.fromisoformat(n["end"]),
-                              demand=int(n["demand"]) if n.get("demand") not in (None, "") else None,
-                              demand_kind="given" if n.get("demand") not in (None, "") else None,
+                              demand=raw_demand if raw_demand not in (None, "") else None,
+                              demand_kind="given" if raw_demand not in (None, "") else None,
                               track=n.get("track") or None)
             out.append(publish.ManualChange(
                 str(c.get("kind")), c.get("guid"), c.get("to_room") or None,
@@ -220,9 +235,21 @@ def _preview(app: "App", req: Request) -> Response:
         elif body.get("restore_rev") is not None:
             p = publish.preview_restore(app.store, ev, int(body["restore_rev"]), app.store.event_time(ev))
         else:
-            p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), body.get("demands") or {},
-                                        app.store.event_time(ev), body.get("notice_override_reason") or None,
-                                        reopen=[str(r) for r in body.get("reopen") or []])
+            demands = body.get("demands") or {}
+            if not isinstance(demands, dict):
+                raise HTTPError(400, "demands must be an object.")
+            for g, v in demands.items():
+                if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+                    raise HTTPError(400, f"Demand for {g} must be a whole number of at least 1.")
+            reopen = body.get("reopen") or []
+            if not isinstance(reopen, list) or not all(isinstance(r, str) for r in reopen):
+                raise HTTPError(400, "reopen must be a list of room IDs.")
+            override = body.get("notice_override_reason")
+            if override is not None:
+                if not isinstance(override, str) or not override.strip():
+                    raise HTTPError(422, "Notice override reason cannot be empty.")
+            p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), demands,
+                                        app.store.event_time(ev), override, reopen=reopen)
     except KeyError as exc:
         raise HTTPError(404, f"Unknown event or session: {exc}")
     except ValueError as exc:

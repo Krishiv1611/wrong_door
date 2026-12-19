@@ -122,6 +122,10 @@ class PublishResult:
 # ---------------------------------------------------------------- inputs and serialisation
 
 
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def event_settings(store: Store, event_id: str) -> rules.EventSettings:
     e = store.event(event_id)
     return rules.EventSettings(
@@ -139,13 +143,12 @@ def update_settings(store: Store, event_id: str, changes: Mapping[str, Any], act
     """Event name, notice minutes and assumed-demand % (K9). Recorded as a revision so history shows it."""
     current = event_settings(store, event_id)
     name = str(changes.get("name", current.name))[:120]
-    try:
-        notice = int(changes.get("notice_min", current.notice_min))
-        pct = int(changes.get("assumed_demand_pct", current.assumed_demand_pct))
-    except (TypeError, ValueError):
+    notice = changes["notice_min"] if "notice_min" in changes else current.notice_min
+    pct = changes["assumed_demand_pct"] if "assumed_demand_pct" in changes else current.assumed_demand_pct
+    if not _is_strict_int(notice) or not _is_strict_int(pct):
         return PublishResult("rejected", None, "Notice minutes and demand % must be whole numbers.")
-    if not 0 <= notice <= 120 or not 10 <= pct <= 100:
-        return PublishResult("rejected", None, "Notice must be 0-120 minutes and assumed demand 10-100%.")
+    if not 0 <= notice <= 120 or not 1 <= pct <= 100:
+        return PublishResult("rejected", None, "Notice must be 0-120 minutes and assumed demand 1-100%.")
     said = []
     if name != current.name:
         said.append(f"name '{name}'")
@@ -177,13 +180,15 @@ def update_rooms(store: Store, event_id: str, edits: Sequence[Mapping[str, Any]]
         if rid not in rooms:
             return PublishResult("rejected", None, f"Unknown room {rid!r}.")
         r = rooms[rid]
-        seats = e.get("seats", r.seats)
-        try:
-            seats = None if seats in (None, "") else int(seats)
-        except (TypeError, ValueError):
+        raw_seats = e.get("seats", r.seats)
+        if raw_seats in (None, ""):
+            seats = None
+        elif not _is_strict_int(raw_seats):
             return PublishResult("rejected", None, f"Seats for {rid} must be a whole number.")
-        if seats is not None and seats <= 0:
-            return PublishResult("rejected", None, f"Seats for {rid} must be above zero.")
+        elif raw_seats < 0:
+            return PublishResult("rejected", None, f"Seats for {rid} must be 0 or more.")
+        else:
+            seats = raw_seats
         rooms[rid] = replace(r, seats=seats, label=str(e.get("label") or r.label)[:80],
                              has_screen=bool(e.get("has_screen", r.has_screen)))
     draft = replace(head.snapshot, rooms=rooms)
@@ -310,16 +315,48 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
     """Plan a repair on top of the current head: drop the closures of ``reopen`` rooms and add ``closures``,
     in one preview, so a second change never publishes a half-finished plan. Publishes nothing."""
     head = store.head(event_id)
+    if notice_override_reason is not None and not str(notice_override_reason).strip():
+        raise ValueError("Notice override reason cannot be empty.")
+    override = str(notice_override_reason).strip() if notice_override_reason is not None else None
     sessions = dict(head.snapshot.sessions)
     for guid, demand in demands.items():
         if guid not in sessions:
             raise KeyError(f"unknown session {guid}")
-        sessions[guid] = replace(sessions[guid], demand=int(demand), demand_kind="given")
-    base = replace(head.snapshot, sessions=sessions)
+        if not _is_strict_int(demand) or demand < 1:
+            raise ValueError(f"Demand for {guid} must be a whole number of at least 1.")
+        sessions[guid] = replace(sessions[guid], demand=demand, demand_kind="given")
+    expected_tz = store.event_tz(event_id)
+    expected_offset = now.utcoffset() if now.tzinfo is not None else None
+    if sessions:
+        first_s = next(iter(sessions.values()))
+        if first_s.start.tzinfo is not None:
+            expected_offset = first_s.start.utcoffset()
+    _ = expected_tz
+    closed_rooms = {c.room for c in head.closures}
     reopened = set(reopen)
-    all_closures = tuple(c for c in head.closures if c.room not in reopened) + tuple(closures)
+    for r in sorted(reopened):
+        if r not in closed_rooms:
+            raise ValueError(f"Room {r!r} has no closure to reopen.")
+    kept_closures = [c for c in head.closures if c.room not in reopened]
+    seen_closures = {(c.room, c.start, c.end) for c in kept_closures}
+    for c in closures:
+        if c.room not in head.snapshot.rooms:
+            raise ValueError(f"Unknown room {c.room!r}.")
+        if c.start.tzinfo is None or c.end.tzinfo is None:
+            raise ValueError("Closure times must include a UTC offset.")
+        if expected_offset is not None and (
+                c.start.utcoffset() != expected_offset or c.end.utcoffset() != expected_offset):
+            raise ValueError("Closure times must use the event's UTC offset.")
+        if c.end <= c.start:
+            raise ValueError("Closure end must be after start.")
+        key = (c.room, c.start, c.end)
+        if key in seen_closures:
+            raise ValueError(f"Duplicate closure for {c.room}.")
+        seen_closures.add(key)
+    base = replace(head.snapshot, sessions=sessions)
+    all_closures = tuple(kept_closures) + tuple(closures)
     settings = event_settings(store, event_id)
-    notice = 0 if notice_override_reason else settings.notice_min
+    notice = 0 if override else settings.notice_min
     outcome = repair(base, all_closures, now, notice_min=notice, assumed_pct=settings.assumed_demand_pct)
     draft = base
     if outcome.kind in PUBLISHABLE:
@@ -329,8 +366,8 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
     affected = _affected(base, all_closures, outcome, settings.assumed_demand_pct)
     inputs = {"kind": "closure", "closures": closures_to_list(all_closures), "reopen": sorted(reopened),
               "pct": settings.assumed_demand_pct,
-              "demands": {g: int(d) for g, d in sorted(demands.items())}, "notice": notice,
-              "override": notice_override_reason or None}
+              "demands": {g: d for g, d in sorted(demands.items())}, "notice": notice,
+              "override": override}
     p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs),
                 now, outcome, draft, all_closures, affected)
     _save_preview(store, event_id, p, inputs)

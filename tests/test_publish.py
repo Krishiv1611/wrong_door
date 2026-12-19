@@ -120,6 +120,16 @@ class PublishTests(unittest.TestCase):
         self.assertEqual((res.kind, res.revision), ("ok", 2))
         self.assertEqual(self.store.head(self.event).snapshot.sessions[GO].status, "held")
 
+    def test_domain_rejects_reversed_closure(self):
+        from wrongdoor.model import Closure
+        with self.assertRaises(ValueError):
+            preview_closure(self.store, self.event, [Closure(A, t("11:00"), t("10:30"))], {}, t("10:20"))
+        with self.assertRaises(ValueError):
+            preview_closure(self.store, self.event, [Closure(A, t("10:30"), t("10:30"))], {}, t("10:20"))
+        with self.assertRaises(ValueError):
+            preview_closure(self.store, self.event, [Closure("NOPE", t("10:30"), t("11:00"))], {}, t("10:20"))
+        self.assertEqual(self.store.head(self.event).number, 1)
+
 
 class PublishHttpTests(unittest.TestCase):
     def setUp(self):
@@ -166,6 +176,59 @@ class PublishHttpTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as ctx:
             app.check_auth(route, remote)
         self.assertEqual(ctx.exception.status, 403)
+
+    def test_bad_preview_inputs(self):
+        hdr = self.live.operator_headers()
+        base_c = {"room": A, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"}
+        cases = [
+            ("reversed", f"/api/events/{self.event}/preview",
+             {"closures": [{"room": A, "start": "2025-02-01T11:00:00+01:00", "end": "2025-02-01T10:30:00+01:00"}]}),
+            ("equal", f"/api/events/{self.event}/preview",
+             {"closures": [{"room": A, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T10:30:00+01:00"}]}),
+            ("unknown_room", f"/api/events/{self.event}/preview",
+             {"closures": [{"room": "NOPE", "start": base_c["start"], "end": base_c["end"]}]}),
+            ("naive", f"/api/events/{self.event}/preview",
+             {"closures": [{"room": A, "start": "2025-02-01T10:30:00", "end": "2025-02-01T11:00:00"}]}),
+            ("wrong_offset", f"/api/events/{self.event}/preview",
+             {"closures": [{"room": A, "start": "2025-02-01T10:30:00+02:00", "end": "2025-02-01T11:00:00+02:00"}]}),
+            ("duplicate_closure", f"/api/events/{self.event}/preview",
+             {"closures": [base_c, base_c]}),
+            ("bool_demand", f"/api/events/{self.event}/preview", {"closures": [base_c], "demands": {GO: True}}),
+            ("float_demand", f"/api/events/{self.event}/preview", {"closures": [base_c], "demands": {GO: 2.5}}),
+            ("str_demand", f"/api/events/{self.event}/preview", {"closures": [base_c], "demands": {GO: "5"}}),
+            ("zero_demand", f"/api/events/{self.event}/preview", {"closures": [base_c], "demands": {GO: 0}}),
+            ("blank_override", f"/api/events/{self.event}/preview",
+             {"closures": [base_c], "notice_override_reason": "   "}),
+            ("unknown_reopen", f"/api/events/{self.event}/preview", {"closures": [], "reopen": [A]}),
+            ("bool_seats", f"/api/events/{self.event}/rooms", {"rooms": [{"id": A, "seats": True}]}),
+            ("neg_seats", f"/api/events/{self.event}/rooms", {"rooms": [{"id": A, "seats": -1}]}),
+            ("bool_notice", f"/api/events/{self.event}/settings", {"notice_min": True}),
+            ("high_notice", f"/api/events/{self.event}/settings", {"notice_min": 121}),
+            ("zero_pct", f"/api/events/{self.event}/settings", {"assumed_demand_pct": 0}),
+            ("high_pct", f"/api/events/{self.event}/settings", {"assumed_demand_pct": 101}),
+        ]
+        for label, path, body in cases:
+            st, res = self.live.json("POST", path, body, headers=hdr)
+            self.assertIn(st, (400, 422), (label, st, res))
+        self.assertEqual(self.live.store.head(self.event).number, 1)
+
+    def test_reopen_only_is_allowed(self):
+        hdr = self.live.operator_headers()
+        _, prev = self.live.json("POST", f"/api/events/{self.event}/preview", self.body(), headers=hdr)
+        self.assertEqual(self.live.json("POST", f"/api/events/{self.event}/publish",
+                                        {"preview_id": prev["id"], "idem_key": "c1"}, headers=hdr)[0], 200)
+        st, reopen = self.live.json("POST", f"/api/events/{self.event}/preview",
+                                    {"closures": [], "reopen": [A]}, headers=hdr)
+        self.assertEqual(st, 200, reopen)
+        self.assertEqual(reopen["outcome"]["kind"], "plan_minimal")
+
+    def test_touching_intervals_are_fine(self):
+        hdr = self.live.operator_headers()
+        st, res = self.live.json("POST", f"/api/events/{self.event}/preview", {"closures": [
+            {"room": A, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"},
+            {"room": A, "start": "2025-02-01T11:00:00+01:00", "end": "2025-02-01T11:30:00+01:00"},
+        ]}, headers=hdr)
+        self.assertEqual(st, 200, res)
 
 
 if __name__ == "__main__":
