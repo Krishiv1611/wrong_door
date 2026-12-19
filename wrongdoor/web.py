@@ -1037,6 +1037,82 @@ def _policy(app: "App", req: Request) -> Response:
     })
 
 
+def _history_event_id(app: "App", requested: Optional[str]) -> Optional[str]:
+    if requested:
+        try:
+            app.store.event(requested)
+            return requested
+        except KeyError:
+            return None
+    for e in app.store.list_events():
+        if e["kind"] == "historical-real":
+            return e["id"]
+    return None
+
+
+def _history_ticket_lookup(app: "App", req: Request):
+    from wrongdoor import history
+
+    ev = _history_event_id(app, req.query.get("e"))
+    if ev is None:
+        return None, None, "No historical event found."
+    room = req.query.get("room", "").strip()
+    day_s = req.query.get("day", "").strip()
+    hhmm = req.query.get("time", "").strip()
+    title = req.query.get("title", "").strip()
+    if not (room and day_s and hhmm and title):
+        return ev, None, None
+    try:
+        day = date.fromisoformat(day_s)
+    except ValueError:
+        return ev, None, "Use YYYY-MM-DD for day."
+    if not re.fullmatch(r"\d{2}:\d{2}", hhmm):
+        return ev, None, "Use HH:MM for time."
+    ans = history.old_ticket_answer(app.store, ev, room, day, hhmm, title)
+    if ans is None:
+        return ev, None, "No matching talk found in that room, day and time."
+    return ev, ans, None
+
+
+def _history_ticket_page(app: "App", req: Request) -> Response:
+    """Try an old ticket from FOSDEM 2025's real schedule history."""
+    from wrongdoor import history
+
+    ev, ans, err = _history_ticket_lookup(app, req)
+    if ans is not None:
+        result_html = (
+            f'<p class="answer">{esc(ans.answer_line)}</p>'
+            f'<p class="note">Old ticket: {esc(ans.title)} · {esc(ans.old_room)} · {esc(ans.old_start[:16])}</p>'
+        )
+    elif err:
+        result_html = f'<p class="answer">{esc(err)}</p>'
+    else:
+        result_html = ""
+    page = templates.render("history_ticket.html", {
+        "event_id": esc(ev or ""),
+        "room": esc(req.query.get("room", "AW1.121")),
+        "day": esc(req.query.get("day", "2025-02-01")),
+        "time": esc(req.query.get("time", "14:00")),
+        "title": esc(req.query.get("title", "Nextcloud")),
+        "result": result_html,
+        "source": esc(history.HISTORY_SOURCE),
+    })
+    return html_response(200, page)
+
+
+def _history_ticket_json(app: "App", req: Request) -> Response:
+    """JSON answer for trying an old FOSDEM 2025 ticket."""
+    from dataclasses import asdict
+
+    ev, ans, err = _history_ticket_lookup(app, req)
+    if ev is None:
+        raise HTTPError(404, err or "No historical event found.")
+    if ans is None:
+        status = 400 if err and ("YYYY-MM-DD" in err or "HH:MM" in err) else 404
+        raise HTTPError(status, err or "No matching talk found.")
+    return json_response(200, asdict(ans))
+
+
 ROUTES: List[Route] = [
     Route("GET", "/api/health", _health, "public", True),
     Route("GET", "/sign", _page("sign.html"), "public", True),
@@ -1084,6 +1160,8 @@ ROUTES: List[Route] = [
     Route("PUT", "/api/events/{event}/setup", _setup_route, "operator", False),
     Route("POST", "/api/events/{event}/go-live", _go_live, "operator", False),
     Route("GET", "/door/{event}/{door}", _door_page, "public", True),
+    Route("GET", "/history/ticket", _history_ticket_page, "public", True),
+    Route("GET", "/api/history/ticket", _history_ticket_json, "public", True),
 ]
 
 

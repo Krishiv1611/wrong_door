@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 from wrongdoor.model import Schedule
 from wrongdoor.schedule import schedule_from_dict
@@ -13,6 +14,16 @@ from wrongdoor.store import Revision
 DATA = Path(__file__).resolve().parent / "data" / "fosdem2025"
 HISTORY_EVENT = "fosdem2025-history"
 HISTORY_NAME = "FOSDEM 2025 history (real 30 Jan → final changes)"
+HISTORY_SOURCE = "FOSDEM 2025: schedule of 30 Jan 09:56 UTC vs final schedule (archive.fosdem.org)"
+
+
+@dataclass(frozen=True)
+class TicketAnswer:
+    title: str
+    old_room: str
+    old_start: str
+    answer_line: str
+    source: str
 
 
 def load_schedule(name: str) -> Schedule:
@@ -40,3 +51,37 @@ def create_history_event(store) -> str:
         raise RuntimeError(f"Scenario H could not publish A: {res.reason}")
     store.set_replay_now(ev, datetime(2025, 2, 1, 13, 55, tzinfo=tz))  # the Nextcloud old ticket's moment
     return ev
+
+
+def old_ticket_answer(store, event_id: str, room: str, day: date, hhmm: str,
+                      title_part: str) -> Optional[TicketAnswer]:
+    """Answer what the door sign would say 5 minutes before an old ticket's scheduled start (C5)."""
+    from wrongdoor import views
+
+    revs = store.revisions(event_id)
+    room_key = room.strip().casefold()
+    title_key = title_part.strip().casefold()
+    hhmm_key = hhmm.strip()
+    match = None
+    for rev in revs:
+        for s in rev.snapshot.sessions.values():
+            if (s.status != "removed" and s.room.casefold() == room_key and s.start.date() == day
+                    and s.start.strftime("%H:%M") == hhmm_key and title_key in s.title.casefold()):
+                match = s
+                break
+        if match is not None:
+            break
+    if match is None:
+        return None
+    arrival = match.start - timedelta(minutes=5)
+    card = views.door_card_full(revs, match.room, 1, day, now=arrival)
+    redir = next((r for r in card.redirects if r.guid == match.guid), None)
+    if redir is not None:
+        line = views.redirect_text(redir, day)
+    else:
+        here = next((x for x in card.here if x.guid == match.guid), None)
+        if here is not None and here.status == "held":
+            line = f"{here.title} · on hold · check the desk"
+        else:
+            line = f"{match.title} is in {match.room} · {hhmm_key}"
+    return TicketAnswer(match.title, match.room, match.start.isoformat(), line, HISTORY_SOURCE)

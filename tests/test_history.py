@@ -58,6 +58,23 @@ class HistoryTests(unittest.TestCase):
         from wrongdoor.views import redirect_text, Redirect
         self.assertNotIn("cancel", redirect_text(Redirect(guid, "x", None, None, "not_listed")).lower())
 
+    def test_nextcloud_bof_old_ticket(self):
+        import tempfile
+        from pathlib import Path
+        from wrongdoor.history import create_history_event, old_ticket_answer
+        from wrongdoor.store import Store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
+            ev = create_history_event(store)
+            ans = old_ticket_answer(store, ev, "AW1.121", SAT, "14:00", "Nextcloud")
+            self.assertIsNotNone(ans)
+            self.assertIn("H.3244", ans.answer_line)
+            self.assertIn("17:00", ans.answer_line)
+            self.assertIn("30 Jan", ans.source)
+            self.assertIn("final schedule", ans.source)
+            self.assertIn("archive.fosdem.org", ans.source)
+
 
 if __name__ == "__main__":
     unittest.main()

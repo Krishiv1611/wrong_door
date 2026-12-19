@@ -344,6 +344,23 @@ class SheetAndAttendeeTests(unittest.TestCase):
             self.assertIn(f"Talk {i:02d}", html)
         self.assertEqual(self.live.request("GET", f"/door/{ev}/NOPE")[0], 404)
 
+    def test_history_ticket_page_and_json(self):
+        from wrongdoor.history import create_history_event
+
+        ev = create_history_event(self.live.store)
+        q = f"e={ev}&room=AW1.121&day=2025-02-01&time=14:00&title=Nextcloud"
+        st, body, _ = self.live.request("GET", f"/history/ticket?{q}")
+        self.assertEqual(st, 200)
+        html = body.decode("utf-8")
+        self.assertIn("H.3244", html)
+        self.assertIn("17:00", html)
+        self.assertIn("archive.fosdem.org", html)
+        self.assertNotIn("drill-steps", html)
+        jst, data = self.live.json("GET", f"/api/history/ticket?{q}")
+        self.assertEqual(jst, 200, data)
+        self.assertIn("H.3244", data["answer_line"])
+        self.assertIn("17:00", data["answer_line"])
+
 
 class VolunteerTests(unittest.TestCase):
     def setUp(self):

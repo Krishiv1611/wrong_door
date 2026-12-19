@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try an old FOSDEM ticket · Wrong Door</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="attendee">
+<main>
+  <h1>Try an old FOSDEM ticket</h1>
+  <p class="note">See what the door sign would have told someone arriving 5 minutes before their printed start time.</p>
+  <form action="/history/ticket" method="get">
+    <input type="hidden" name="e" value="$event_id">
+    <label for="room">Room on old ticket</label>
+    <input id="room" name="room" value="$room" placeholder="AW1.121" required>
+    <label for="day">Day (YYYY-MM-DD)</label>
+    <input id="day" name="day" value="$day" placeholder="2025-02-01" required>
+    <label for="time">Start time (HH:MM)</label>
+    <input id="time" name="time" value="$time" placeholder="14:00" required>
+    <label for="title">Part of the talk title</label>
+    <input id="title" name="title" value="$title" placeholder="Nextcloud" required>
+    <button type="submit">Show door sign line</button>
+  </form>
+  $result
+  <p class="note">Source: $source</p>
+</main>
+</body>
+</html>

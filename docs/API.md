@@ -37,6 +37,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/volunteer-link` | operator | no | A volunteer link with a fresh token |
 | `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
+| `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `GET` | `/api/policy` | public | yes | Timing rules shared by the server and every sign client |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen covered or switched off |
@@ -45,6 +46,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/desk` | public | no | A page of the app |
 | `GET` | `/door/{event}/{door}` | public | yes | Public event-scoped door page listing every line for that door and day |
 | `GET` | `/find` | public | yes | Attendee search by title, earlier title, old room or link code |
+| `GET` | `/history/ticket` | public | yes | Try an old ticket from FOSDEM 2025's real schedule history |
 | `GET` | `/pair` | public | yes | A page of the app |
 | `GET` | `/print/{event}/{sheet}` | operator | no | The printable sheet: room and directions first, sheet ID/code and link at the bottom |
 | `GET` | `/report/{event}` | operator | no | The incident report (HTML, downloadable) |
