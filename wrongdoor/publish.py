@@ -212,7 +212,8 @@ def _inputs_hash(base: Schedule, base_rev: int, inputs: Mapping[str, Any]) -> st
 def outcome_to_dict(o: RepairOutcome) -> Dict[str, Any]:
     return {"kind": o.kind, "moves": [m.__dict__ for m in o.moves], "tie_break_checked": o.tie_break_checked,
             "searched_to_k": o.searched_to_k, "explanation": list(o.explanation),
-            "needs_decision": list(o.needs_decision)}
+            "needs_decision": list(o.needs_decision),
+            "needs_seats_rooms": list(o.needs_decision) if o.kind == "needs_seats" else []}
 
 
 def outcome_from_dict(d: Dict[str, Any]) -> RepairOutcome:

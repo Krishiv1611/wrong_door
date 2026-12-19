@@ -30,7 +30,7 @@ from wrongdoor.model import Closure, Room, Schedule, Session
 from wrongdoor.schedule import assumed_demand, may_move, overlaps, validate
 
 OUTCOME_KINDS = ("plan_minimal", "plan_unproven", "no_plan_within_k", "impossible", "inconclusive",
-                 "needs_decision")
+                 "needs_decision", "needs_seats")
 MAX_SOLUTIONS = 200
 
 
@@ -196,9 +196,17 @@ def _repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min:
     if blocked:
         return _needs_decision(s, closures, now, notice_min, max_moves, time_limit_s, clock, p, blocked)
 
-    # 2. A displaced session with no eligible room at all: impossible, proven without searching.
+    # 2. A displaced session with no eligible room at all: missing data asks for seats, never claims impossible.
     for g in displaced:
         if not p.eligible_ignoring_occupants(g):
+            missing = _unknown_seat_rooms(p, [g])
+            if p.demand[g] is None or missing:
+                if not missing:
+                    missing = [p.live[g].room]
+                rooms_txt = ", ".join(missing)
+                msg = (f"Enter seats for {rooms_txt} (and/or a seat need for {p.live[g].title}) "
+                       "— the planner can't rule them in or out.")
+                return RepairOutcome("needs_seats", (), False, 0, (msg,), tuple(missing))
             return RepairOutcome("impossible", (), False, 0, tuple(_no_room_reason(p, g)), ())
 
     # 3. Iterative deepening.
@@ -225,9 +233,36 @@ def _repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min:
 
     movable_count = len(p.movable)
     if movable_count <= max_moves:
+        missing = _unknown_seat_rooms(p, displaced)
+        if missing:
+            rooms_txt = ", ".join(missing)
+            msg = f"Enter seats for {rooms_txt} — the planner can't rule them in or out."
+            return RepairOutcome("needs_seats", (), False, max_moves, (msg,), tuple(missing))
         return RepairOutcome("impossible", (), False, max_moves, tuple(_exhausted_reasons(p, displaced)), ())
     return RepairOutcome("no_plan_within_k", (), False, max_moves,
                          (f"No plan moves {max_moves} or fewer talks. Larger plans were not searched.",), ())
+
+
+def _unknown_seat_rooms(p: _Planner, guids: Sequence[str]) -> List[str]:
+    missing: Set[str] = set()
+    for g in guids:
+        x = p.live[g]
+        if p.demand[g] is None and x.room in p.s.rooms and p.s.rooms[x.room].seats is None:
+            missing.add(x.room)
+        for r in p.rooms:
+            if r.seats is None and x.needs <= r.tags and p.room_open(r.id, x):
+                missing.add(r.id)
+    return sorted(missing)
+
+
+def _ruled_out_text(k: int) -> str:
+    if k <= 1:
+        return f"{k} move{'s' if k != 1 else ''}; no plan with fewer moves exists under these rules."
+    nums = [str(i) for i in range(1, k)]
+    joined = nums[0] if len(nums) == 1 else (
+        f"{nums[0]} or {nums[1]}" if len(nums) == 2 else ", ".join(nums[:-1]) + f" or {nums[-1]}")
+    word = "move" if k == 2 else "moves"
+    return f"{k} moves; No plan with {joined} {word} exists under these rules."
 
 
 def _plan(p: _Planner, solutions: List[Dict[str, Optional[str]]], k: int, checked: bool) -> RepairOutcome:
@@ -250,7 +285,9 @@ def _plan(p: _Planner, solutions: List[Dict[str, Optional[str]]], k: int, checke
     moves = tuple(Move(g, p.live[g].room, best[g]) for g in order)
     lines = [f"{p.live[m.guid].title} → {m.to_room} ({rooms[m.to_room].seats} seats for {p.demand[m.guid]})"
              for m in moves]
-    lines.append(f"{k} move{'s' if k != 1 else ''}; no plan with fewer moves exists under these rules.")
+    lines.append(_ruled_out_text(k))
+    if not checked:
+        lines.append("Fewest moves proven; the best seat margin among equal plans was not checked in time.")
     return RepairOutcome("plan_minimal", moves, checked, k, tuple(lines), ())
 
 
