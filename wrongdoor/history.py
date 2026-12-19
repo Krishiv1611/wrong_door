@@ -35,7 +35,7 @@ def create_history_event(store) -> str:
     before = datetime(2025, 1, 31, 12, 0, tzinfo=tz)
     ev = store.create_event("historical-real", load_schedule("J"), before, name=HISTORY_NAME)
     p, _ = preview_reimport(store, ev, export_frab(load_schedule("A"), {"title": "FOSDEM 2025"}), "frab", before)
-    res = publish(store, ev, p.id, "history-a", "history-a", "fosdem", before)
+    res = publish(store, ev, p.id, "history-a", "history-a", "fosdem", before, ack_diff_hash=p.diff_hash)
     if res.kind != "ok":
         raise RuntimeError(f"Scenario H could not publish A: {res.reason}")
     store.set_replay_now(ev, datetime(2025, 2, 1, 13, 55, tzinfo=tz))  # the Nextcloud old ticket's moment

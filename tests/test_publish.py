@@ -293,6 +293,60 @@ class PublishHttpTests(unittest.TestCase):
         self.assertEqual((st, res["kind"]), (409, "conflict"), res)
         self.assertEqual(self.live.store.head(self.event).number, 1)
 
+    def _make_rehearsal(self, name="My Conf"):
+        from wrongdoor import delivery
+        sample, now = load_sample()
+        ev = self.live.store.create_event("rehearsal", sample, now, name=name)
+        delivery.bind_door(self.live.store, ev, A, kind="device")
+        delivery.create_sheet(self.live.store, ev, A, 1, 0.0)
+        delivery.create_pairing_code(self.live.store, ev, "door", A)
+        delivery.create_volunteer_token(self.live.store, ev)
+        return ev
+
+    def test_go_live_makes_fresh_event(self):
+        hdr = self.live.operator_headers()
+        reh = self._make_rehearsal("Autumn Conf")
+        _, prev = self.live.json("POST", f"/api/events/{reh}/preview", self.body(), headers=hdr)
+        self.live.json("POST", f"/api/events/{reh}/publish", {"preview_id": prev["id"], "idem_key": "r"}, headers=hdr)
+        st, res = self.live.json("POST", f"/api/events/{reh}/go-live", {"confirm_name": "Autumn Conf"}, headers=hdr)
+        self.assertEqual(st, 200, res)
+        live_ev = res["event_id"]
+        self.assertNotEqual(live_ev, reh)
+        info = self.live.store.event(live_ev)
+        self.assertEqual((info["kind"], info["replay_now"], info["name"]), ("live", None, "Autumn Conf"))
+        self.assertEqual(self.live.store.head(live_ev).closures, self.live.store.head(reh).closures)
+        self.assertEqual(self.live.store.event(reh)["kind"], "rehearsal")
+        _, state = self.live.json("GET", f"/api/events/{live_ev}/state", headers=hdr)
+        self.assertEqual(state["mode"], "live")
+        _, rstate = self.live.json("GET", f"/api/events/{reh}/state", headers=hdr)
+        self.assertEqual(rstate["mode"], "rehearsal")
+
+    def test_go_live_needs_exact_name(self):
+        hdr = self.live.operator_headers()
+        reh = self._make_rehearsal("Autumn Conf")
+        st, _ = self.live.json("POST", f"/api/events/{reh}/go-live", {"confirm_name": "autumn conf"}, headers=hdr)
+        self.assertEqual(st, 422)
+        st2, _ = self.live.json("POST", f"/api/events/{reh}/go-live", {"confirm_name": ""}, headers=hdr)
+        self.assertEqual(st2, 422)
+
+    def test_live_event_has_no_old_bindings(self):
+        hdr = self.live.operator_headers()
+        reh = self._make_rehearsal("Autumn Conf")
+        _, res = self.live.json("POST", f"/api/events/{reh}/go-live", {"confirm_name": "Autumn Conf"}, headers=hdr)
+        live_ev = res["event_id"]
+        with self.live.store.read() as conn:
+            for tbl in ("bindings", "sheets", "pairing_codes", "volunteer_tokens"):
+                cnt = conn.execute(f"SELECT COUNT(*) FROM {tbl} WHERE event_id=?", (live_ev,)).fetchone()[0]
+                self.assertEqual(cnt, 0, tbl)
+
+    def test_go_live_refused_from_sandbox(self):
+        hdr = self.live.operator_headers()
+        name = self.live.store.event(self.event)["name"]
+        st, _ = self.live.json("POST", f"/api/events/{self.event}/go-live", {"confirm_name": name}, headers=hdr)
+        self.assertIn(st, (403, 409, 422))
+        _, state = self.live.json("GET", f"/api/events/{self.event}/state", headers=hdr)
+        self.assertEqual(state["mode"], "sandbox")
+
 
 if __name__ == "__main__":
     unittest.main()

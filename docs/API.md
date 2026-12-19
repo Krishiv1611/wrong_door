@@ -16,6 +16,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/import` | operator | no | Import schedule.xml or the CSV template as a new event |
 | `POST` | `/api/events/{event}/clock` | operator | no | Advance a replay or rehearsal clock |
 | `GET` | `/api/events/{event}/drill` | operator | no | The guided drill's checks, computed from real state |
+| `POST` | `/api/events/{event}/go-live` | operator | no | Create a fresh live event from a rehearsal after exact name confirmation |
 | `POST` | `/api/events/{event}/hold` | operator | no | Put a talk on hold: its directions are withdrawn until released |
 | `GET` | `/api/events/{event}/invariants` | operator | no | Structural health checks for an event |
 | `POST` | `/api/events/{event}/pairing-code` | operator | no | A one-time 6-digit code to pair a phone or tablet |

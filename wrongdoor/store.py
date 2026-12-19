@@ -298,14 +298,18 @@ class Store:
     # ------------------------------------------------------------ events and revisions
 
     def create_event(self, kind: str, schedule: Schedule, replay_now: Optional[datetime],
-                     name: str = "") -> str:
+                     name: str = "", closures: Sequence[Closure] = (),
+                     notice_min: Optional[int] = None, assumed_demand_pct: Optional[int] = None,
+                     reason: str = "event created", actor: str = "desk") -> str:
         event_id = "ev_" + secrets.token_hex(6)
         with self.transaction() as conn:
             conn.execute(
-                "INSERT INTO events (id, kind, name, replay_now, created_at, head) VALUES (?, ?, ?, ?, ?, 0)",
-                (event_id, kind, name, replay_now.isoformat() if replay_now else None, utc_now()))
-            self.append_revision(conn, event_id, schedule, (), parent=None, source="create",
-                                 reason="event created", actor="desk", idem_key=None, request_digest=None)
+                "INSERT INTO events (id, kind, name, replay_now, created_at, head, notice_min, assumed_demand_pct) "
+                "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+                (event_id, kind, name, replay_now.isoformat() if replay_now else None, utc_now(),
+                 notice_min, assumed_demand_pct))
+            self.append_revision(conn, event_id, schedule, closures, parent=None, source="create",
+                                 reason=reason, actor=actor, idem_key=None, request_digest=None)
         return event_id
 
     def append_revision(self, conn: sqlite3.Connection, event_id: str, snapshot: Schedule,

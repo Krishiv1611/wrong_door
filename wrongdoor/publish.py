@@ -848,3 +848,19 @@ def release(store: Store, event_id: str, guid: str, actor: str, idem_key: str, n
         return PublishResult("rejected", None, f"{problems[0].message}. Plan a repair for it first.")
     return _write(store, event_id, head.number, draft, head.closures, "release", f"{x.title} released",
                   actor, idem_key, digest)
+
+
+def go_live(store: Store, event_id: str, confirm_name: str, actor: str) -> str:
+    """Create a fresh live event from a rehearsal's head snapshot and closures; no old bindings or paper (B8)."""
+    info = store.event(event_id)
+    if info["kind"] != "rehearsal":
+        raise PermissionError("Only a rehearsal event can go live.")
+    expected = info["name"] or ""
+    if not isinstance(confirm_name, str) or confirm_name != expected:
+        raise ValueError(f"Type the exact event name {expected!r} to go live.")
+    head = store.head(event_id)
+    return store.create_event(
+        "live", head.snapshot, None, name=expected, closures=head.closures,
+        notice_min=info["notice_min"], assumed_demand_pct=info["assumed_demand_pct"],
+        reason=f"went live from rehearsal {event_id}", actor=actor,
+    )

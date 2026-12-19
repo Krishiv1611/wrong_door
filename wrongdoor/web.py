@@ -323,6 +323,13 @@ SCENARIO_LABELS = {
     "live": "Live event",
     "rehearsal": "Your schedule · rehearsal clock (advance it by hand)",
 }
+EVENT_MODES = {
+    "rehearsal": "rehearsal",
+    "live": "live",
+    "simulated-incident": "sandbox",
+    "teaching": "sandbox",
+    "historical-real": "history",
+}
 
 
 def _offset_text(when: datetime) -> str:
@@ -375,7 +382,8 @@ def _state(app: "App", req: Request) -> Response:
     notice_min = rules.NOTICE_MIN if info["notice_min"] is None else info["notice_min"]
     assumed_pct = rules.ASSUMED_DEMAND_PCT if info["assumed_demand_pct"] is None else info["assumed_demand_pct"]
     return json_response(200, {
-        "event": ev, "name": info["name"], "head": head.number, "replay_now": info["replay_now"],
+        "event": ev, "name": info["name"], "mode": EVENT_MODES.get(info["kind"], info["kind"]),
+        "head": head.number, "replay_now": info["replay_now"],
         "event_time": now.isoformat(), "event_day": now.date().isoformat(),
         "utc_offset": _offset_text(now), "closures": [
             {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
@@ -817,6 +825,19 @@ def _setup_route(app: "App", req: Request) -> Response:
     return _result(res, app)
 
 
+def _go_live(app: "App", req: Request) -> Response:
+    """Create a fresh live event from a rehearsal after exact name confirmation."""
+    ev = req.params["event"]
+    body = req.json()
+    try:
+        new_ev = publish.go_live(app.store, ev, body.get("confirm_name", ""), "desk")
+    except PermissionError as exc:
+        raise HTTPError(409, str(exc))
+    except ValueError as exc:
+        raise HTTPError(422, str(exc))
+    return json_response(200, {"event_id": new_ev, "mode": "live"})
+
+
 def _invariants(app: "App", req: Request) -> Response:
     """Structural health checks for an event."""
     from wrongdoor.store import check_invariants
@@ -924,6 +945,7 @@ ROUTES: List[Route] = [
     Route("GET", "/api/doors/{event}/{door}/preview", _door_preview, "operator", False),
     Route("GET", "/api/policy", _policy, "public", True),
     Route("PUT", "/api/events/{event}/setup", _setup_route, "operator", False),
+    Route("POST", "/api/events/{event}/go-live", _go_live, "operator", False),
 ]
 
 
