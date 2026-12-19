@@ -192,7 +192,27 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-if (ev && door && binding && token) {
+export function renderRecordedCard(record) {
+  if (!record || !record.card) { return; }
+  last = { ...record, eventTimeMs: parseMs(record.event_time), at: performance.now() };
+  lastOkAt = performance.now();
+  needFresh = false;
+  connectFailed = false;
+  render();
+}
+
+const replayFile = params.get("replay");
+if (replayFile) {
+  fetch(replayFile, { cache: "no-store" })
+    .then((res) => res.json())
+    .then((data) => {
+      const rec = Array.isArray(data)
+        ? (data.find((f) => (!door || f.door === door)) || data[0])
+        : data;
+      renderRecordedCard(rec);
+    })
+    .catch(() => { el("door").textContent = "Could not load replay file."; });
+} else if (ev && door && binding && token) {
   poll();
   setInterval(render, 1000);
 } else {

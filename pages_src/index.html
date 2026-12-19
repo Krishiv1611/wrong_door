@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wrong Door · Endurance</title>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body>
+<header>
+  <h1><span class="mark" aria-hidden="true">↱</span> Wrong Door · Endurance</h1>
+  <p>Code Olympics Winter 2026 · The sign remembers which wrong room you were told to visit.</p>
+</header>
+<main>
+  <nav aria-label="Snapshot sections">
+    <a href="replay.html">Door-sign replay</a>
+    <a href="demo/site/index.html">Attendee site snapshot</a>
+    <a href="demo/report.html">Incident report</a>
+    <a href="history/index.html">64-ticket real history</a>
+    <a href="evidence/index.html">Evidence files</a>
+  </nav>
+
+  <section class="card">
+    <h2>Two people at one door</h2>
+    <p>Two attendees walk up to <strong>UD2.218A</strong> holding different versions of the schedule: one expects <strong>The state of Go</strong> (moved there in update 2, now back in <strong>UD2.120</strong>); the other expects <strong>Spegel</strong> (originally there, now in <strong>UB5.132</strong>). Wrong Door keeps both directions on the same sign and keeps the incident open until every screen catches up and every outdated paper sheet is removed.</p>
+    <p>
+      <a class="btn primary" href="https://github.com/Krishiv1611/wrong_door/releases/latest">Download release ZIP</a>
+      <a class="btn" href="https://github.com/Krishiv1611/wrong_door">View repository</a>
+    </p>
+    <pre>git clone https://github.com/Krishiv1611/wrong_door
+cd wrong_door
+python -m wrongdoor</pre>
+  </section>
+
+  <section class="card">
+    <h2>Real vs simulated</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Item</th><th scope="col">Kind</th></tr></thead>
+        <tbody>
+          <tr><td>FOSDEM 2025 rooms, talks, times and capacities</td><td><span class="badge ok">Real</span> (CC BY 2.0 BE)</td></tr>
+          <tr><td>30 Jan → final FOSDEM 2025 schedule history (64 tickets)</td><td><span class="badge ok">Real</span> (archive.fosdem.org capture vs final)</td></tr>
+          <tr><td>Closed room (UD2.120) and per-talk seat demand in the drill</td><td><span class="badge sim">Simulated</span></td></tr>
+          <tr><td>Replay cards on this website</td><td><span class="badge sim">Recorded snapshot · no server</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Recorded evidence</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Check</th><th scope="col">Recorded result</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>
+          <tr><td>Old-ticket benchmark (Wrong Door)</td><td><!-- claim:benchmark#details.counts.wrong_door.correct --><!-- /claim --> of <!-- claim:benchmark#details.rows --><!-- /claim --> correct (<!-- claim:benchmark#details.counts.wrong_door.direct --><!-- /claim --> at the door)</td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
+          <tr><td>Now-and-next door sign baseline</td><td><!-- claim:benchmark#details.counts.current_only.correct --><!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing --><!-- /claim --> missing</td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
+          <tr><td>FOSDEM Saturday closure sweep (CS01)</td><td><!-- claim:sweep#details.denominator --><!-- /claim --> room-slot closures, <!-- claim:sweep#details.invalid_plans --><!-- /claim --> invalid plans</td><td><a href="evidence/sweep.json">sweep.json</a></td></tr>
+          <tr><td>Oracle sequences (SEQ01)</td><td><!-- claim:sequences#details.seq01_agreed --><!-- /claim --> of <!-- claim:sequences#details.seq01_seeds --><!-- /claim --> seeds agree</td><td><a href="evidence/sequences.json">sequences.json</a></td></tr>
+          <tr><td>Crash drills (50 seeded runs)</td><td><!-- claim:drills#counts.passed --><!-- /claim --> of <!-- claim:drills#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/drills.json">drills.json</a></td></tr>
+          <tr><td>Unit and HTTP tests</td><td><!-- claim:unit#counts.passed --><!-- /claim --> of <!-- claim:unit#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/unit.json">unit.json</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Desk screenshots</h2>
+    <div class="imgs">
+      <img src="img/desk-1366.png" alt="Wrong Door desk at 1366px showing selected sign UD2.218A and remaining old sheet">
+      <img src="img/desk-390.png" alt="Wrong Door desk stacked for a 390px mobile screen">
+    </div>
+  </section>
+</main>
+<footer>$footer</footer>
+</body>
+</html>

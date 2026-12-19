@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign replay · Wrong Door</title>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body>
+<header>
+  <h1><span class="mark" aria-hidden="true">↱</span> Door-sign replay</h1>
+  <p>Replay of recorded cards · no server</p>
+</header>
+<main>
+  <nav><a href="index.html">Back to overview</a><a href="demo/report.html">Incident report</a></nav>
+  <section class="card">
+    <p><span class="badge sim">Replay of recorded cards · no server</span> Step through the exact cards captured from the deterministic HTTP E17 drill.</p>
+    <div class="controls" role="group" aria-label="Drill steps" id="steps"></div>
+    <div class="controls">
+      <label for="door-sel">Door <select id="door-sel"></select></label>
+    </div>
+    <div class="sign-box" id="replay-sign">
+      <header><h1 id="door">—</h1><p id="meta"></p></header>
+      <div id="unavailable" class="sign-banner" hidden></div>
+      <div class="sign-body">
+        <div id="now"></div>
+        <div id="directions"></div>
+        <p id="stale" hidden></p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>$footer</footer>
+<script id="replay-data" type="application/json">$replay_json</script>
+<script type="module">
+import { renderRecordedCard } from "./static/sign.js";
+
+let frames = [];
+try {
+  const res = await fetch("./replay/e17.json");
+  if (res.ok) { frames = await res.json(); }
+} catch (err) {
+  frames = [];
+}
+if (!frames.length) {
+  frames = JSON.parse(document.getElementById("replay-data").textContent || "[]");
+}
+
+const steps = [...new Set(frames.map((f) => f.step))].sort((a, b) => a - b);
+const doors = [...new Set(frames.map((f) => f.door))].sort();
+let curStep = steps[steps.length - 1] || 1;
+let curDoor = doors.includes("UD2.218A") ? "UD2.218A" : (doors[0] || "");
+
+const sel = document.getElementById("door-sel");
+sel.replaceChildren(...doors.map((d) => new Option(d, d)));
+sel.value = curDoor;
+
+const bar = document.getElementById("steps");
+function draw() {
+  for (const btn of bar.querySelectorAll("button")) {
+    btn.setAttribute("aria-pressed", String(Number(btn.dataset.step) === curStep));
+  }
+  const f = frames.find((x) => x.step === curStep && x.door === curDoor);
+  if (f) { renderRecordedCard(f); }
+}
+for (const s of steps) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.dataset.step = String(s);
+  btn.textContent = `Step ${s}`;
+  btn.addEventListener("click", () => { curStep = s; draw(); });
+  bar.append(btn);
+}
+sel.addEventListener("change", () => { curDoor = sel.value; draw(); });
+draw();
+</script>
+</body>
+</html>

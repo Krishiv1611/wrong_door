@@ -817,6 +817,35 @@ class BrowserE17(unittest.TestCase):
                     continue
                 self.assertIn("same times", text, f"{item['title']}: {text!r}")
 
+    def test_replay_page_steps(self):
+        import functools
+        import http.server
+        import threading
+        from tools.build_pages import build_pages
+
+        out = Path(self.tmp.name) / "_pages"
+        build_pages(out_dir=out, allow_dirty=True, allow_missing_evidence=True)
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(out))
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            page = self.page
+            api_hits = []
+            page.on("request", lambda req: api_hits.append(req.url) if "/api/" in req.url else None)
+            page.goto(f"http://127.0.0.1:{port}/replay.html")
+            expect(page.locator("#door")).to_contain_text("UD2.218A", timeout=5000)
+            expect(page.locator("#directions")).to_contain_text("The state of Go", timeout=5000)
+            expect(page.locator("#directions")).to_contain_text("UD2.120")
+            expect(page.locator("#directions")).to_contain_text("Spegel")
+            expect(page.locator("#directions")).to_contain_text("UB5.132")
+            page.get_by_role("button", name="Step 3").click()
+            expect(page.locator("#meta")).to_contain_text("Update 2")
+            self.assertEqual(api_hits, [])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

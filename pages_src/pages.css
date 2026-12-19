@@ -1,0 +1,45 @@
+:root {
+  --ink: #122638;
+  --sign: #0b3774;
+  --action: #0748ac;
+  --caution: #ffdc52;
+  --confirmed: #126348;
+  --bg: #f4f7f9;
+  --line: #cbd5de;
+  --muted: #536576;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+header { background: var(--ink); color: #fff; padding: 1.25rem 1.5rem; }
+header h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+header p { margin: 0; color: #dbe7f6; }
+.mark { color: var(--caution); }
+main { max-width: 1080px; margin: 0 auto; padding: 1.25rem 1.5rem; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+nav a, .btn {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0.45rem 0.9rem;
+  border-radius: 5px; background: #fff; border: 1px solid var(--line); color: var(--action);
+  text-decoration: none; font-weight: 600;
+}
+nav a:hover, .btn:hover { background: #e8eff8; }
+.btn.primary { background: var(--action); border-color: var(--action); color: #fff; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; margin: 1rem 0; }
+.imgs { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; align-items: start; }
+.imgs img { width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+@media (max-width: 780px) { .imgs { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table-wrap { overflow-x: auto; }
+.badge { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.8rem; font-weight: 700; }
+.badge.sim { background: var(--caution); color: var(--ink); }
+.badge.ok { background: #d3f3e4; color: var(--confirmed); }
+.sign-box { background: var(--sign); color: #fff; border-radius: 10px; overflow: hidden; margin-top: 0.75rem; }
+.sign-box header { background: var(--sign); border-bottom: 1px solid rgba(255,255,255,0.28); padding: 0.85rem 1.2rem; }
+.sign-banner { background: var(--caution); color: var(--ink); padding: 0.5rem 1.2rem; font-weight: 700; }
+.sign-body { padding: 0.85rem 1.2rem; }
+.sign-body p { margin: 0.35rem 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin: 0.75rem 0; }
+button { font: inherit; min-height: 44px; padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); cursor: pointer; font-weight: 600; }
+button[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: #fff; }
+pre { background: #eef2f6; padding: 0.75rem 1rem; border-radius: 6px; overflow-x: auto; }
+footer { max-width: 1080px; margin: 0 auto; padding: 1rem 1.5rem 2rem; color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); }

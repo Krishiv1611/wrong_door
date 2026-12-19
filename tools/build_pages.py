@@ -1,0 +1,254 @@
+"""Build the static GitHub Pages snapshot in _pages/ using only Wrong Door's own code paths (E8)."""
+from __future__ import annotations
+
+import argparse
+import html
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from tools.fill_claims import MARK, lookup, shown  # noqa: E402
+from wrongdoor import benchmark, drillscript, history, views  # noqa: E402
+from wrongdoor.store import Store  # noqa: E402
+from wrongdoor.verify import git_state  # noqa: E402
+
+
+def _footer(commit: str, built_at: str) -> str:
+    return (f"Commit {html.escape(commit)} · Built {html.escape(built_at)} · "
+            "The app runs offline on your own laptop; this site is a static snapshot.")
+
+
+def _history_html(footer: str) -> str:
+    res = benchmark.run_benchmark()
+    j, a = history.load_history()
+    revs = [j, a]
+    spec = json.loads((history.DATA / "expected_answers.json").read_text(encoding="utf-8"))
+    rows_html: List[str] = []
+    for row, item in zip(res.rows, spec["rows"]):
+        arrive = datetime.fromisoformat(item["arrive_at"])
+        day = datetime.fromisoformat(item["old_start"]).date()
+        card = views.door_card(revs, item["old_room"], 1, day, now=arrive)
+        line = next((r for r in card.redirects if r.guid == row.guid), None)
+        session_track = j.snapshot.sessions[row.guid].track if row.guid in j.snapshot.sessions else None
+        group = next((g for g in card.grouped if g.track == session_track), None)
+        if line is not None:
+            vis = views.redirect_text(line, day)
+        elif group is not None and item["expected"]["state"] == "go_to":
+            vis = f"The {group.track} devroom is now in {group.to_room}" + (" · same times" if group.same_times else "")
+        else:
+            ans = [x for x in views.attendee_lookup(revs, row.guid, 1, arrive) if x.guid == row.guid]
+            vis = views.answer_text(ans[0]) if ans else "—"
+        verdicts = " · ".join(f"{s}: {row.outcomes[s]}" for s in benchmark.SYSTEMS)
+        rows_html.append(
+            '<tr class="hist-row">'
+            f"<td>{html.escape(row.title)}</td>"
+            f"<td>{html.escape(row.old_room)} · {html.escape(item['old_start'][11:16])}</td>"
+            f"<td>{html.escape(vis)}</td>"
+            f"<td>{html.escape(verdicts)}</td>"
+            "</tr>"
+        )
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>64-ticket real history · Wrong Door</title>'
+        '<link rel="stylesheet" href="../pages.css"></head><body>'
+        '<header><h1><span class="mark" aria-hidden="true">↱</span> 64-ticket real history</h1>'
+        f'<p>{html.escape(history.HISTORY_SOURCE)}</p></header>'
+        '<main><nav><a href="../index.html">Back to overview</a>'
+        '<a href="../replay.html">Door-sign replay</a></nav>'
+        '<section class="card"><div class="table-wrap"><table>'
+        '<thead><tr><th>Talk</th><th>Old ticket</th><th>Visible sign line</th><th>System verdicts</th></tr></thead>'
+        f'<tbody>{"".join(rows_html)}</tbody></table></div></section></main>'
+        f'<footer>{footer}</footer></body></html>\n'
+    )
+
+
+def _evidence_index(ev_dir: Path, footer: str) -> str:
+    rows = []
+    for path in sorted(ev_dir.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        counts = data.get("counts", {})
+        summary = f"{counts.get('passed', 0)}/{counts.get('automated', 0)} passed"
+        sim = "yes" if data.get("simulated") else "no"
+        rows.append(
+            "<tr>"
+            f'<td><a href="{html.escape(path.name)}">{html.escape(data.get("section", path.stem))}</a></td>'
+            f"<td>{html.escape(str(data.get('commit', 'unknown'))[:10])}</td>"
+            f"<td>{html.escape(str(data.get('date_utc', '')))}</td>"
+            f"<td>{html.escape(summary)}</td>"
+            f"<td>{sim}</td>"
+            "</tr>"
+        )
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Evidence files · Wrong Door</title>'
+        '<link rel="stylesheet" href="../pages.css"></head><body>'
+        '<header><h1><span class="mark" aria-hidden="true">↱</span> Evidence files</h1>'
+        '<p>Stamped JSON outputs recorded by verify --full --record</p></header>'
+        '<main><nav><a href="../index.html">Back to overview</a></nav>'
+        '<section class="card"><div class="table-wrap"><table>'
+        '<thead><tr><th>Section</th><th>Commit</th><th>Date (UTC)</th><th>Counts</th><th>Simulated</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table></div></section></main>'
+        f'<footer>{footer}</footer></body></html>\n'
+    )
+
+
+def _fill_claim_markers(text: str) -> str:
+    return MARK.sub(lambda m: m.group(1) + shown(lookup(m.group(2), m.group(3))) + m.group(5), text)
+
+
+def _rewrite_report(raw: str, footer: str) -> str:
+    # Make stylesheet relative and append footer without loopback URLs.
+    raw = raw.replace('href="/static/styles.css"', 'href="../static/styles.css"')
+    note = f'<footer><p>{footer}</p></footer></body>'
+    return raw.replace("</body>", note, 1) if "</body>" in raw else raw + note
+
+
+def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
+                allow_dirty: bool = False, allow_missing_evidence: bool = False) -> Dict[str, Any]:
+    root = repo or ROOT
+    g = git_state(root)
+    if not allow_dirty and (g.commit is None or g.dirty is not False):
+        raise SystemExit("build_pages needs a clean, committed git tree.")
+    ev_src = root / "evidence"
+    if not allow_missing_evidence and not (ev_src / "benchmark.json").is_file():
+        raise SystemExit("build_pages needs recorded evidence/*.json.")
+    out = out_dir or (root / "_pages")
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True, exist_ok=True)
+    built_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    commit_label = (g.commit or "unknown")[:10]
+    footer = _footer(commit_label, built_at)
+
+    # 1. Run the deterministic E17 drill and capture real frames, report, static site, and secret values to scan.
+    frames: List[Dict[str, Any]] = []
+    drill_secrets: List[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        data_dir = Path(tmp) / "data"
+        buf = io.StringIO()
+        ok = drillscript.run(data_dir, buf, frames=frames)
+        if not ok:
+            raise RuntimeError("drillscript.run failed while building Pages")
+        store = Store.open(data_dir / "wrongdoor.db")
+        ev = next(e["id"] for e in store.list_events() if e["kind"] == "simulated-incident")
+        revs = store.revisions(ev)
+        views.render_static_site(revs, 1, out / "demo" / "site", None)
+        # Wrap static site label note.
+        site_index = out / "demo" / "site" / "index.html"
+        if site_index.is_file():
+            s_txt = site_index.read_text(encoding="utf-8")
+            note = ('<p><strong>Snapshot of a simulated incident on the real FOSDEM 2025 schedule.</strong></p>'
+                    f'<footer><p>{footer}</p></footer></body>')
+            site_index.write_text(s_txt.replace("</body>", note, 1), encoding="utf-8")
+        raw_report = (data_dir / "report.html").read_text(encoding="utf-8")
+        (out / "demo" / "report.html").write_text(_rewrite_report(raw_report, footer), encoding="utf-8")
+        op_key = store.get_setting("operator_key")
+        if op_key:
+            drill_secrets.append(op_key)
+        with store.read() as conn:
+            for r in conn.execute("SELECT check_code FROM sheets").fetchall():
+                drill_secrets.append(r["check_code"])
+
+    # 2. Replay frames & static assets.
+    (out / "replay").mkdir(parents=True, exist_ok=True)
+    replay_json = json.dumps(frames, ensure_ascii=False)
+    (out / "replay" / "e17.json").write_text(replay_json, encoding="utf-8")
+    (out / "static").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(root / "wrongdoor" / "static" / "sign.js", out / "static" / "sign.js")
+    shutil.copy2(root / "wrongdoor" / "static" / "styles.css", out / "static" / "styles.css")
+    shutil.copy2(root / "pages_src" / "pages.css", out / "pages.css")
+
+    # 3. Copy desk screenshots.
+    (out / "img").mkdir(parents=True, exist_ok=True)
+    for name in ("desk-1366.png", "desk-390.png"):
+        src = root / "docs" / "img" / name
+        if src.is_file():
+            shutil.copy2(src, out / "img" / name)
+
+    # 4. Evidence copy + index.
+    (out / "evidence").mkdir(parents=True, exist_ok=True)
+    for path in sorted(ev_src.glob("*.json")):
+        shutil.copy2(path, out / "evidence" / path.name)
+    (out / "evidence" / "index.html").write_text(_evidence_index(out / "evidence", footer), encoding="utf-8")
+
+    # 5. History page (64 rows).
+    (out / "history").mkdir(parents=True, exist_ok=True)
+    (out / "history" / "index.html").write_text(_history_html(footer), encoding="utf-8")
+
+    # 6. Landing page & replay page.
+    idx_tpl = (root / "pages_src" / "index.html").read_text(encoding="utf-8")
+    idx_html = _fill_claim_markers(idx_tpl).replace("$footer", footer)
+    (out / "index.html").write_text(idx_html, encoding="utf-8")
+
+    rep_tpl = (root / "pages_src" / "replay.html").read_text(encoding="utf-8")
+    safe_replay_json = replay_json.replace("</", "<\\/")
+    (out / "replay.html").write_text(
+        rep_tpl.replace("$footer", footer).replace("$replay_json", safe_replay_json),
+        encoding="utf-8",
+    )
+
+    # 7. Jekyll bypass marker.
+    (out / ".nojekyll").write_text("", encoding="utf-8")
+    return {"out": out, "secrets": drill_secrets, "frames": len(frames)}
+
+
+def publish_pages(out_dir: Path, repo: Path = ROOT) -> None:
+    """Push _pages/ contents to gh-pages using a temporary git worktree (team-authorized only)."""
+    g = git_state(repo)
+    if g.commit is None or g.dirty is not False:
+        raise SystemExit("Refusing to publish Pages from a dirty git tree.")
+    if not (repo / "evidence" / "benchmark.json").is_file():
+        raise SystemExit("Refusing to publish Pages without recorded evidence.")
+    with tempfile.TemporaryDirectory() as tmp:
+        wt = Path(tmp) / "gh-pages"
+        exists = subprocess.run(["git", "-C", str(repo), "show-ref", "--verify", "--quiet", "refs/heads/gh-pages"])
+        if exists.returncode == 0:
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", str(wt), "gh-pages"], check=True)
+        else:
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "--orphan", "-b", "gh-pages", str(wt)],
+                           check=True)
+        try:
+            for item in wt.iterdir():
+                if item.name == ".git":
+                    continue
+                if item.is_dir():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+            shutil.copytree(out_dir, wt, dirs_exist_ok=True)
+            subprocess.run(["git", "-C", str(wt), "add", "-A"], check=True)
+            diff = subprocess.run(["git", "-C", str(wt), "diff", "--cached", "--quiet"])
+            if diff.returncode != 0:
+                subprocess.run(["git", "-C", str(wt), "commit", "-m", f"pages: snapshot at {g.commit[:7]}"], check=True)
+                subprocess.run(["git", "-C", str(wt), "push", "origin", "gh-pages"], check=True)
+        finally:
+            subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(wt)], check=False)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", default="_pages")
+    ap.add_argument("--allow-dirty", action="store_true")
+    ap.add_argument("--publish", action="store_true")
+    args = ap.parse_args()
+    out = Path(args.out)
+    res = build_pages(out_dir=out, allow_dirty=args.allow_dirty)
+    print(f"wrote {res['out']} ({res['frames']} replay frames)")
+    if args.publish:
+        publish_pages(out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
