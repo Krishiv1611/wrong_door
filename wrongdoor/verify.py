@@ -221,8 +221,11 @@ def _sequences(full: bool) -> SectionResult:
     sec = _run_tests("sequences", SECTION_TESTS["sequences"])
     if not (ROOT / "tests").is_dir():
         return sec
-    from tests.naive_desk import run_baseline
-    from tests.sequences import run_sequence
+    # The tests package is loaded by name, like every other section: the product never imports it.
+    import importlib
+
+    run_baseline = importlib.import_module("tests.naive_desk").run_baseline
+    run_sequence = importlib.import_module("tests.sequences").run_sequence
 
     seeds = range(1000 if full else 100)
     agreed = sum(1 for s in seeds if not (lambda r: r.disagreements or r.invariant_errors)(run_sequence(s)))

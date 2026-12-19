@@ -42,6 +42,14 @@ class WalkingSkeletonTests(unittest.TestCase):
         bad = f"/api/doors/{self.event}/{B}/card?binding={self.binding}&token=wrong"
         self.assertEqual(self.live.json("GET", bad)[0], 403)
 
+    def test_D01_old_link_gets_403(self):
+        """Re-pairing a door must cut its old link off entirely: no card, and nothing it sends counts."""
+        b1, t1 = delivery.bind_door(self.live.store, self.event, B)
+        old = f"/api/doors/{self.event}/{B}/card?binding={b1}&token={t1}"
+        self.assertEqual(self.live.json("GET", old)[0], 200)
+        delivery.bind_door(self.live.store, self.event, B)
+        self.assertEqual(self.live.json("GET", old)[0], 403)
+
     def test_sign_page_served(self):
         status, body, headers = self.live.request("GET", "/sign")
         self.assertEqual(status, 200)

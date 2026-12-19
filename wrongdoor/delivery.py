@@ -104,9 +104,9 @@ def bind_door(store: Store, event_id: str, door: str) -> Tuple[str, str]:
 
 
 def door_token_ok(store: Store, event_id: str, door: str, binding_id: str, token: str) -> bool:
-    """True when the token belongs to this binding for this event and door (active or not)."""
+    """True only when the token belongs to the door's CURRENT pairing (D01: a re-paired door's old link gets 403)."""
     with store.read() as conn:
-        row = conn.execute("SELECT token_hash FROM bindings WHERE id=? AND event_id=? AND door=?",
+        row = conn.execute("SELECT token_hash FROM bindings WHERE id=? AND event_id=? AND door=? AND active=1",
                            (binding_id, event_id, door)).fetchone()
     return row is not None and hmac.compare_digest(row["token_hash"], _hash_token(token))
 
