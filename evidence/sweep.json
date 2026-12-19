@@ -6,63 +6,81 @@
     "--record"
   ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+  "commit": "4cefa904278a0a26b92140123276b0151762b001",
   "counts": {
     "automated": 455,
     "failed": 0,
     "first_failure": null,
     "passed": 455,
     "required_skips": 0,
-    "seconds": 563.1385358000407,
+    "seconds": 473.4723126000026,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T11:33:37+00:00",
+  "date_utc": "2026-12-19T14:31:52+00:00",
   "details": {
+    "baselines": {
+      "greedy": {
+        "invalid": 0,
+        "more_moves": 0,
+        "plans": 219
+      },
+      "largest_room_first": {
+        "invalid": 0,
+        "more_moves": 0,
+        "plans": 219
+      },
+      "wrong_door": {
+        "invalid": 0,
+        "plans": 246
+      }
+    },
     "denominator": 455,
     "invalid_plans": 0,
-    "max_s": 2.3069,
+    "max_s": 2.1605,
     "moves_hist": {
       "1": 156,
       "2": 60,
       "3": 23,
       "4": 5,
-      "5": 1,
       "6": 2
     },
     "nondeterministic": [
-      "UA2.118 15:30: no_plan_within_k, no_plan_within_k, inconclusive",
-      "H.1301 16:00: inconclusive, no_plan_within_k, inconclusive",
-      "UD2.208 16:00: inconclusive, inconclusive, no_plan_within_k",
-      "H.3242 16:30: inconclusive, plan_minimal, plan_minimal",
-      "K.3.201 16:30: plan_minimal, plan_minimal, inconclusive"
+      "UA2.114 15:00: inconclusive, no_plan_within_k, no_plan_within_k",
+      "UB5.230 15:00: no_plan_within_k, no_plan_within_k, inconclusive"
     ],
     "outcomes": {
       "impossible": 10,
-      "inconclusive": 57,
+      "inconclusive": 47,
       "needs_decision": 109,
-      "no_plan_within_k": 32,
-      "plan_minimal": 247
+      "no_plan_within_k": 43,
+      "plan_minimal": 246
     },
-    "p50_s": 0.101,
-    "p95_s": 2.0924,
+    "p50_s": 0.0355,
+    "p95_s": 2.0867,
+    "replan": {
+      "beyond_bound": 7,
+      "ok": true,
+      "plans": 246,
+      "proven_minimal": 246,
+      "reproved": 239,
+      "valid": 246
+    },
     "scope": "all cases",
     "simulated": "closures and demand are simulated on the real schedule",
     "variable_cases": [
-      "UA2.118 15:30: no_plan_within_k, no_plan_within_k, inconclusive",
-      "H.1301 16:00: inconclusive, no_plan_within_k, inconclusive",
-      "UD2.208 16:00: inconclusive, inconclusive, no_plan_within_k",
-      "H.3242 16:30: inconclusive, plan_minimal, plan_minimal",
-      "K.3.201 16:30: plan_minimal, plan_minimal, inconclusive"
-    ]
+      "UA2.114 15:00: inconclusive, no_plan_within_k, no_plan_within_k",
+      "UB5.230 15:00: no_plan_within_k, no_plan_within_k, inconclusive"
+    ],
+    "variable_count": 2
   },
   "dirty": false,
   "git_after": {
-    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "commit": "4cefa904278a0a26b92140123276b0151762b001",
     "dirty": false
   },
   "git_before": {
-    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "commit": "4cefa904278a0a26b92140123276b0151762b001",
     "dirty": false
   },
   "ok": true,
