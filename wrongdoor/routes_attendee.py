@@ -8,7 +8,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, TYPE_CHECKING
 from urllib.parse import urlencode, urlsplit
 
-from wrongdoor import templates, views
+from wrongdoor import qr, templates, views
 from wrongdoor.httpbase import HTTPError, Request, Response, html_response, json_response, path_url
 from wrongdoor.templates import esc
 
@@ -151,6 +151,9 @@ def _print_sheet(app: "App", req: Request) -> Response:
     generated = f"{now.strftime('%a %d %b %H:%M')} (event time)"
     link_line = (f"All talks for this door: {door_url}" if door_url
                  else "Ask at the information desk for other talks.")
+    # A phone can open the door page from the paper too (J6); only for an address a phone can reach.
+    code_url = door_url.encode("utf-8") if door_url else b""
+    qr_html = f'<div class="qr">{qr.svg(code_url)}</div>' if door_url and len(code_url) <= qr.MAX_BYTES else ""
     chunks = [raw_lines[i:i + LINES_PER_SHEET_PAGE] for i in range(0, len(raw_lines), LINES_PER_SHEET_PAGE)] or [[]]
     total_pages = len(chunks)
     page_blocks = []
@@ -164,7 +167,7 @@ def _print_sheet(app: "App", req: Request) -> Response:
             f'<p class="room">{esc(label)}</p>'
             f'<p class="day">For {esc(day_txt)} only{esc(paging)}</p>'
             f'{lines_html}'
-            f'<div class="sheet-footer">'
+            f'<div class="sheet-footer">{qr_html}'
             f'<p class="sheet-id">{esc(sheet_id)}</p>'
             f'<p class="sheet-code">{esc(row["check_code"])}</p>'
             f'<p class="link">{esc(link_line)}</p>'

@@ -37,5 +37,5 @@ Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; th
 
 - **SOAK01 (6 hours overnight):** not run. (A 2-minute smoke run ran earlier; the updated `evaluate_soak` harness is ready.)
 - **O1 (outside organizer's real schedule):** not run.
-- **QR codes on printed sheets:** not built (requires third-party encoder; sheets print the reachable URL or staffed-desk text).
+- **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). Scanning a printed sheet with a real phone: not done yet (manual check H6).
 - **CI matrix re-run after Actions pause:** GitHub Actions is paused until the team re-enables it.
