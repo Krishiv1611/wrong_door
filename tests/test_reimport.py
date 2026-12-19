@@ -82,10 +82,26 @@ class ReimportTests(unittest.TestCase):
         self.assertEqual([(r.guid, r.to_room) for r in spegel.redirects], [("g-spegel", "H.3244")])
 
     def test_U08_fosdem_j_to_a(self):
-        data = Path(__file__).resolve().parent.parent / "wrongdoor" / "data" / "fosdem2025"
-        if not (data / "J.xml").exists():
-            self.skipTest("optional: FOSDEM J and A arrive with Task 27")
-        self.fail("replaced in Task 27")
+        from datetime import timedelta, timezone, datetime as dt
+
+        from wrongdoor.formats import export_frab
+        from wrongdoor.history import load_history
+        from wrongdoor.schedule import validate
+
+        j, a = load_history()
+        self.assertEqual((validate(j.snapshot), validate(a.snapshot)), ([], []))  # the precondition holds
+        tz = timezone(timedelta(hours=1))
+        ev = self.store.create_event("historical-real", j.snapshot, dt(2025, 1, 31, 12, 0, tzinfo=tz))
+        p, summary = preview_reimport(self.store, ev, export_frab(a.snapshot, {"title": "FOSDEM 2025"}), "frab",
+                                      dt(2025, 1, 31, 12, 0, tzinfo=tz))
+        self.assertEqual((len(summary.moved), len(summary.retimed), len(summary.added), len(summary.removed)),
+                         (31, 16, 34, 18))
+        self.assertEqual(len(set(summary.moved) & set(summary.retimed)), 1)
+        self.assertEqual(publish(self.store, ev, p.id, "u8", "d", "desk", dt(2025, 1, 31, 12, 0, tzinfo=tz)).kind, "ok")
+        card = door_card(self.store.revisions(ev), "AW1.121", 1, date(2025, 2, 1),
+                         now=dt(2025, 2, 1, 13, 55, tzinfo=tz))
+        r = next(r for r in card.redirects if r.guid == "300f8a08-5aea-5a74-81bf-7eca3dc24f9c")
+        self.assertEqual((r.to_room, r.to_start.strftime("%H:%M")), ("H.3244", "17:00"))
 
 
 class ReimportHttpTests(unittest.TestCase):

@@ -272,7 +272,8 @@ def _page(name: str) -> Callable[["App", Request], Response]:
 
 SCENARIO_LABELS = {
     "simulated-incident": "Real schedule · simulated incident",
-    "historical-real": "Real schedule history",
+    "historical-real": "Real FOSDEM 2025 history: the 30 January schedule, then the final one. "
+                       "Try UD2.208, AW1.121 or K.4.401",
     "teaching": "Teaching sandbox",
     "live": "Live event",
     "rehearsal": "Your schedule · rehearsal clock (advance it by hand)",
@@ -949,6 +950,9 @@ def ensure_sandbox(store: Store) -> Optional[str]:
         return None
     from wrongdoor.fixtures import load_sample
 
+    from wrongdoor.history import create_history_event
+
+    create_history_event(store)  # Scenario H: FOSDEM's real 30 Jan → final changes, for the old-ticket probe
     sample, now = load_sample()
     return store.create_event("simulated-incident", sample, now, name="FOSDEM 2025 (real schedule)")
 

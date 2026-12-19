@@ -35,7 +35,9 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "unit": ["tests.test_entrypoint", "tests.test_hygiene", "tests.test_rules", "tests.test_schedule",
              "tests.test_fixtures", "tests.test_store", "tests.test_repair", "tests.test_casebook",
              "tests.test_views", "tests.test_delivery", "tests.test_publish", "tests.test_web",
-             "tests.test_http_integration"],
+             "tests.test_http_integration", "tests.test_manual_changes", "tests.test_formats", "tests.test_reimport",
+             "tests.test_static_site"],
+    "history": ["tests.test_history", "tests.test_benchmark"],
     "differential": ["tests.test_repair_differential"],
     "drills": ["tests.test_drills"],
     "e17_http": ["tests.test_e17_http"],
@@ -43,7 +45,8 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "wording": ["tests.test_desk"],
     "sequences": ["tests.test_sequences"],
 }
-DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "load", "security", "wording"]
+DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "load",
+                    "security", "wording"]
 
 
 @dataclass(frozen=True)
@@ -197,6 +200,19 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
                          time.monotonic() - began, first, 0, details)
 
 
+def _benchmark() -> SectionResult:
+    """H06: the old-ticket benchmark, with every system's counts in the details (evidence, not just pass/fail)."""
+    from wrongdoor.benchmark import run_benchmark
+
+    began = time.monotonic()
+    res = run_benchmark()
+    wd = res.counts["wrong_door"]
+    first = next((f"{r.guid} {r.title}: {r.outcomes['wrong_door']}" for r in res.rows
+                  if r.outcomes["wrong_door"] != "correct"), None)
+    return SectionResult("benchmark", len(res.rows), wd["correct"], wd["wrong"] + wd["missing"], 0, 0,
+                         time.monotonic() - began, first, 0, {"rows": len(res.rows), "counts": res.counts})
+
+
 def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, quick: bool = False,
                load_seconds: Optional[float] = None) -> VerifyReport:
     chosen = list(sections or DEFAULT_SECTIONS)
@@ -206,7 +222,9 @@ def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, qui
     try:
         results = []
         for name in chosen:
-            if name == "load":
+            if name == "benchmark":
+                results.append(_benchmark())
+            elif name == "load":
                 secs = load_seconds or (5.0 if quick else 60.0 if full else 20.0)
                 results.append(_load_check(secs))
             elif name in SECTION_TESTS:
@@ -237,6 +255,10 @@ def print_report(report: VerifyReport, g: GitState) -> None:
             print(f"    load: {d['doors']} headless doors for {d['seconds']:g} s, {d['polls']} polls, "
                   f"p50 {d['p50_ms']} ms, p95 {d['p95_ms']} ms, errors {d['errors']} "
                   f"(on this machine: {d['machine']})")
+        if s.name == "benchmark" and s.details:
+            for system, c in s.details["counts"].items():
+                print(f"    {system}: correct {c['correct']} (at the door {c['direct']}), wrong {c['wrong']}, "
+                      f"missing {c['missing']} of {s.details['rows']}")
         if s.first_failure:
             print(f"    first failure: {s.first_failure}"[:300])
     print("RESULT: " + ("ok" if report.ok else "FAILED"))

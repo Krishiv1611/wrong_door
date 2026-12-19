@@ -323,8 +323,10 @@ def _apply(base: Schedule, changes: Sequence[ManualChange]) -> Tuple[Schedule, T
     return replace(base, sessions=sessions), tuple(problems)
 
 
-def _shortfalls(base: Schedule, draft: Schedule, unknown_counts: bool = True) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
-    """Talks that changed room, time or are new, in a room with too few (or, if unknown_counts, unknown) seats."""
+def _shortfalls(base: Schedule, draft: Schedule, unknown_counts: bool = True,
+                given_only: bool = False) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
+    """Talks that changed room, time or are new, in a room with too few (or, if unknown_counts, unknown) seats.
+    given_only: only talks with a given seat count (real replays are structural; assumed demand never warns)."""
     covered: Dict[str, Any] = {}
     lines = []
     for g, x in sorted(draft.sessions.items()):
@@ -332,6 +334,8 @@ def _shortfalls(base: Schedule, draft: Schedule, unknown_counts: bool = True) ->
             continue
         before = base.sessions.get(g)
         if before is not None and (before.room, before.start, before.end) == (x.room, x.start, x.end):
+            continue
+        if given_only and x.demand is None:
             continue
         room = draft.rooms.get(x.room)
         try:
@@ -437,7 +441,7 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
     had_ids = fmt == "frab" or res.summary.derived_ids == 0
     summary = reimport_summary(head.snapshot, draft, had_ids)
     violations = [v for v in validate(draft, head.closures) if v.code != "over_capacity"]
-    covered, short_lines = _shortfalls(head.snapshot, draft, unknown_counts=False)
+    covered, short_lines = _shortfalls(head.snapshot, draft, unknown_counts=False, given_only=True)
     moves = tuple(Move(g, head.snapshot.sessions[g].room, sessions[g].room) for g in summary.moved)
     counts = (f"{len(summary.moved)} moved · {len(summary.retimed)} retimed · {len(summary.added)} added · "
               f"{len(summary.removed)} removed")
