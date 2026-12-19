@@ -1,0 +1,23 @@
+{
+  "title": "Lose UD2.120 at 10:20; B misses the update; its printed sheet must be posted before the door counts",
+  "author": "worked example (not a held-out case)",
+  "schedule": "sample",
+  "now": "2025-02-01T10:20:00+01:00",
+  "steps": [
+    {"do": "pair", "doors": ["UD2.120", "UD2.218A", "UB5.132", "UA2.220"]},
+    {"do": "close", "room": "UD2.120", "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00",
+     "expect": {"kind": "plan_minimal", "moves": 3}, "publish": true},
+    {"do": "report", "doors": ["UD2.120", "UB5.132", "UA2.220"]},
+    {"expect": {"closed": false, "door": {"UD2.218A": {"covered": false,
+                                                         "lines_contain": ["Spegel? Go to UB5.132"]}}}},
+    {"do": "print", "door": "UD2.218A"},
+    {"expect": {"closed": false}},
+    {"do": "screen_off", "door": "UD2.218A"},
+    {"do": "sheet", "door": "UD2.218A", "action": "posted"},
+    {"expect": {"closed": true}},
+    {"do": "restart"},
+    {"expect": {"closed": false, "door": {"UD2.218A": {"paper": "current", "covered": true}}}},
+    {"do": "report", "doors": ["UD2.120", "UB5.132", "UA2.220"]},
+    {"expect": {"closed": true}}
+  ]
+}

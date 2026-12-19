@@ -23,8 +23,9 @@ def check_python(version_info: tuple[int, int]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wrongdoor", description="Wrong Door change desk")
-    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill"], default="serve",
-                        help="serve the desk (default), run the verify scorecard, or run the E17 drill")
+    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill", "heldout"], default="serve",
+                        help="serve the desk (default), run the verify scorecard, run the E17 drill, "
+                             "or run the sealed held-out cases in ./heldout")
     parser.add_argument("--version", action="version", version=f"wrongdoor {__version__}")
     parser.add_argument("--full", action="store_true", help="verify: also run the slow sections")
     parser.add_argument("--record", action="store_true", help="verify: write stamped evidence (clean tree only)")
@@ -48,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
 
         sections = args.sections.split(",") if args.sections else None
         return verify.main(args.full, args.record, args.quick, args.load_seconds, sections)
+    if args.command == "heldout":
+        from wrongdoor import heldout
+
+        return heldout.main(args.data_dir)  # --data-dir names the held-out folder (default ./heldout)
     if args.command == "drill":
         import tempfile
         from wrongdoor import drillscript
