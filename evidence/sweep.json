@@ -6,18 +6,18 @@
     "--record"
   ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "4cefa904278a0a26b92140123276b0151762b001",
+  "commit": "a8208036259afe0d40af16db82836b59e95c8621",
   "counts": {
     "automated": 455,
     "failed": 0,
     "first_failure": null,
     "passed": 455,
     "required_skips": 0,
-    "seconds": 473.4723126000026,
+    "seconds": 402.52372900000773,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T14:31:52+00:00",
+  "date_utc": "2026-12-19T16:59:41+00:00",
   "details": {
     "baselines": {
       "greedy": {
@@ -32,55 +32,50 @@
       },
       "wrong_door": {
         "invalid": 0,
-        "plans": 246
+        "plans": 250
       }
     },
     "denominator": 455,
     "invalid_plans": 0,
-    "max_s": 2.1605,
+    "max_s": 2.043,
     "moves_hist": {
       "1": 156,
       "2": 60,
       "3": 23,
       "4": 5,
+      "5": 4,
       "6": 2
     },
-    "nondeterministic": [
-      "UA2.114 15:00: inconclusive, no_plan_within_k, no_plan_within_k",
-      "UB5.230 15:00: no_plan_within_k, no_plan_within_k, inconclusive"
-    ],
+    "nondeterministic": [],
     "outcomes": {
       "impossible": 10,
-      "inconclusive": 47,
+      "inconclusive": 37,
       "needs_decision": 109,
-      "no_plan_within_k": 43,
-      "plan_minimal": 246
+      "no_plan_within_k": 49,
+      "plan_minimal": 250
     },
-    "p50_s": 0.0355,
-    "p95_s": 2.0867,
+    "p50_s": 0.0293,
+    "p95_s": 2.0249,
     "replan": {
-      "beyond_bound": 7,
+      "beyond_bound": 11,
       "ok": true,
-      "plans": 246,
-      "proven_minimal": 246,
+      "plans": 250,
+      "proven_minimal": 250,
       "reproved": 239,
-      "valid": 246
+      "valid": 250
     },
     "scope": "all cases",
     "simulated": "closures and demand are simulated on the real schedule",
-    "variable_cases": [
-      "UA2.114 15:00: inconclusive, no_plan_within_k, no_plan_within_k",
-      "UB5.230 15:00: no_plan_within_k, no_plan_within_k, inconclusive"
-    ],
-    "variable_count": 2
+    "variable_cases": [],
+    "variable_count": 0
   },
   "dirty": false,
   "git_after": {
-    "commit": "4cefa904278a0a26b92140123276b0151762b001",
+    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
     "dirty": false
   },
   "git_before": {
-    "commit": "4cefa904278a0a26b92140123276b0151762b001",
+    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
     "dirty": false
   },
   "ok": true,

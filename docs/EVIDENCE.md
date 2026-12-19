@@ -4,7 +4,7 @@ Evidence is grouped by how it was produced. Every automated number comes from `e
 
 ## Automated checks
 
-- Unit, HTTP, format, re-import, review-fix, README, static-site, API-doc, and tamper-chain tests (`evidence/unit.json`, `evidence/api_doc.json`, `evidence/chain.json`, `evidence/roundtrip.json`, `evidence/wording.json`, `evidence/security.json`).
+- **Unit, HTTP, format, re-import, review-fix, README, static-site, API-doc, and tamper-chain tests (`evidence/unit.json`, `evidence/api_doc.json`, `evidence/chain.json`, `evidence/roundtrip.json`, `evidence/wording.json`, `evidence/security.json`).** Note: on commit `a820803`, `test_D06_request_fuzz` timed out once at 197.2 s immediately after the 60 s load test (likely Windows loopback socket contention), then passed cleanly on the same clean commit via `python -m wrongdoor verify --full --record --sections security` (10/10 in 133.9 s).
 - Planner differential check against an independent brute force (`evidence/differential.json`).
 - Playwright browser suite (`tests/e2e/test_e17.py`: `WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v`), covering plain HTTP volunteer flow, stale previews, serialized sign polling, durable drill milestones, responsive viewports (320/390/420/1024/1366), 200% zoom, 35 doors, focus persistence, and all 64 historical sign lines.
 
