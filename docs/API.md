@@ -10,6 +10,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | Method | Path | Auth | LAN | What it does |
 |---|---|---|---|---|
 | `GET` | `/api/doors/{event}/{door}/card` | door | yes | The door's current card, recorded as issued to this sign |
+| `GET` | `/api/doors/{event}/{door}/preview` | operator | no | Read-only door card for previewing a door; records nothing |
 | `POST` | `/api/doors/{event}/{door}/receipt` | door | yes | The sign reports which card it rendered |
 | `GET` | `/api/events` | operator | no | List events, newest first |
 | `POST` | `/api/events/import` | operator | no | Import schedule.xml or the CSV template as a new event |
@@ -32,7 +33,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/events/{event}/state` | operator | no | Everything the desk shows: doors, screens, paper, incident, settings |
 | `POST` | `/api/events/{event}/static-site` | operator | no | Write the static attendee website folder |
 | `POST` | `/api/events/{event}/volunteer-link` | operator | no | A volunteer link with a fresh token |
-| `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall, except doors a real device is paired to (those show its state) |
+| `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen covered or switched off |

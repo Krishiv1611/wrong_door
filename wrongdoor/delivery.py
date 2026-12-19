@@ -26,6 +26,7 @@ from wrongdoor.store import Store, utc_now
 CHECK_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0, O, 1, I or L
 CHECK_LENGTH = 4
 SCREEN_KINDS = ("current", "behind", "no_contact", "waiting", "unassigned", "unknown_since_restart")
+WALL_EVENT_KINDS = ("simulated-incident", "teaching")
 
 _EPOCH = secrets.token_hex(8)
 
@@ -107,10 +108,16 @@ def bind_door(store: Store, event_id: str, door: str, kind: str = "device") -> O
     binding_id = "b_" + secrets.token_hex(6)
     token = secrets.token_urlsafe(24)
     with store.transaction() as conn:
-        if kind == "wall" and conn.execute(
-                "SELECT 1 FROM bindings WHERE event_id=? AND door=? AND active=1 AND kind='device'",
-                (event_id, door)).fetchone():
-            return None
+        if kind == "wall":
+            row = conn.execute("SELECT kind FROM events WHERE id=?", (event_id,)).fetchone()
+            if row is None:
+                raise KeyError(event_id)
+            if row["kind"] not in WALL_EVENT_KINDS:
+                raise PermissionError(f"Wall tiles cannot bind doors in a {row['kind']!r} event.")
+            if conn.execute(
+                    "SELECT 1 FROM bindings WHERE event_id=? AND door=? AND active=1 AND kind='device'",
+                    (event_id, door)).fetchone():
+                return None
         conn.execute("UPDATE bindings SET active=0 WHERE event_id=? AND door=?", (event_id, door))
         conn.execute(
             "INSERT INTO bindings (id, event_id, door, token_hash, active, created_at, kind) "
@@ -397,6 +404,7 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
 
     revs = store.revisions(event_id)
     head = revs[-1]
+    event_kind = store.event(event_id)["kind"]
     doors: Dict[str, DoorState] = {}
     actions: List[str] = []
     revs_by_door = views.door_revs(revs, baseline_rev)
@@ -411,7 +419,7 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
             off = _screen_off(conn, event_id, door)
             has_screen = head.snapshot.rooms[door].has_screen
             source = kinds.get(door)
-            trusted_source = source is not None
+            trusted_source = source == "device" or (source == "wall" and event_kind in WALL_EVENT_KINDS)
             fresh_current_report = screen.kind == "current"
             current_sheet = paper.kind == "current" or (
                 paper.kind == "stale_present" and len(paper.posted_sheets) > len(paper.stale_sheets))

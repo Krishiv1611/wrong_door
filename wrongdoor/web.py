@@ -745,19 +745,43 @@ def _drill(app: "App", req: Request) -> Response:
     return json_response(200, {"steps": [{"step": c.step, "text": c.text, "ok": c.ok, "why": c.why} for c in checks]})
 
 
+def _door_preview(app: "App", req: Request) -> Response:
+    """Read-only door card for previewing a door; records nothing."""
+    ev, door = req.params["event"], req.params["door"]
+    now = app.store.event_time(ev)
+    revs = app.store.revisions(ev)
+    if door not in revs[-1].snapshot.rooms:
+        raise HTTPError(404, f"Unknown room {door!r}.")
+    card = views.door_card(revs, door, 1, now.date(), now=now)
+    fp = views.card_fingerprint(card)
+    return json_response(200, {
+        "card": views.card_to_dict(card), "fingerprint": fp, "door_rev": card.door_rev,
+        "event_time": now.isoformat(), "read_only": True,
+    })
+
+
 def _wall(app: "App", req: Request) -> Response:
-    """Bind each door to a tile on the local wall, except doors a real device is paired to (those show its state)."""
+    """Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else."""
     ev = req.params["event"]
     try:
+        info = app.store.event(ev)
         head = app.store.head(ev)
     except KeyError:
         raise HTTPError(404, "Unknown event.")
+    if info["kind"] not in delivery.WALL_EVENT_KINDS:
+        device_kinds = delivery.binding_kinds(app.store, ev)
+        doors = [
+            {"door": room_id, "label": head.snapshot.rooms[room_id].label,
+             "paired_device": device_kinds.get(room_id) == "device", "binding": None, "token": None}
+            for room_id in sorted(head.snapshot.rooms)
+        ]
+        return json_response(200, {"event": ev, "doors": doors, "read_only": True})
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         bound = delivery.bind_door(app.store, ev, room_id, kind="wall")
         doors.append({"door": room_id, "label": head.snapshot.rooms[room_id].label, "paired_device": bound is None,
                       "binding": bound[0] if bound else None, "token": bound[1] if bound else None})
-    return json_response(200, {"event": ev, "doors": doors})
+    return json_response(200, {"event": ev, "doors": doors, "read_only": False})
 
 
 ROUTES: List[Route] = [
@@ -802,6 +826,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
     Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
+    Route("GET", "/api/doors/{event}/{door}/preview", _door_preview, "operator", False),
 ]
 
 

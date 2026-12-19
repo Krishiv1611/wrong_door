@@ -75,6 +75,115 @@ class C1WallPairingTests(unittest.TestCase):
             live.close()
 
 
+def _shifted_sample(minutes_ahead: int = 50):
+    from dataclasses import replace
+
+    sample, sample_now = load_sample()
+    target = datetime.now(sample_now.tzinfo).replace(second=0, microsecond=0) + timedelta(minutes=minutes_ahead)
+    delta = target - sample_now
+    sessions = {
+        g: replace(x, start=x.start + delta, end=x.end + delta)
+        for g, x in sample.sessions.items()
+    }
+    return replace(sample, sessions=sessions), target
+
+
+class A2WallRehearsalOnlyTests(unittest.TestCase):
+    """A2: wall tiles are rehearsal-only; live events never close via wall bindings."""
+
+    def _publish_closure(self, live, ev, start_dt):
+        hdr = live.operator_headers()
+        body = {"closures": [{"room": A, "start": (start_dt + timedelta(minutes=10)).isoformat(),
+                              "end": (start_dt + timedelta(minutes=40)).isoformat()}], "demands": {}}
+        _, prev = live.json("POST", f"/api/events/{ev}/preview", body, headers=hdr)
+        st, res = live.json("POST", f"/api/events/{ev}/publish", {"preview_id": prev["id"], "idem_key": "a2-pub"},
+                            headers=hdr)
+        self.assertEqual((st, res["kind"]), (200, "ok"), res)
+
+    def test_live_event_never_closed_by_tiles(self):
+        live = LiveServer()
+        try:
+            sample, when = _shifted_sample(50)
+            ev = live.store.create_event("live", sample, None, name="Live conf")
+            hdr = live.operator_headers()
+            self._publish_closure(live, ev, when)
+            st, wall = live.json("POST", f"/api/events/{ev}/wall", {}, headers=hdr)
+            self.assertEqual(st, 200)
+            self.assertTrue(wall.get("read_only"), wall)
+            self.assertTrue(all(d["binding"] is None and d["token"] is None for d in wall["doors"]), wall)
+            for _ in range(2):
+                p_st, prev = live.json("GET", f"/api/doors/{ev}/{B}/preview", headers=hdr)
+                self.assertEqual(p_st, 200)
+                self.assertEqual(prev["card"]["door"], B)
+            with live.store.read() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM receipts WHERE event_id=?", (ev,)).fetchone()[0], 0)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM issued_cards WHERE event_id=?",
+                                              (ev,)).fetchone()[0], 0)
+            inc = delivery.incident_state(live.store, ev, time.monotonic())
+            self.assertFalse(inc.closed)
+            # With a real device receipt on every affected door, display is True.
+            for door_id, ds in inc.doors.items():
+                if not ds.affected:
+                    continue
+                b_id, tok = delivery.bind_door(live.store, ev, door_id, kind="device")
+                _, card = live.json("GET", f"/api/doors/{ev}/{door_id}/card?binding={b_id}&token={tok}")
+                body = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
+                body["binding"] = b_id
+                self.assertEqual(live.request("POST", f"/api/doors/{ev}/{door_id}/receipt", body,
+                                              headers={"X-Door-Token": tok})[0], 204)
+            inc_dev = delivery.incident_state(live.store, ev, time.monotonic())
+            self.assertTrue(inc_dev.doors[B].display)
+            # With screen off + current paper fallback, covered is True.
+            delivery.confirm_screen_off(live.store, ev, B, "desk")
+            ticket = delivery.create_sheet(live.store, ev, B, inc_dev.doors[B].required_rev, time.monotonic(),
+                                           day=live.store.event_time(ev).date())
+            delivery.record_sheet_event(live.store, ev, ticket.sheet_id, "posted", "vol", "a2-post", ticket.check_code)
+            inc_paper = delivery.incident_state(live.store, ev, time.monotonic())
+            self.assertFalse(inc_paper.doors[B].display)
+            self.assertTrue(inc_paper.doors[B].paper_ok)
+            self.assertTrue(inc_paper.doors[B].covered)
+        finally:
+            live.close()
+
+    def test_old_wall_row_has_no_authority(self):
+        from wrongdoor.store import utc_now
+        from wrongdoor.views import card_fingerprint, door_card
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
+            sample, when = _shifted_sample(50)
+            ev = store.create_event("live", sample, None, name="Live conf")
+            with self.assertRaises(PermissionError):
+                delivery.bind_door(store, ev, B, kind="wall")
+            with store.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO bindings (id, event_id, door, token_hash, active, created_at, kind) "
+                    "VALUES ('b_oldwall', ?, ?, 'h', 1, ?, 'wall')", (ev, B, utc_now()))
+            card = door_card(store.revisions(ev), B, 1, store.event_time(ev).date())
+            issued = delivery.issue_card(store, ev, B, "b_oldwall", card, card_fingerprint(card), 100.0)
+            verdict = delivery.accept_receipt(store, ev, B, {
+                "binding": "b_oldwall", "epoch": issued.epoch, "serve_seq": issued.serve_seq,
+                "door_rev": issued.door_rev, "fingerprint": issued.fingerprint,
+            }, 100.2)
+            self.assertEqual(verdict, "counted")
+            ds = delivery.incident_state(store, ev, 100.5).doors[B]
+            self.assertEqual(ds.source, "wall")
+            self.assertFalse(ds.display)
+            self.assertFalse(ds.covered)
+
+    def test_sandbox_wall_still_works(self):
+        live = LiveServer()
+        try:
+            sample, now = load_sample()
+            ev = live.store.create_event("simulated-incident", sample, now)
+            st, wall = live.json("POST", f"/api/events/{ev}/wall", {}, headers=live.operator_headers())
+            self.assertEqual(st, 200)
+            self.assertFalse(wall.get("read_only", False))
+            self.assertTrue(all(d["binding"] and d["token"] for d in wall["doors"]))
+        finally:
+            live.close()
+
+
 class I1DoorRevCostTests(unittest.TestCase):
     """I1: door updates must not be recomputed from scratch for every prefix of history on every poll."""
 
