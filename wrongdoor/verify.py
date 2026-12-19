@@ -141,10 +141,10 @@ def _run_tests(name: str, modules: Sequence[str], repeats: int = 1) -> SectionRe
 
 
 def _load_check(seconds: float, doors: int = 50) -> SectionResult:
-    """LD01: `doors` headless signs poll their cards every POLL_S for `seconds`, against a real server."""
-    from wrongdoor import delivery
+    """LD01: `doors` headless signs poll every POLL_S for `seconds`, including a mid-run publish (E3)."""
+    from wrongdoor import delivery, publish
     from wrongdoor.loadgen import HeadlessDoor
-    from wrongdoor.model import Room, Schedule, Session
+    from wrongdoor.model import Closure, Room, Schedule, Session
     from wrongdoor.store import Store, check_invariants
     from wrongdoor.web import make_server
 
@@ -152,57 +152,111 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
     tz = timezone(timedelta(hours=1))
     start = datetime(2025, 2, 1, 9, 0, tzinfo=tz)
     rooms = {f"L{i:02d}": Room(f"L{i:02d}", f"Load room {i}", 200) for i in range(doors)}
+    rooms["SPARE"] = Room("SPARE", "Spare room", 200)
     sessions = {}
-    for i, rid in enumerate(rooms):
+    for i in range(doors):
+        rid = f"L{i:02d}"
         for k in range(8):
             g = f"load-{i:02d}-{k}"
             sessions[g] = Session(g, f"Load talk {i}.{k}", rid, start + timedelta(minutes=45 * k),
                                   start + timedelta(minutes=45 * k + 40), demand=100, demand_kind="given")
+    event_now = start + timedelta(minutes=60)
     with tempfile.TemporaryDirectory() as tmp:
         store = Store.open(Path(tmp) / "load.db")
-        ev = store.create_event("teaching", Schedule(rooms, sessions), start + timedelta(minutes=90), name="Load check")
+        ev = store.create_event("teaching", Schedule(rooms, sessions), event_now, name="Load check")
         server = make_server(store, 0, False)
         port = server.server_address[1]
         threading.Thread(target=server.serve_forever, daemon=True).start()
         clients = []
-        for rid in rooms:
+        for rid in sorted(rooms):
+            if rid == "SPARE":
+                continue
             binding, token = delivery.bind_door(store, ev, rid)
             clients.append(HeadlessDoor(f"http://127.0.0.1:{port}", ev, rid, token, binding))
-        latencies: List[float] = []
+        get_lats: List[float] = []
+        cycle_lats: List[float] = []
         errors: List[str] = []
+        missed_polls = 0
         lock = threading.Lock()
         stop_at = time.monotonic() + seconds
+        publish_at: List[Optional[float]] = [None]
+        first_counted_rev2: Dict[str, float] = {}
+
+        def _do_publish() -> None:
+            time.sleep(min(1.0, max(0.2, seconds * 0.2)))
+            cl = [Closure("L00", start + timedelta(minutes=90), start + timedelta(minutes=130), "load test")]
+            p = publish.preview_closure(store, ev, cl, {}, event_now)
+            res = publish.publish(store, ev, p.id, "load-pub", "load-pub", "load", event_now)
+            if res.kind == "ok":
+                publish_at[0] = time.monotonic()
+            else:
+                with lock:
+                    errors.append(f"publish failed: {res.reason}")
 
         def run(client: HeadlessDoor, offset: float) -> None:
+            nonlocal missed_polls
             time.sleep(offset)
+            last_done: Optional[float] = None
             while time.monotonic() < stop_at:
                 try:
-                    lat = client.poll_once()
+                    get_s, cycle_s, door_rev = client.poll_cycle()
+                    done = time.monotonic()
                     with lock:
-                        latencies.append(lat)
+                        get_lats.append(get_s)
+                        cycle_lats.append(cycle_s)
+                        if last_done is not None and (done - last_done) > rules.POLL_S * 2.5:
+                            missed_polls += 1
+                        if door_rev >= 2 and client.door not in first_counted_rev2:
+                            first_counted_rev2[client.door] = done
+                    last_done = done
                 except Exception as exc:  # noqa: BLE001 - every failure is counted and reported
                     with lock:
                         errors.append(str(exc))
                 time.sleep(rules.POLL_S)
 
+        pub_th = threading.Thread(target=_do_publish)
         threads = [threading.Thread(target=run, args=(c, i * rules.POLL_S / doors)) for i, c in enumerate(clients)]
+        pub_th.start()
         for th in threads:
             th.start()
+        pub_th.join()
         for th in threads:
             th.join()
+        with store.read() as conn:
+            counted_receipts = conn.execute(
+                "SELECT COUNT(*) FROM receipts WHERE event_id=? AND verdict='counted'", (ev,)).fetchone()[0]
+            pub_rows = conn.execute(
+                "SELECT door, MIN(arrival_mono) AS t FROM receipts WHERE event_id=? AND verdict='counted' "
+                "AND door_rev>=2 GROUP BY door", (ev,)).fetchall()
         problems = check_invariants(store, ev)
         server.shutdown()
         server.server_close()
-    ms = sorted(x * 1000 for x in latencies)
-    p50 = statistics.median(ms) if ms else None
-    p95 = ms[int(0.95 * (len(ms) - 1))] if ms else None
-    details = {"doors": doors, "seconds": seconds, "polls": len(ms), "errors": len(errors),
-               "p50_ms": round(p50, 2) if p50 is not None else None,
-               "p95_ms": round(p95, 2) if p95 is not None else None,
+
+    def _stats(vals: List[float], include_max: bool = False) -> Dict[str, Optional[float]]:
+        ordered = sorted(vals)
+        out: Dict[str, Optional[float]] = {
+            "p50": round(statistics.median(ordered), 2) if ordered else None,
+            "p95": round(ordered[int(0.95 * (len(ordered) - 1))], 2) if ordered else None,
+        }
+        if include_max:
+            out["max"] = round(ordered[-1], 2) if ordered else None
+        return out
+
+    get_ms = [x * 1000 for x in get_lats]
+    cycle_ms = [x * 1000 for x in cycle_lats]
+    p2c_ms = [(r["t"] - publish_at[0]) * 1000 for r in pub_rows
+              if publish_at[0] is not None and r["t"] >= publish_at[0]]
+    get_stats = _stats(get_ms)
+    cycle_stats = _stats(cycle_ms)
+    p2c_stats = _stats(p2c_ms, include_max=True)
+    details = {"doors": doors, "seconds": seconds, "polls": len(get_ms), "counted_receipts": counted_receipts,
+               "missed_polls": missed_polls, "errors": len(errors),
+               "p50_ms": get_stats["p50"], "p95_ms": get_stats["p95"],
+               "get_ms": get_stats, "cycle_ms": cycle_stats, "publish_to_counted_ms": p2c_stats,
                "invariant_problems": problems, "machine": f"{platform.system()} {platform.machine()}",
                "python": platform.python_version(), "simulated": "headless doors on one machine"}
     first = errors[0] if errors else (problems[0] if problems else None)
-    return SectionResult("load", len(ms) + len(errors), len(ms), len(errors) + len(problems), 0, 0,
+    return SectionResult("load", len(get_ms) + len(errors), len(get_ms), len(errors) + len(problems), 0, 0,
                          time.monotonic() - began, first, 0, details)
 
 

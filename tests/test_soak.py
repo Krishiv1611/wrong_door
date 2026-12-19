@@ -33,5 +33,38 @@ class SoakSmoke(unittest.TestCase):
                 self.assertIn(key, data)
 
 
+class SoakValidationTests(unittest.TestCase):
+    def test_soak_fails_on_one_error(self):
+        from tools.soak import evaluate_soak
+
+        report = {
+            "lost_publications": 0, "publications": 1, "volunteer_events": 2,
+            "samples": [{"errors": 1, "invariants_ok": True, "oracle_disagreements": 0}],
+        }
+        failures = evaluate_soak(report)
+        self.assertTrue(any("error" in f.lower() for f in failures), failures)
+
+    def test_soak_fails_on_zero_volunteer_activity(self):
+        from tools.soak import evaluate_soak
+
+        report = {
+            "lost_publications": 0, "publications": 1, "volunteer_events": 0,
+            "samples": [{"errors": 0, "invariants_ok": True, "oracle_disagreements": 0}],
+        }
+        failures = evaluate_soak(report)
+        self.assertTrue(any("volunteer" in f.lower() for f in failures), failures)
+
+    def test_loadgen_reports_publish_to_counted(self):
+        from wrongdoor.verify import run_verify
+
+        report = run_verify(["load"], quick=True, load_seconds=5.0)
+        sec = report.sections[0]
+        d = sec.details
+        for key in ("get_ms", "cycle_ms", "publish_to_counted_ms", "missed_polls", "counted_receipts"):
+            self.assertIn(key, d, d)
+        self.assertGreater(d["counted_receipts"], 0)
+        self.assertIsNotNone(d["publish_to_counted_ms"]["p50"])
+
+
 if __name__ == "__main__":
     unittest.main()

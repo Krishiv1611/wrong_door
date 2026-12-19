@@ -4,7 +4,7 @@ from __future__ import annotations
 import http.client
 import json
 import time
-from typing import Optional
+from typing import Optional, Tuple
 from urllib.parse import urlsplit
 
 
@@ -30,18 +30,24 @@ class HeadlessDoor:
         finally:
             conn.close()
 
-    def poll_once(self) -> float:
-        """Fetch the card, then post its receipt. Returns the card latency in seconds; raises on any error."""
+    def poll_cycle(self) -> Tuple[float, float, int]:
+        """Fetch the card, then post its receipt. Returns (get_s, cycle_s, door_rev); raises on any error."""
         base = f"/api/doors/{self.event_id}/{self.door}"
         start = time.perf_counter()
         status, card = self._call("GET", f"{base}/card?binding={self.binding}&token={self.token}")
-        latency = time.perf_counter() - start
+        get_s = time.perf_counter() - start
         if status != 200:
             raise RuntimeError(f"{self.door}: card returned {status}")
         receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
         receipt["binding"] = self.binding
         status, _ = self._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": self.token})
+        cycle_s = time.perf_counter() - start
         if status != 204:
             raise RuntimeError(f"{self.door}: receipt returned {status}")
         self.last_door_rev = card["door_rev"]
-        return latency
+        return get_s, cycle_s, card["door_rev"]
+
+    def poll_once(self) -> float:
+        """Fetch the card, then post its receipt. Returns the card latency in seconds; raises on any error."""
+        get_s, _, _ = self.poll_cycle()
+        return get_s

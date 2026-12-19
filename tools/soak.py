@@ -91,9 +91,29 @@ class Server:
         hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json", "X-Volunteer-Token": token}
         conn.request("POST", path, json.dumps(body), hdrs)
         resp = conn.getresponse()
-        resp.read()
+        raw = resp.read()
         conn.close()
-        return resp.status
+        return resp.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else {})
+
+
+def evaluate_soak(report: dict) -> list[str]:
+    """Fail on lost revisions, any unexplained error, invariant/oracle failures, or zero claimed activity."""
+    failures: list[str] = []
+    if report.get("lost_publications", 0):
+        failures.append(f"lost publications: {report['lost_publications']}")
+    total_errors = sum(s.get("errors", 0) for s in report.get("samples", []))
+    if total_errors:
+        failures.append(f"unexplained request errors: {total_errors}")
+    if any(not s.get("invariants_ok", True) for s in report.get("samples", [])):
+        failures.append("invariant check failed")
+    disagreements = sum(s.get("oracle_disagreements", 0) for s in report.get("samples", []))
+    if disagreements:
+        failures.append(f"oracle disagreements: {disagreements}")
+    if report.get("publications", 0) == 0:
+        failures.append("zero publications recorded")
+    if report.get("volunteer_events", 0) == 0:
+        failures.append("zero volunteer events recorded")
+    return failures
 
     def healthy(self) -> bool:
         try:
@@ -145,8 +165,8 @@ def main() -> int:
     for d, (b, _) in bindings.items():
         oracle.on_rebind(d, b)
     actors = sorted({OPERATOR, VOLUNTEER} | {c.actor for c in doors.values()})
-    samples, restarts, latencies, errors = [], [], [], []
-    publications, last_published, lost = 0, 1, 0
+    samples, restarts, planned_outages, latencies, errors = [], [], [], [], []
+    publications, volunteer_events, last_published, lost = 0, 0, 1, 0
     paused_until = {}
     sheets = []
     t0 = time.monotonic()
@@ -162,6 +182,7 @@ def main() -> int:
             if paused_until.get(d, 0) > now:
                 continue
             try:
+                req_start = time.monotonic()
                 base = f"/api/doors/{ev}/{d}"
                 status, card = client._call("GET", f"{base}/card?binding={client.binding}&token={client.token}")
                 if status != 200:
@@ -178,17 +199,18 @@ def main() -> int:
                     raise RuntimeError(f"receipt {st}")
                 oracle.on_receipt(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"], True,
                                   time.monotonic())
-                latencies.append(mono - now)
+                latencies.append(time.monotonic() - req_start)
             except Exception as exc:  # noqa: BLE001 - counted and reported, never hidden
                 errors.append(f"{d}: {exc}")
-        # The desk and the oracle must agree on every door this round just reported.
+        # The desk and the oracle must agree on every door, including paused clients.
         status, state = server.call("GET", f"/api/events/{ev}/state")
         if status == 200:
             oracle.on_publish({x["door"]: x["update"] for x in state["doors"] if x["door"] in doors})
+            check_now = time.monotonic()
             for x in state["doors"]:
                 d = x["door"]
-                if d in doors and paused_until.get(d, 0) <= time.monotonic():
-                    if x["screen"]["kind"] != oracle.state(d, time.monotonic()):
+                if d in doors:
+                    if x["screen"]["kind"] != oracle.state(d, check_now):
                         disagreements_this_minute += 1
 
     def take_sample():
@@ -215,7 +237,9 @@ def main() -> int:
             server = Server(data_dir, port)
             while not server.healthy():
                 time.sleep(0.05)
-            restarts.append({"t": round(time.monotonic() - t0, 1), "down_s": round(time.monotonic() - down, 2)})
+            rec = {"t": round(time.monotonic() - t0, 1), "down_s": round(time.monotonic() - down, 2)}
+            restarts.append(rec)
+            planned_outages.append(rec)
             head = server.call("GET", f"/api/events/{ev}/state")[1]["head"]
             if head < last_published:
                 lost += 1
@@ -242,9 +266,13 @@ def main() -> int:
         if sheets and rng.random() < 0.05:
             sid, code = sheets.pop(0)
             for action in ("posted", "removed"):  # through the volunteer route, with the code on the sheet
-                server.call_volunteer(f"/api/vol/{ev}/sheet", vol_token,
-                                      {"sheet_id": sid, "action": action, "code": code, "actor": VOLUNTEER,
-                                       "idem_key": f"{sid}:{action}"})
+                st, body = server.call_volunteer(f"/api/vol/{ev}/sheet", vol_token,
+                                                 {"sheet_id": sid, "action": action, "code": code,
+                                                  "actor": VOLUNTEER, "idem_key": f"{sid}:{action}"})
+                if st == 200 and body.get("verdict") in ("recorded", "duplicate"):
+                    volunteer_events += 1
+                else:
+                    errors.append(f"volunteer {sid} {action}: {st} {body}")
         if now >= next_pause:
             paused_until[rng.choice(sorted(doors))] = now + rng.uniform(30, 90)
             next_pause += 600
@@ -258,16 +286,20 @@ def main() -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     report = {"commit": g.commit, "dirty": g.dirty, "started_utc": started.isoformat(timespec="seconds"),
-              "hours": round(duration / 3600, 3), "doors": len(doors), "samples": samples, "restarts": restarts,
-              "publications": publications, "lost_publications": lost, "actors": actors,
+              "hours": round(duration / 3600, 3), "doors": len(doors), "samples": samples,
+              "restarts": restarts, "planned_outages": planned_outages,
+              "publications": publications, "volunteer_events": volunteer_events,
+              "lost_publications": lost, "actors": actors,
               "rss_note": "rss_mb is read from /proc on Linux; it is null on other systems",
               "simulated": "scripted operator and volunteer, simulated doors, one machine"}
     path = out / f"soak-{(g.commit or 'unknown')[:7]}.json"
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {path}")
     tmp.cleanup()
-    bad = lost or any(not s["invariants_ok"] or s["oracle_disagreements"] for s in samples)
-    return 1 if bad else 0
+    failures = evaluate_soak(report)
+    for msg in failures:
+        print(f"SOAK FAIL: {msg}", file=sys.stderr)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
