@@ -38,14 +38,17 @@ Every route: Host allowlist (else 421), JSON body ≤ 64 KiB, uploads ≤ 8 MiB,
 
 ## Shapes
 
-- **Card:** `{door, door_label, door_rev, unavailable[], here[], redirects[], grouped[], more_count}`; at most 4 redirect lines.
+- **Card:** `{door, door_label, door_rev, unavailable[], here[], redirects[], grouped[], more_count}`; at most 4 redirect lines on the live card (`door_card_full` returns all lines for print and `/door/{event}/{door}`). `door_rev` and receipts are scoped to the event day (`issued_cards.day`).
 - **Card response:** `{card, fingerprint, door_rev, epoch, serve_seq, event_time}`; `fingerprint = sha256(canonical card JSON incl. door_rev)`, no clocks.
-- **Receipt:** `{binding, epoch, serve_seq, door_rev, fingerprint}` → verdict `counted`, `late`, or `rejected:<binding|epoch|not_issued|mismatch>`. Counts only within 10 s of issue.
-- **Sheet:** `{sheet_id, door, door_rev, check_code}`; events `posted` / `removed` with actor and time; verdicts `recorded`, `duplicate`, `rejected:code`, `rejected:reason_required`.
+- **Receipt:** `{binding, epoch, serve_seq, door_rev, fingerprint}` → verdict `counted`, `late`, or `rejected:<binding|epoch|not_issued|mismatch>`. Counts only within 10 s of issue; `display` is fresh up to 8 s (`HIDE_AFTER_S`), `quiet` from 8–30 s (not counted), and `no_contact` after 30 s.
+- **Screen off:** only receipts for cards issued at or after the off confirmation (`issued_chain_seq >= off`) clear `screen_off_confirmed`.
+- **Wall bindings:** allowed only in `simulated-incident` and `teaching` events; read-only previews everywhere else.
+- **Sheet:** `{sheet_id, door, door_rev, day, check_code}`; events `posted` / `removed` with actor and time; verdicts `recorded`, `duplicate`, `rejected:code`, `rejected:reason_required`.
+- **Ended redirect line:** `"<title> has ended · it was held in <room> at <HH:MM>"`.
 
 ## Planner outcome labels
 
-`plan_minimal` · `plan_unproven` · `no_plan_within_k` · `impossible` · `inconclusive` · `needs_decision`
+`plan_minimal` · `plan_unproven` · `no_plan_within_k` · `impossible` · `inconclusive` · `needs_decision` · `needs_seats` (publish results also include `unchanged`)
 
 ## R01 expected door cards (sandbox, after revision 2)
 

@@ -36,7 +36,7 @@ SECTION_TESTS: Dict[str, List[str]] = {
              "tests.test_fixtures", "tests.test_store", "tests.test_repair", "tests.test_casebook",
              "tests.test_views", "tests.test_delivery", "tests.test_publish", "tests.test_web",
              "tests.test_http_integration", "tests.test_manual_changes", "tests.test_formats", "tests.test_reimport",
-             "tests.test_static_site", "tests.test_review_fixes"],
+             "tests.test_static_site", "tests.test_review_fixes", "tests.test_readme"],
     "history": ["tests.test_history", "tests.test_benchmark"],
     "roundtrip": ["tests.test_formats.RoundTripTests"],
     "api_doc": ["tests.test_api_doc"],

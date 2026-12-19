@@ -1,32 +1,26 @@
 # Limits
 
-What Wrong Door does not do, or does only partly. The README links here.
+What Wrong Door does not do, or does only partly.
 
 ## `schedule.xml` export (round trip, RT01)
 
-The export carries each live talk's GUID, title, room (canonical ID and label), start with its UTC offset,
-duration and track, grouped by day and room. Re-importing it gives identical GUIDs, titles, rooms and
-intervals (checked on FOSDEM 2025's 1,105 talks and on the sandbox after update 3).
+The export carries live talks' GUID, title, room (canonical ID and label), start with UTC offset, duration (keeping seconds when non-zero), and track. Re-importing gives identical GUIDs, titles, rooms, and intervals.
 
-Not carried:
-- removed talks (the export is the current schedule; their history stays in Wrong Door);
-- seats, seats needed, locks and holds (Wrong Door's own facts, not schedule data);
-- abstracts, speakers, links, languages and other pretalx/frab fields (never imported).
+Not carried: removed talks (history remains in Wrong Door), seat counts/demands/locks/holds, abstracts, speakers, links, languages.
 
 ## Desk decisions and newer schedule files
 
-Loading a newer export keeps the talks the desk cancelled and the talks the desk added. A talk the desk
-**moved** follows the newer file if the file still has it somewhere else; the preview lists it as moved
-before anything is published.
+Loading a newer export preserves talks the desk cancelled and talks the desk added via revision provenance (`revisions.file_digest` and `revisions.desk_kept`). Talks the desk moved follow the newer file if the file still places them elsewhere; the preview displays every changed talk with flags and requires explicit diff-hash acknowledgment before publishing.
 
 ## The desk's door wall
 
-The wall on the desk is a set of local browser tiles, one per door, for rehearsing and for the drill. It
-never takes over a door that a real screen is paired to. A door whose only screen is a wall tile counts as
-having a screen, and the desk labels it "desk wall tile, not a real screen": close the wall at a real event.
+Wall tiles bind doors **only** in `simulated-incident` and `teaching` sandbox events. On `rehearsal`, `live`, and `historical-real` events the wall endpoint is read-only and cannot report or close an incident.
 
 ## Time zones
 
-A CSV has no time zone. The import uses the offset you give (for example `+01:00`), otherwise this
-laptop's, and the import summary says which. Daylight-saving changes in the middle of an event are not
-handled: one event has one offset.
+One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` or default to the laptop's offset). Daylight-saving transitions in the middle of a single event are not handled.
+
+## Known minor limitations
+
+- **M1:** The desk's lost-contact banner displays the browser's wall clock time rather than the server's clock.
+- **M6:** Under `--lan`, the HTTP `Host` allowlist is computed once at startup from the detected LAN IP; if the laptop's DHCP address changes mid-event, restart Wrong Door.

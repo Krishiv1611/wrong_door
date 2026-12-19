@@ -19,6 +19,7 @@ python -m wrongdoor --lan
 
 It prints the desk link (for this laptop only) and a pairing address such as `http://192.168.8.10:8765/pair`
 for phones. The desk itself never answers other devices; only door, volunteer and attendee pages do.
+The allowed `Host` header is fixed to the LAN IP detected at startup; if the laptop's IP changes, restart Wrong Door.
 
 ## 3. Pair each door device
 
@@ -39,7 +40,9 @@ Pairing a door again replaces its previous device: only one device speaks for a 
 ## 5. Paper
 
 Print **Print all doors** at the start of the day and put each sheet up. Each sheet has an ID and a
-4-letter code; volunteers report sheets up or down with that code, so the desk knows which paper is old.
+4-character check code; volunteers report sheets up or down with that code, so the desk knows which paper is old.
+Set *Public link URL* in **Tools → Rooms and settings…** if you want printed sheets to link to a public attendee page;
+otherwise sheets use the LAN URL (when running with `--lan`) or direct people to the information desk (never loopback).
 
 ## 6. Attendees
 
