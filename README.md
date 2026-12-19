@@ -1,5 +1,7 @@
 # Wrong Door · Endurance
 
+![At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door](docs/img/hero.svg)
+
 **Code Olympics Winter 2026 · Endurance lane** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
 
 > **A talk moves from A to B and back to A. What does the person standing at B see?**

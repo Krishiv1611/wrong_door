@@ -102,3 +102,28 @@ class CheckTraceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeroFromTraceTests(unittest.TestCase):
+    """S1/R2: the README hero is exactly what tools/make_hero.py draws from a fresh replay trace."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.trace = drillscript.run_trace_pair(io.StringIO(), commit="test")
+
+    def test_hero_shows_both_boards(self):
+        from tools import make_hero
+        step, door = make_hero.moment(self.trace)
+        self.assertTrue(step["naive_closed"])
+        self.assertFalse(step["closed"])
+        self.assertEqual(door["paper_stale"], ["S-UD2.218A-2-01"])
+        svg = make_hero.render(self.trace)
+        for text in ("Incident closed", "Still open:", "Remove old sheet S-UD2.218A-2-01 at UD2.218A",
+                     "The state of Go", "go to UD2.120 at 10:30", "go to UB5.132 at 10:30"):
+            self.assertIn(text, svg)
+
+    def test_committed_hero_matches_the_trace(self):
+        from tools import make_hero
+        committed = (ROOT / "docs" / "img" / "hero.svg").read_text(encoding="utf-8")
+        self.assertEqual(committed, make_hero.render(self.trace),
+                         "docs/img/hero.svg is stale: run python tools/make_hero.py")

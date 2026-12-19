@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools.fill_claims import MARK, lookup, shown  # noqa: E402
+from tools.make_hero import render as render_hero  # noqa: E402
 from wrongdoor import benchmark, drillscript, history, site, views  # noqa: E402
 from wrongdoor.store import Store  # noqa: E402
 from wrongdoor.verify import git_state  # noqa: E402
@@ -196,6 +197,8 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
         src = root / "docs" / "img" / name
         if src.is_file():
             shutil.copy2(src, out / "img" / name)
+    # The ten-second moment, drawn from this build's own replay trace.
+    (out / "img" / "hero.svg").write_text(render_hero(trace), encoding="utf-8", newline="\n")
 
     # 4. Evidence copy + index.
     (out / "evidence").mkdir(parents=True, exist_ok=True)

@@ -78,8 +78,20 @@ class MediaTests(unittest.TestCase):
                        if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "OUTPUTS")
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         for image in re.findall(r"!\[[^\]]*\]\((docs/img/[^)]+)\)", text):
+            if image == "docs/img/hero.svg":  # drawn from the replay trace by tools/make_hero.py
+                continue
             self.assertIn(image, outputs)
             self.assertTrue((ROOT / image).exists(), image)
+
+
+class HeroTests(unittest.TestCase):
+    def test_readme_first_screen_is_the_moment(self):
+        """The hero image comes right after the title, before any other text or heading."""
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        hero = text.index("](docs/img/hero.svg)")
+        self.assertLess(hero, text.index("\n## "))
+        self.assertLess(hero, text.index("Code Olympics Winter 2026"))
+        self.assertTrue((ROOT / "docs" / "img" / "hero.svg").is_file())
 
 
 class DesignDocTests(unittest.TestCase):

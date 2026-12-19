@@ -85,3 +85,5 @@ select { min-height: 44px; padding: 0.35rem 0.5rem; border: 1px solid var(--line
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9rem; }
 pre { background: #eef2f6; padding: 0.75rem 1rem; border-radius: 6px; overflow-x: auto; }
 footer { max-width: 1120px; margin: 0 auto; padding: 1rem 1.5rem 2rem; color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); }
+.hero { margin: 0 0 1.5rem; }
+.hero img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
