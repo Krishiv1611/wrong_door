@@ -13,8 +13,9 @@ evidence/scratch/
 __pycache__/
 *.pyc
 .venv/
-# Local planning copies (canonical copies live in docs/superpowers/)
+# Local planning copies (kept outside the repo)
 /Wrong Door Plan/
+/docs/superpowers/
 # Release build and Pages staging output
 /dist/
 /_pages/

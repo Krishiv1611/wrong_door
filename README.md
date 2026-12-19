@@ -1,6 +1,6 @@
 # Wrong Door · Endurance
 
-**Code Olympics Winter 2026 · Endurance lane · a team of four** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
+**Code Olympics Winter 2026 · Endurance lane** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
 
 > **A talk moves from A to B and back to A. What does the person standing at B see?**
 

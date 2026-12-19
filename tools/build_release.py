@@ -28,6 +28,8 @@ RUN_SH = "#!/usr/bin/env sh\nexec python3 -m wrongdoor \"$@\"\n"
 def _should_skip(rel: Path) -> bool:
     if any(part in EXCLUDE_DIR_NAMES for part in rel.parts):
         return True
+    if rel.parts[:2] == ("docs", "superpowers"):
+        return True
     name = rel.name
     if any(name.endswith(suf) for suf in EXCLUDE_SUFFIXES):
         return True

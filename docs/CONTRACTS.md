@@ -1,6 +1,6 @@
 # Contracts (frozen at H2)
 
-Source of truth for the rules: `docs/superpowers/specs/WRONG_DOOR_FINAL_PLAN.md` (§2–§3).
+This file is the source of truth for the rules.
 After H2, a change here needs the affected owners' approval plus a `BUILD_LOG.md` note.
 
 ## Identifiers

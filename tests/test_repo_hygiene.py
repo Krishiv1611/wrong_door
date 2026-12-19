@@ -5,9 +5,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PRIVATE_PREFIXES = ("Wrong Door Plan/", ".superpowers/", ".ruff_cache/", "dist/", "_pages/", "wrongdoor-data/")
+PRIVATE_PREFIXES = ("Wrong Door Plan/", ".superpowers/", ".ruff_cache/", "dist/", "_pages/", "wrongdoor-data/",
+                    "docs/superpowers/")
 SECRET = re.compile(r"(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 RIVALS = ("false-friends", "False Friends", "RosterDelta", "dagproof", "competetiors")
+TEAM_SIZE = re.compile(r"team of (four|4|three|3|two|2)|four-person|[0-9]-person team", re.I)
 
 
 def tracked():
@@ -44,8 +46,34 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_gitignore_covers_local_folders(self):
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-        for entry in ("/.superpowers/", "/.ruff_cache/", "/Wrong Door Plan/", "__pycache__/", "/dist/", "/_pages/"):
+        for entry in ("/.superpowers/", "/.ruff_cache/", "/Wrong Door Plan/", "/docs/superpowers/",
+                      "__pycache__/", "/dist/", "/_pages/"):
             self.assertIn(entry, ignore)
+
+    def test_no_links_to_private_planning(self):
+        needle = "docs/" + "superpowers"
+        hits = []
+        for f in tracked():
+            if f in ("tests/test_repo_hygiene.py", ".gitignore"):
+                continue
+            path = ROOT / f
+            if not path.is_file() or path.suffix in (".png", ".gz", ".zip", ".pyz"):
+                continue
+            if needle in path.read_text(encoding="utf-8", errors="replace"):
+                hits.append(f)
+        self.assertEqual(hits, [])
+
+    def test_no_team_size_claim(self):
+        hits = []
+        for f in tracked():
+            if f == "tests/test_repo_hygiene.py":
+                continue
+            path = ROOT / f
+            if not path.is_file() or path.suffix in (".png", ".gz", ".zip", ".pyz"):
+                continue
+            if TEAM_SIZE.search(path.read_text(encoding="utf-8", errors="replace")):
+                hits.append(f)
+        self.assertEqual(hits, [])
 
     def test_no_html_injection_sinks_in_static_js(self):
         sinks = [f.name for f in (ROOT / "wrongdoor" / "static").glob("*.js")

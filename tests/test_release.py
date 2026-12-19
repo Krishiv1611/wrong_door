@@ -41,6 +41,21 @@ class ReleaseTests(unittest.TestCase):
                 self.assertFalse(n.endswith(".db"), n)
                 self.assertFalse(n.endswith(".pyc"), n)
 
+    def test_release_zip_excludes_internal_planning(self):
+        from tools.build_release import build_release
+
+        prefix = "docs/" + "superpowers"
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "repo"
+            (fake / "docs" / "superpowers" / "specs").mkdir(parents=True)
+            (fake / "docs" / "superpowers" / "specs" / "plan.md").write_text("private", encoding="utf-8")
+            (fake / "docs" / "CONTRACTS.md").write_text("public", encoding="utf-8")
+            zpath = build_release(out_dir=Path(tmp) / "out", repo=fake, allow_dirty=True)
+            with zipfile.ZipFile(zpath) as zf:
+                names = set(zf.namelist())
+            self.assertIn("docs/CONTRACTS.md", names)
+            self.assertEqual([n for n in names if n.startswith(prefix + "/")], [])
+
     def test_unpacked_release_runs_without_git(self):
         from tools.build_release import build_release
 
