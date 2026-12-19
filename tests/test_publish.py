@@ -130,6 +130,22 @@ class PublishTests(unittest.TestCase):
             preview_closure(self.store, self.event, [Closure("NOPE", t("10:30"), t("11:00"))], {}, t("10:20"))
         self.assertEqual(self.store.head(self.event).number, 1)
 
+    def test_revision_reason_keeps_every_line(self):
+        p = self.r01_preview()
+        res = publish(self.store, self.event, p.id, "all-lines", "dall", "desk", t("10:20"))
+        self.assertEqual(res.kind, "ok")
+        reason = self.store.head(self.event).reason
+        for line in p.outcome.explanation:
+            self.assertIn(line, reason)
+
+    def test_zero_change_publish_writes_nothing(self):
+        from wrongdoor.publish import ManualChange, preview_manual
+
+        p = preview_manual(self.store, self.event, [ManualChange("move", GO, A, None, None, None, None)], t("10:20"))
+        res = publish(self.store, self.event, p.id, "noop", "dnoop", "desk", t("10:20"))
+        self.assertEqual(res.kind, "unchanged")
+        self.assertEqual(self.store.head(self.event).number, 1)
+
 
 class PublishHttpTests(unittest.TestCase):
     def setUp(self):

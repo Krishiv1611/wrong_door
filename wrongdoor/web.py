@@ -160,7 +160,7 @@ def _door_receipt(app: "App", req: Request) -> Response:
     return Response(204)
 
 
-PUBLISH_STATUS = {"ok": 200, "duplicate": 200, "conflict": 409, "expired": 409, "rejected": 422,
+PUBLISH_STATUS = {"ok": 200, "duplicate": 200, "unchanged": 200, "conflict": 409, "expired": 409, "rejected": 422,
                   "not_saved": 503}
 
 

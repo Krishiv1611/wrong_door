@@ -206,6 +206,18 @@ class ReimportTests(unittest.TestCase):
         self.assertTrue(any("check:" in line.lower() and "file talk" in line.lower()
                             for line in q.outcome.explanation), q.outcome.explanation)
 
+    def test_near_start_change_is_flagged_first(self):
+        # g-go starts at 10:30; move now to 10:27 (within 5 min notice). Rename both Iceberg (11:00) and Go (10:30).
+        near_now = self.now.replace(hour=10, minute=27)
+        both = (FRAB
+                .replace("<title>Iceberg</title>", "<title>Iceberg v2</title>")
+                .replace("<title>The state of Go</title>", "<title>Go v2</title>")).encode()
+        p, _ = preview_reimport(self.store, self.event, both, "frab", near_now)
+        self.assertGreaterEqual(len(p.diff), 2)
+        self.assertEqual(p.diff[0].guid, "g-go")
+        self.assertIn("near_start", p.diff[0].flags)
+        self.assertNotIn("near_start", p.diff[1].flags)
+
 
 class ReimportHttpTests(unittest.TestCase):
     def test_reimport_route_then_publish(self):

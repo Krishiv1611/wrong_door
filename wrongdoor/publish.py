@@ -31,7 +31,7 @@ from wrongdoor.schedule import (
 )
 from wrongdoor.store import Revision, Store, utc_now
 
-RESULT_KINDS = ("ok", "duplicate", "conflict", "expired", "rejected", "not_saved")
+RESULT_KINDS = ("ok", "duplicate", "unchanged", "conflict", "expired", "rejected", "not_saved")
 PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore", "manual")
 MANUAL_KINDS = ("move", "swap", "retime", "cancel", "add")
 KNOWN_SOURCES = ("create", "reimport", "manual", "repair", "restore", "hold", "release", "rooms", "settings")
@@ -723,7 +723,9 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
             why = (f"starts in {minutes} minutes" if verdict == "within_notice"
                    else "has already started" if verdict == "running" else "is locked")
             return PublishResult("expired", None, f"{sess.title} now {why}. Re-preview.")
-    reason = "; ".join(p.outcome.explanation[:-1]) or "repair"
+    if p.draft == head.snapshot and tuple(p.closures) == tuple(head.closures):
+        return PublishResult("unchanged", head.number, "Nothing changed.")
+    reason = "; ".join(p.outcome.explanation) or "repair"
     source = {"restore": "restore", "manual": "manual"}.get(p.outcome.kind, "repair")
     if inputs.get("kind") == "reimport":
         source = "reimport"  # the next re-import compares against this file, not the desk's later changes
