@@ -232,6 +232,24 @@ class VolunteerTests(unittest.TestCase):
         self.assertIn("UD2.218A", page)
         self.assertEqual(self.live.request("GET", f"/report/{self.event}")[0], 403)
 
+    def test_report_has_no_codes_or_tokens(self):
+        import re
+
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        with self.live.store.read() as conn:
+            code = conn.execute("SELECT check_code FROM sheets WHERE sheet_id=?", (sheet["sheet_id"],)).fetchone()[0]
+        _, wall = self.live.json("POST", f"/api/events/{self.event}/wall", {}, headers=self.hdr)
+        door_tok = wall["doors"][0]["token"]
+        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "posted", "vol:sam", "p1", code)
+        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "removed", "vol:sam", "r1", code)
+        status, body, _ = self.live.request("GET", f"/report/{self.event}", headers=self.hdr)
+        self.assertEqual(status, 200)
+        html = body.decode("utf-8")
+        self.assertNotIn(self.token, html)
+        self.assertNotIn(door_tok, html)
+        self.assertIsNone(re.search(rf"\b{re.escape(code)}\b", html), f"check code {code} leaked in report")
+        self.assertNotIn(self.live.app.operator_key, html)
+
     def test_volunteer_needs_token(self):
         self.assertEqual(self.live.json("GET", f"/api/vol/{self.event}/tasks")[0], 403)
         bad = {"X-Volunteer-Token": "nope"}

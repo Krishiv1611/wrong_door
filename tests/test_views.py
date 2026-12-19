@@ -211,6 +211,91 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(rep.closed)
             self.assertEqual({r.door for r in rep.rows}, {A, B, C, D})
 
+    def _fresh_store(self, tmp):
+        from pathlib import Path
+        from wrongdoor.fixtures import load_sample
+        from wrongdoor.store import Store
+
+        store = Store.open(Path(tmp) / "wd.db", durable=False)
+        sample, now = load_sample()
+        return store, store.create_event("simulated-incident", sample, now), now
+
+    def test_report_lists_stale_sheet_on_unaffected_door(self):
+        import tempfile
+        from wrongdoor import delivery
+        from wrongdoor.views import report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store, ev, _ = self._fresh_store(tmp)
+            tk = delivery.create_sheet(store, ev, D, 1, 0.0, day=date(2025, 1, 31))
+            delivery.record_sheet_event(store, ev, tk.sheet_id, "posted", "vol:sam", "p", tk.check_code)
+            rep = report(store, ev, 0.0)
+            self.assertEqual([r.door for r in rep.rows], [D])
+            self.assertIn(tk.sheet_id, rep.rows[0].stale_sheets)
+
+    def test_report_has_no_duplicate_sheet_notes(self):
+        import tempfile
+        from wrongdoor import delivery
+        from wrongdoor.publish import preview_closure, publish
+        from wrongdoor.views import report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store, ev, now = self._fresh_store(tmp)
+            publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "r2", "d", "desk", now)
+            tk = delivery.create_sheet(store, ev, B, 2, 0.0)
+            publish(store, ev, preview_closure(store, ev, [close(B)], {}, now, reopen=[A]).id, "r3", "d", "desk", now)
+            delivery.record_sheet_event(store, ev, tk.sheet_id, "posted", "desk", "p", None,
+                                        desk_reason="volunteer phoned in")
+            rep = report(store, ev, 0.0)
+            row = next(r for r in rep.rows if r.door == B)
+            self.assertEqual(len(row.sheet_notes), 1, row.sheet_notes)
+            self.assertIn("recorded at the desk without code: volunteer phoned in", row.sheet_notes[0])
+
+    def test_report_keeps_closure_reason_after_removal(self):
+        import tempfile
+        from wrongdoor import delivery
+        from wrongdoor.publish import preview_closure, publish
+        from wrongdoor.views import report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store, ev, now = self._fresh_store(tmp)
+            publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "r2", "d", "desk", now)
+            tk = delivery.create_sheet(store, ev, B, 2, 0.0)
+            publish(store, ev, preview_closure(store, ev, [close(B)], {}, now, reopen=[A]).id, "r3", "d", "desk", now)
+            delivery.record_sheet_event(store, ev, tk.sheet_id, "posted", "vol:sam", "p", tk.check_code)
+            delivery.record_sheet_event(store, ev, tk.sheet_id, "removed", "desk", "r", None,
+                                        desk_reason="verified on video call")
+            rep = report(store, ev, 0.0)
+            row = next(r for r in rep.rows if r.door == B)
+            self.assertEqual([(s, a) for s, a, _ in row.removal], [(tk.sheet_id, "desk")])
+            self.assertTrue(any("verified on video call" in n for n in row.blockers_history), row.blockers_history)
+
+    def test_report_agrees_with_desk_after_restart(self):
+        import tempfile
+        from wrongdoor import delivery
+        from wrongdoor.publish import preview_closure, publish
+        from wrongdoor.views import card_fingerprint, door_card, report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store, ev, now = self._fresh_store(tmp)
+            publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "r2", "d", "desk", now)
+            b_id, _ = delivery.bind_door(store, ev, B)
+            card = door_card(store.revisions(ev), B, 1, now.date())
+            issued = delivery.issue_card(store, ev, B, b_id, card, card_fingerprint(card), 10.0)
+            delivery.accept_receipt(store, ev, B, {
+                "binding": b_id, "epoch": issued.epoch, "serve_seq": issued.serve_seq,
+                "door_rev": issued.door_rev, "fingerprint": issued.fingerprint,
+            }, 10.1)
+            delivery.reset_epoch()
+            inc = delivery.incident_state(store, ev, 11.0)
+            rep = report(store, ev, 11.0)
+            row = next(r for r in rep.rows if r.door == B)
+            self.assertEqual(rep.closed, inc.closed)
+            self.assertEqual(row.required_rev, inc.doors[B].required_rev)
+            self.assertEqual(row.reported_rev, inc.doors[B].reported_rev)
+            self.assertEqual(row.source, inc.doors[B].source)
+            self.assertIn("restart", row.restart_state.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

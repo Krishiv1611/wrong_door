@@ -616,16 +616,31 @@ def _report(app: "App", req: Request) -> Response:
             raise HTTPError(404, "Unknown event.")
         rep = views.report(app.store, ev, time.monotonic(), conn=conn)
         gen = app.store.event_time(ev, conn=conn).strftime("%a %d %b %H:%M")
-    rows = "".join(
-        f"<tr><th scope=\"row\">{esc(r.door)}</th><td>{_ul(r.old_assignment)}</td><td>{_ul(r.new_assignment)}</td>"
-        f"<td>{esc(r.latest_counted)}</td><td>{_ul(r.sheets_up + r.sheet_notes)}</td><td>{_ul(r.action_needed)}</td>"
-        f"<td>{esc(', '.join(str(n) for n in r.revisions))}</td></tr>" for r in rep.rows)
+    def _row_html(r: "views.ReportRow") -> str:
+        req_rep = f"update {r.required_rev} / " + (f"update {r.reported_rev}" if r.reported_rev is not None else "none")
+        if r.source:
+            req_rep += f" ({r.source})"
+        if r.restart_state:
+            req_rep += f" · {r.restart_state}"
+        paper_items = list(r.sheets_up) + list(r.sheet_notes) + [
+            f"Removed {sid} ({actor}, {at})" for sid, actor, at in r.removal]
+        hist_items = list(r.blockers_history)
+        revs_txt = ", ".join(str(n) for n in r.revisions)
+        if revs_txt:
+            hist_items.insert(0, f"Updates: {revs_txt}")
+        return (
+            f"<tr><th scope=\"row\">{esc(r.door)}</th><td>{_ul(r.old_assignment)}</td><td>{_ul(r.new_assignment)}</td>"
+            f"<td>{esc(r.latest_counted)}</td><td>{esc(req_rep)}</td><td>{_ul(paper_items)}</td>"
+            f"<td>{_ul(r.action_needed)}</td><td>{_ul(hist_items)}</td></tr>"
+        )
+
+    rows = "".join(_row_html(r) for r in rep.rows)
     page = templates.render("report.html", {
         "event_name": esc(info["name"] or ev), "head": esc(rep.head),
         "status": "All doors done" if rep.closed else "Not done yet",
         "status_class": "done" if rep.closed else "open",
         "generated": esc(gen),
-        "rows": rows or '<tr><td colspan="7">No door has changed yet.</td></tr>'})
+        "rows": rows or '<tr><td colspan="8">No door has changed yet.</td></tr>'})
     return html_response(200, page)
 
 

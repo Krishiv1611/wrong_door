@@ -383,6 +383,14 @@ class ReportRow:
     action_needed: Tuple[str, ...]
     revisions: Tuple[int, ...]
     sheet_notes: Tuple[str, ...]
+    required_rev: int = 1
+    reported_rev: Optional[int] = None
+    source: Optional[str] = None
+    age_s: Optional[float] = None
+    stale_sheets: Tuple[str, ...] = ()
+    removal: Tuple[Tuple[str, str, str], ...] = ()
+    blockers_history: Tuple[str, ...] = ()
+    restart_state: str = ""
 
 
 @dataclass(frozen=True)
@@ -406,34 +414,71 @@ def door_revisions(revs: Sequence[Revision], door: str, baseline_rev: int = 1,
 
 
 def report(store: Any, event_id: str, mono: float, conn: Optional[Any] = None) -> Report:
-    """One row per affected door: what it said, what it says, what it reported, and what is left to do."""
+    """One row per affected door or door with a stale sheet: before, now, screen, paper, blockers, history."""
     from wrongdoor import delivery  # delivery imports views lazily too; keep the layers acyclic at import time
 
-    revs = store.revisions(event_id, conn=conn)
-    incident = delivery.incident_state(store, event_id, mono, conn=conn)
-    base = revs[0].snapshot
-    head = revs[-1].snapshot
-    rows = []
-    for door, ds in sorted(incident.doors.items()):
-        if not ds.affected:
-            continue
-        old = tuple(f"{_hm(x.start)} {x.title}" for x in sorted(base.sessions.values(), key=lambda x: x.start)
-                    if x.room == door and x.status == "scheduled")
-        new = tuple(f"{_hm(x.start)} {x.title}" for x in sorted(head.sessions.values(), key=lambda x: x.start)
-                    if x.room == door and x.status == "scheduled")
-        s = ds.screen
-        if s.last_door_rev is None:
-            seen = "No screen has reported" if s.kind != "unassigned" else "No screen paired"
-        else:
-            seen = f"Reported update {s.last_door_rev} ({int(s.age_s or 0)} s ago)"
-        if ds.screen_off_confirmed:
-            seen += " · screen covered/off"
-        sheets = tuple(f"{sid} (old)" if sid in ds.paper.stale_sheets else sid for sid in ds.paper.posted_sheets)
-        notes = tuple(f"{sid}: {h['label']} ({h['actor']})" for sid in ds.paper.posted_sheets + ds.paper.stale_sheets
-                      for h in delivery.sheet_history(store, event_id, sid) if "desk" in h["label"])
-        actions = tuple(a for a in incident.actions if a.endswith(f"at {door}") or a.startswith(f"{door}:"))
-        rows.append(ReportRow(door, old, new, seen, sheets, actions, door_revisions(revs, door), notes))
-    return Report(event_id, revs[-1].number, incident.closed, tuple(rows))
+    def build(c: Any) -> Report:
+        revs = store.revisions(event_id, conn=c)
+        incident = delivery.incident_state(store, event_id, mono, conn=c)
+        base = revs[0].snapshot
+        head = revs[-1].snapshot
+        rows = []
+        for door, ds in sorted(incident.doors.items()):
+            if not ds.affected and not ds.paper.stale_sheets:
+                continue
+            old = tuple(
+                f"{_when(x.start, None)} {x.title}" for x in sorted(base.sessions.values(), key=lambda x: x.start)
+                if x.room == door and x.status == "scheduled")
+            new = tuple(
+                f"{_when(x.start, None)} {x.title}" for x in sorted(head.sessions.values(), key=lambda x: x.start)
+                if x.room == door and x.status == "scheduled")
+            s = ds.screen
+            if s.last_door_rev is None:
+                seen = "No screen has reported" if s.kind != "unassigned" else "No screen paired"
+            elif s.kind == "quiet":
+                seen = f"Quiet · last report {int(s.age_s or 0)}s ago · not counted"
+            else:
+                seen = f"Reported update {s.last_door_rev} ({int(s.age_s or 0)} s ago)"
+            if ds.screen_off_confirmed:
+                seen += " · screen covered/off"
+            sheets = tuple(f"{sid} (old)" if sid in ds.paper.stale_sheets else sid for sid in ds.paper.posted_sheets)
+            door_sheet_ids = [r["sheet_id"] for r in c.execute(
+                "SELECT sheet_id FROM sheets WHERE event_id=? AND door=? ORDER BY sheet_id",
+                (event_id, door)).fetchall()]
+            all_sids = list(dict.fromkeys([*ds.paper.posted_sheets, *ds.paper.stale_sheets, *door_sheet_ids]))
+            notes: List[str] = []
+            removals: List[Tuple[str, str, str]] = []
+            blockers_history: List[str] = []
+            for sid in all_sids:
+                ev_rows = c.execute(
+                    "SELECT action, actor, at, verdict, via_desk, desk_reason FROM sheet_events "
+                    "WHERE event_id=? AND sheet_id=? ORDER BY chain_seq", (event_id, sid)).fetchall()
+                for r in ev_rows:
+                    if r["verdict"] != "recorded":
+                        label = f"{r['action']} · refused ({r['verdict'].split(':', 1)[-1]})"
+                    elif r["via_desk"]:
+                        label = f"{r['action']} · recorded at the desk without code: {r['desk_reason'] or ''}".strip()
+                    else:
+                        label = r["action"]
+                    blockers_history.append(f"{sid}: {label} ({r['actor']}, {r['at']})")
+                    if r["verdict"] == "recorded" and r["action"] == "removed":
+                        removals.append((sid, r["actor"], r["at"]))
+                    if r["verdict"] == "recorded" and r["via_desk"] and sid in ds.paper.posted_sheets:
+                        notes.append(f"{sid}: {label} ({r['actor']})")
+            actions = tuple(a for a in incident.actions if a.endswith(f"at {door}") or a.startswith(f"{door}:"))
+            restart_state = "needs fresh report after restart" if s.kind == "unknown_since_restart" else ""
+            rows.append(ReportRow(
+                door, old, new, seen, sheets, actions, door_revisions(revs, door), tuple(notes),
+                required_rev=ds.required_rev, reported_rev=ds.reported_rev, source=ds.source, age_s=s.age_s,
+                stale_sheets=ds.paper.stale_sheets, removal=tuple(removals),
+                blockers_history=tuple(blockers_history), restart_state=restart_state,
+            ))
+        return Report(event_id, revs[-1].number, incident.closed, tuple(rows))
+
+    if conn is not None:
+        return build(conn)
+    with store.snapshot() as c:
+        return build(c)
 
 
 # ---------------------------------------------------------------- static attendee site (J3)
