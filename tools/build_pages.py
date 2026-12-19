@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -122,8 +125,48 @@ def _rewrite_report(raw: str, footer: str) -> str:
     return raw.replace("</body>", note, 1) if "</body>" in raw else raw + note
 
 
+LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")
+LIVE_TOOLS = ("audit_db.py", "check_plan.py", "check_trace.py")  # zero-import tools some desk actions load
+
+
+def provenance_hashes(root: Path) -> Dict[str, str]:
+    """The Pyodide files and SHA-256s recorded in pages_src/live/PROVENANCE.md."""
+    text = (root / "pages_src" / "live" / "PROVENANCE.md").read_text(encoding="utf-8")
+    return dict(re.findall(r"^\| ([\w.-]+) \| `([0-9a-f]{64})` \|$", text, re.M))
+
+
+def live_zip_members(root: Path) -> Dict[str, Path]:
+    """Archive name -> file: the wrongdoor package (no caches) plus LIVE_TOOLS."""
+    members = {p.relative_to(root).as_posix(): p for p in sorted((root / "wrongdoor").rglob("*"))
+               if p.is_file() and "__pycache__" not in p.parts}
+    for name in LIVE_TOOLS:
+        members[f"tools/{name}"] = root / "tools" / name
+    return members
+
+
+def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
+    """Pack the live demo into out/live/, or say on the landing page that this build has none."""
+    if pyodide_cache is None:
+        return False
+    live = out / "live"
+    (live / "pyodide").mkdir(parents=True, exist_ok=True)
+    for name, want in provenance_hashes(root).items():
+        data = (Path(pyodide_cache) / name).read_bytes()
+        got = hashlib.sha256(data).hexdigest()
+        if got != want:
+            raise SystemExit(f"Pyodide file {name} does not match PROVENANCE.md ({got} != {want}).")
+        (live / "pyodide" / name).write_bytes(data)
+    for name in LIVE_FILES:
+        shutil.copy2(root / "pages_src" / "live" / name, live / name)
+    with zipfile.ZipFile(live / "wrongdoor.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for arc, path in live_zip_members(root).items():
+            z.write(path, arc)
+    return True
+
+
 def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
-                allow_dirty: bool = False, allow_missing_evidence: bool = False) -> Dict[str, Any]:
+                allow_dirty: bool = False, allow_missing_evidence: bool = False,
+                pyodide_cache: Optional[Path] = None) -> Dict[str, Any]:
     root = repo or ROOT
     g = git_state(root)
     if not allow_dirty and (g.commit is None or g.dirty is not False):
@@ -188,6 +231,7 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
     (out / "static").mkdir(parents=True, exist_ok=True)
     shutil.copy2(root / "wrongdoor" / "static" / "sign-render.js", out / "static" / "sign-render.js")
     shutil.copy2(root / "wrongdoor" / "static" / "sign.js", out / "static" / "sign.js")
+    shutil.copy2(root / "wrongdoor" / "static" / "base.js", out / "static" / "base.js")
     shutil.copy2(root / "wrongdoor" / "static" / "styles.css", out / "static" / "styles.css")
     shutil.copy2(root / "pages_src" / "pages.css", out / "pages.css")
 
@@ -222,9 +266,12 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
         encoding="utf-8",
     )
 
-    # 7. Jekyll bypass marker.
+    # 7. The live demo (real wrongdoor package on Pyodide), when a verified Pyodide cache is given.
+    has_live = build_live(out, root, pyodide_cache)
+
+    # 8. Jekyll bypass marker.
     (out / ".nojekyll").write_text("", encoding="utf-8")
-    return {"out": out, "secrets": drill_secrets, "frames": len(frames)}
+    return {"out": out, "secrets": drill_secrets, "frames": len(frames), "live": has_live}
 
 
 def publish_pages(out_dir: Path, repo: Path = ROOT) -> None:
@@ -265,10 +312,13 @@ def main() -> int:
     ap.add_argument("--out", default="_pages")
     ap.add_argument("--allow-dirty", action="store_true")
     ap.add_argument("--publish", action="store_true")
+    ap.add_argument("--pyodide-cache", default=None,
+                    help="folder with Pyodide 314.0.8 core files (see pages_src/live/PROVENANCE.md)")
     args = ap.parse_args()
     out = Path(args.out)
-    res = build_pages(out_dir=out, allow_dirty=args.allow_dirty)
-    print(f"wrote {res['out']} ({res['frames']} replay frames)")
+    res = build_pages(out_dir=out, allow_dirty=args.allow_dirty,
+                      pyodide_cache=Path(args.pyodide_cache) if args.pyodide_cache else None)
+    print(f"wrote {res['out']} ({res['frames']} replay frames; live demo {'included' if res['live'] else 'not built'})")
     if args.publish:
         publish_pages(out)
     return 0

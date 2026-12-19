@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live demo · Wrong Door</title>
+<link rel="stylesheet" href="live.css">
+</head>
+<body>
+<div class="live-banner" role="note">Live demo · your browser runs the real Wrong Door code · data stays in this browser · <a href="./?reset=1">Reset</a></div>
+<main class="live-main">
+  <h1>Wrong Door, running in your browser</h1>
+  <p>This page loads Python (Pyodide) and the unchanged <code>wrongdoor</code> package, then answers the desk,
+    the door wall, the signs and the volunteer view from inside this tab. Nothing is sent to a server:
+    the event lives in this browser and survives a reload. The first visit downloads about 7 MB.</p>
+  <p id="status" class="live-status" role="status" aria-live="polite">Starting…</p>
+  <progress id="progress" max="4" value="0"></progress>
+  <p class="live-actions">
+    <a id="open-desk" class="live-button" href="#" hidden>Open the desk</a>
+    <button type="button" id="reset" hidden>Reset the demo</button>
+  </p>
+  <p class="live-note">Needs a recent Chrome, Edge, Firefox or Safari. To run it on your own laptop instead:
+    <code>python -m wrongdoor</code>. <a href="../">Back to the project page</a></p>
+</main>
+<script type="module" src="boot.js"></script>
+</body>
+</html>

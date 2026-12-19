@@ -1,0 +1,124 @@
+// The live demo's service worker: the real Wrong Door, running in this browser through Pyodide.
+// Every request inside this folder that is not one of the demo's own files goes to the Python
+// App.dispatch (server.py), exactly as the desk computer's HTTP server would answer it.
+import { loadPyodide } from "./pyodide/pyodide.mjs";
+import createPyodideModule from "./pyodide/pyodide.asm.mjs"; // static: service workers may not import()
+
+const SCOPE = new URL(self.registration.scope);
+const BASE = SCOPE.pathname.replace(/\/$/, ""); // e.g. /wrong_door/live
+const OWN = new Set(["", "index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip"]);
+const DB_NAME = "wrongdoor-live";
+const STORE = "db";
+const KEY = "snapshot";
+
+let ready = null; // Promise<{ py, server, key }>
+
+function idb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbDo(mode, fn) {
+  const db = await idb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const req = fn(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req && req.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function boot(fresh) {
+  const py = await loadPyodide({ indexURL: new URL("pyodide/", SCOPE).href, createPyodideModule });
+  const zip = await (await fetch(new URL("wrongdoor.zip", SCOPE), { cache: "no-cache" })).arrayBuffer();
+  py.unpackArchive(zip, "zip", { extractDir: "/home/pyodide/" });
+  const glue = await (await fetch(new URL("server.py", SCOPE), { cache: "no-cache" })).text();
+  py.FS.writeFile("/home/pyodide/wd_live_server.py", glue);
+  await py.runPythonAsync('import sys; sys.path.insert(0, "/home/pyodide")');
+  const server = py.pyimport("wd_live_server");
+  const saved = fresh ? null : await idbDo("readonly", (s) => s.get(KEY)).catch(() => null);
+  const key = server.start(saved ? new Uint8Array(saved) : null, BASE);
+  if (!saved) { await save(py, server); }
+  return { py, server, key };
+}
+
+async function save(py, server) {
+  const proxy = server.snapshot();
+  const bytes = proxy.toJs();
+  proxy.destroy();
+  await idbDo("readwrite", (s) => s.put(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), KEY));
+}
+
+function live() {
+  if (!ready) { ready = boot(false).catch((err) => { ready = null; throw err; }); }
+  return ready;
+}
+
+async function answer(request, rel) {
+  const { py, server } = await live();
+  const headers = {};
+  for (const [k, v] of request.headers) { headers[k] = v; }
+  if (headers.origin === SCOPE.origin) { headers.origin = "wrongdoor-live-same-origin"; }
+  const body = request.method === "GET" || request.method === "HEAD"
+    ? new Uint8Array() : new Uint8Array(await request.arrayBuffer());
+  const url = new URL(request.url);
+  const target = BASE + "/" + rel + url.search;
+  const result = server.handle(request.method, target, JSON.stringify(headers), body);
+  const [status, headersJson, raw] = result.toJs();
+  result.destroy();
+  const out = new Headers(JSON.parse(headersJson));
+  let bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+  const framed = request.destination === "iframe"; // the wall and its signs sit inside the bannered desk
+  if (!framed && (out.get("Content-Type") || "").startsWith("text/html")) { bytes = withBanner(bytes); }
+  if (request.method !== "GET" && request.method !== "HEAD") { await save(py, server); }
+  const nullBody = status === 204 || status === 304 || request.method === "HEAD";
+  return new Response(nullBody ? null : bytes, { status, headers: out });
+}
+
+const BANNER = '<div role="note" style="background:#1d2939;color:#fff;padding:.4rem 1rem;font:14px system-ui,sans-serif">'
+  + "Live demo · your browser runs the real Wrong Door code · data stays in this browser · "
+  + `<a style="color:#fff;font-weight:700" href="${BASE}/?reset=1" target="_top">Reset</a></div>`;
+
+function withBanner(bytes) {
+  const html = new TextDecoder().decode(bytes);
+  const at = html.search(/<body[^>]*>/i);
+  if (at < 0) { return bytes; }
+  const end = html.indexOf(">", at) + 1;
+  return new TextEncoder().encode(html.slice(0, end) + BANNER + html.slice(end));
+}
+
+async function control(rel) {
+  if (rel === "__live/key") {
+    const { key } = await live();
+    return Response.json({ key, base: BASE });
+  }
+  if (rel === "__live/reset") {
+    await idbDo("readwrite", (s) => s.delete(KEY));
+    ready = boot(true).catch((err) => { ready = null; throw err; });
+    const { key } = await ready;
+    return Response.json({ key, base: BASE });
+  }
+  return Response.json({ error: "Not found." }, { status: 404 });
+}
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) { return; }
+  const rel = url.pathname.slice(SCOPE.pathname.length);
+  if (OWN.has(rel) || rel.startsWith("pyodide/")) { return; } // the demo's own files: the network
+  const work = rel.startsWith("__live/") ? control(rel) : answer(event.request, rel);
+  event.respondWith(work.catch((err) => new Response(
+    `Wrong Door's in-browser server failed: ${err && err.message ? err.message : err}`,
+    { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } })));
+});

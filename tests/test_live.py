@@ -1,0 +1,115 @@
+"""L2/L3: the live demo bundle (real wrongdoor package on Pyodide, packed by tools/build_pages.py)."""
+import hashlib
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from tools import build_pages
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def fake_cache(folder: Path) -> dict:
+    hashes = {}
+    for name in build_pages.provenance_hashes(ROOT):
+        data = f"fake {name}".encode()
+        (folder / name).write_bytes(data)
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    return hashes
+
+
+class LiveBundleTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cache = Path(self.tmp.name) / "cache"
+        self.cache.mkdir()
+        self.out = Path(self.tmp.name) / "out"
+        self.out.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_provenance_lists_the_runtime_files(self):
+        self.assertEqual(set(build_pages.provenance_hashes(ROOT)),
+                         {"pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip",
+                          "pyodide-lock.json"})
+
+    def test_live_bundle_complete(self):
+        hashes = fake_cache(self.cache)
+        with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes):
+            self.assertTrue(build_pages.build_live(self.out, ROOT, self.cache))
+        live = self.out / "live"
+        for name in ("index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip",
+                     "pyodide/pyodide.mjs", "pyodide/pyodide.asm.wasm", "pyodide/python_stdlib.zip"):
+            self.assertTrue((live / name).is_file(), name)
+
+    def test_live_bundle_matches_provenance(self):
+        hashes = fake_cache(self.cache)
+        (self.cache / "pyodide.asm.wasm").write_bytes(b"tampered")
+        with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes):
+            with self.assertRaises(SystemExit) as caught:
+                build_pages.build_live(self.out, ROOT, self.cache)
+        self.assertIn("pyodide.asm.wasm", str(caught.exception))
+
+    def test_wrongdoor_zip_equals_package(self):
+        hashes = fake_cache(self.cache)
+        with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes):
+            build_pages.build_live(self.out, ROOT, self.cache)
+        with zipfile.ZipFile(self.out / "live" / "wrongdoor.zip") as z:
+            names = set(z.namelist())
+            for path in (ROOT / "wrongdoor").rglob("*"):
+                if path.is_file() and "__pycache__" not in path.parts:
+                    arc = path.relative_to(ROOT).as_posix()
+                    self.assertIn(arc, names)
+                    self.assertEqual(z.read(arc), path.read_bytes(), arc)
+            self.assertIn("tools/audit_db.py", names)
+            self.assertFalse(any("__pycache__" in n for n in names))
+
+    def test_no_live_files_without_cache(self):
+        self.assertFalse(build_pages.build_live(self.out, ROOT, None))
+        self.assertFalse((self.out / "live").exists())
+
+    def test_sw_sends_app_paths_to_python_and_keeps_its_own_files(self):
+        sw = (ROOT / "pages_src" / "live" / "sw.js").read_text(encoding="utf-8")
+        for name in build_pages.LIVE_FILES:
+            self.assertIn(f'"{name}"', sw)
+        self.assertIn('import createPyodideModule from "./pyodide/pyodide.asm.mjs"', sw)  # no import() in a SW
+        self.assertIn("Live demo · your browser runs the real Wrong Door code · data stays in this browser", sw)
+
+
+class LiveGlueTests(unittest.TestCase):
+    """server.py runs in Pyodide, but it is plain Python: check it here against the real App."""
+
+    def test_glue_answers_like_the_app(self):
+        import importlib.util
+        import json
+
+        spec = importlib.util.spec_from_file_location("wd_live_server", ROOT / "pages_src" / "live" / "server.py")
+        glue = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(glue)
+        with tempfile.TemporaryDirectory() as tmp:
+            glue.DB = Path(tmp) / "live" / "wrongdoor.db"
+            key = glue.start(None, "/wrong_door/live")
+            status, headers, body = glue.handle("GET", "/wrong_door/live/api/health", "{}", b"")
+            self.assertEqual((status, json.loads(body)["ok"]), (200, True))
+            self.assertTrue(json.loads(headers)["Content-Type"].startswith("application/json"))
+            status, _, body = glue.handle("GET", "/wrong_door/live/api/events",
+                                          json.dumps({"X-Operator-Key": key, "Origin": glue.SAME_ORIGIN}), b"")
+            self.assertEqual(status, 200)
+            events = json.loads(body)["events"]
+            status, _, _ = glue.handle("GET", "/wrong_door/live/api/events",
+                                       json.dumps({"X-Operator-Key": key, "Origin": "https://evil.example"}), b"")
+            self.assertEqual(status, 403)
+            saved = glue.snapshot()
+            glue._app.store.close()
+            self.assertEqual(glue.start(saved, "/wrong_door/live"), key)  # same database, same desk key
+            status, _, body = glue.handle("GET", "/wrong_door/live/api/events",
+                                          json.dumps({"X-Operator-Key": key}), b"")
+            self.assertEqual(json.loads(body)["events"], events)
+            glue._app.store.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
