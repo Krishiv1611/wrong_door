@@ -10,6 +10,7 @@
 <main>
   <h1>Find your talk</h1>
   <form action="/find" method="get">
+    <input type="hidden" name="e" value="$event_id">
     <label for="q">Title, old room, or link code</label>
     <input id="q" name="q" value="$query" autocomplete="off">
     <button type="submit">Find</button>

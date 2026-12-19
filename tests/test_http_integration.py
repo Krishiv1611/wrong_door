@@ -179,6 +179,53 @@ class SheetAndAttendeeTests(unittest.TestCase):
             self.assertNotIn(b"<script>alert(1)</script>", page)
             self.assertIn(b"&lt;script&gt;alert(1)&lt;/script&gt;", page)
 
+    def test_talk_link_stays_in_its_event(self):
+        import re
+        from tests.test_formats import HEADER, csv_bytes, multipart
+
+        def upload_csv(rows, name):
+            body, ctype = multipart({"schedule": ("s.csv", csv_bytes(rows)), "name": (None, name.encode())})
+            status, raw, _ = self.live.request("POST", "/api/events/import", raw=body,
+                                               headers={**self.hdr, "Content-Type": ctype})
+            self.assertEqual(status, 200, raw)
+            import json
+            return json.loads(raw)["event_id"]
+
+        ev1 = upload_csv([HEADER, "2025-02-01,10:00,10:30,A1,Opening keynote,,k1,"], "First Conf")
+        ev2 = upload_csv([HEADER, "2025-02-01,10:00,10:30,B2,Other event,,k1,"], "Second Conf")
+        st, body, _ = self.live.request("GET", f"/find?e={ev1}&q=k1")
+        self.assertEqual(st, 200)
+        html = body.decode("utf-8")
+        self.assertIn("Opening keynote", html)
+        self.assertIn(f'name="e" value="{ev1}"', html)
+        m = re.search(r'href="(/t/k1\?[^"]+)"', html)
+        self.assertIsNotNone(m, html)
+        link = m.group(1).replace("&amp;", "&")
+        st_t, body_t, _ = self.live.request("GET", link)
+        self.assertEqual(st_t, 200)
+        self.assertIn("Opening keynote", body_t.decode("utf-8"))
+        self.assertNotIn("Other event", body_t.decode("utf-8"))
+        self.assertIn(f"/find?e={ev1}", body_t.decode("utf-8"))
+        # Unknown scoped event → 404 (never falls through)
+        self.assertEqual(self.live.request("GET", "/t/k1?e=nope")[0], 404)
+        self.assertEqual(self.live.request("GET", "/find?e=nope&q=k1")[0], 404)
+        # Unscoped ambiguous GUID → chooser listing both events
+        st_amb, body_amb, _ = self.live.request("GET", "/t/k1")
+        self.assertEqual(st_amb, 200)
+        amb_html = body_amb.decode("utf-8")
+        self.assertIn("First Conf", amb_html)
+        self.assertIn("Second Conf", amb_html)
+        self.assertIn(ev1, amb_html)
+        self.assertIn(ev2, amb_html)
+        # Shared GUID with removed talk in ev1 vs scheduled in ev2
+        from wrongdoor.publish import ManualChange, preview_manual, publish
+        now = self.live.store.event_time(ev1)
+        p = preview_manual(self.live.store, ev1, [ManualChange("cancel", "k1", None, None, None, None, None)], now)
+        self.assertEqual(publish(self.live.store, ev1, p.id, "rm1", "d", "desk", now).kind, "ok")
+        st_rm, body_rm, _ = self.live.request("GET", f"/t/k1?e={ev1}")
+        self.assertEqual(st_rm, 200)
+        self.assertIn("no longer on the schedule", body_rm.decode("utf-8"))
+
 
 class VolunteerTests(unittest.TestCase):
     def setUp(self):

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 import hashlib
 from dataclasses import replace
@@ -420,6 +420,16 @@ def _clock(app: "App", req: Request) -> Response:
     return json_response(200, {"replay_now": when.isoformat()})
 
 
+def _events_with(app: "App", guid: str) -> List[Dict[str, Any]]:
+    hits = []
+    for e in app.store.list_events():
+        for rev in app.store.revisions(e["id"]):
+            if guid in rev.snapshot.sessions:
+                hits.append(e)
+                break
+    return hits
+
+
 def _latest_event_with(app: "App", guid: Optional[str] = None) -> Optional[str]:
     for e in app.store.list_events():
         if guid is None:
@@ -430,24 +440,32 @@ def _latest_event_with(app: "App", guid: Optional[str] = None) -> Optional[str]:
     return None
 
 
-def _answers_html(answers: Sequence["views.AttendeeAnswer"]) -> str:
+def _answers_html(ev: str, answers: Sequence["views.AttendeeAnswer"]) -> str:
     if not answers:
         return '<p class="answer">No talk matches that. Try part of the title or the room on your ticket.</p>'
-    items = "".join(f'<li><a href="/t/{esc(a.guid)}">{esc(views.answer_text(a))}</a></li>' for a in answers)
+    items = "".join(f'<li><a href="{esc(views.talk_url(ev, a.guid))}">{esc(views.answer_text(a))}</a></li>'
+                    for a in answers)
     return f'<ul class="answers">{items}</ul>'
 
 
 def _find(app: "App", req: Request) -> Response:
     """Attendee search by title, earlier title, old room or link code."""
-    ev = req.query.get("e") or _latest_event_with(app)
+    scoped = req.query.get("e")
+    ev = scoped if scoped else _latest_event_with(app)
     query = req.query.get("q", "")[:200]
     if ev is None:
         raise HTTPError(404, "No event yet.")
+    if scoped:
+        try:
+            app.store.event(ev)
+        except KeyError:
+            return html_response(404, "<!doctype html><title>Not found</title><p>Unknown event.</p>")
     revs = app.store.revisions(ev)
     now = app.store.event_time(ev)
     answers = views.attendee_lookup(revs, query, 1, now) if query else []
     page = templates.render("attendee_search.html", {
-        "query": esc(query), "results": _answers_html(answers) if query else "",
+        "event_id": esc(ev),
+        "query": esc(query), "results": _answers_html(ev, answers) if query else "",
         "update": esc(revs[-1].number), "generated": esc(now.strftime("%a %d %b %H:%M"))})
     return html_response(200, page)
 
@@ -455,16 +473,43 @@ def _find(app: "App", req: Request) -> Response:
 def _talk(app: "App", req: Request) -> Response:
     """Attendee page for one talk: where and when it is now."""
     guid = req.params["guid"]
-    ev = _latest_event_with(app, guid)
-    if ev is None:
-        return html_response(404, "<!doctype html><title>Not found</title><p>No talk has this link.</p>")
+    scoped = req.query.get("e")
+    if scoped:
+        try:
+            app.store.event(scoped)
+        except KeyError:
+            return html_response(404, "<!doctype html><title>Not found</title><p>Unknown event.</p>")
+        ev = scoped
+    else:
+        hits = _events_with(app, guid)
+        if not hits:
+            return html_response(404, "<!doctype html><title>Not found</title><p>No talk has this link.</p>")
+        if len(hits) > 1:
+            items = []
+            for e in hits:
+                day = app.store.event_time(e["id"]).date()
+                label = f"{e['name'] or e['id']} · {views.day_label(day)}"
+                items.append(f'<li><a href="{esc(views.talk_url(e["id"], guid))}">{esc(label)}</a></li>')
+            chooser = (
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                "<title>Choose event · Wrong Door</title><link rel=\"stylesheet\" href=\"/static/styles.css\">"
+                "</head><body class=\"attendee\"><main><h1>Choose your event</h1>"
+                "<p>This talk ID appears in more than one event:</p>"
+                f"<ul class=\"answers\">{''.join(items)}</ul></main></body></html>"
+            )
+            return html_response(200, chooser)
+        ev = hits[0]["id"]
     revs = app.store.revisions(ev)
     now = app.store.event_time(ev)
     found = [a for a in views.attendee_lookup(revs, guid, 1, now) if a.guid == guid]
+    if not found:
+        return html_response(404, "<!doctype html><title>Not found</title><p>No talk has this link in this event.</p>")
     a = found[0]
+    find_url = "/find?" + urlencode({"e": ev})
     page = templates.render("attendee_talk.html", {
         "title": esc(a.title), "answer": esc(views.answer_text(a)), "update": esc(revs[-1].number),
-        "generated": esc(now.strftime("%a %d %b %H:%M"))})
+        "generated": esc(now.strftime("%a %d %b %H:%M")), "find_url": esc(find_url)})
     return html_response(200, page)
 
 

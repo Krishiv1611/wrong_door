@@ -364,6 +364,13 @@ def attendee_lookup(revs: Sequence[Revision], query: str, baseline_rev: int, now
     return answers
 
 
+def talk_url(event_id: str, guid: str) -> str:
+    """Event-scoped URL for one talk; HTML-escape after building."""
+    from urllib.parse import quote, urlencode
+
+    return "/t/" + quote(guid, safe="") + "?" + urlencode({"e": event_id})
+
+
 def answer_text(a: AttendeeAnswer) -> str:
     if a.state == "go_to":  # an attendee may look a talk up on any day, so the answer always names its day
         return f"{a.title}: {a.room} · {_when(a.start, None)}"
