@@ -321,5 +321,112 @@ def run_kill_drill(seed: int, data_dir: Path) -> KillResult:
                       facts["dupes"], same_port)
 
 
+class DurableDrillTests(unittest.TestCase):
+    """D4: drill milestones persist, never revert, require proper ordering, and exclude history/live."""
+
+    A_BODY = {"closures": [{"room": A, "start": "2025-02-01T10:30:00+01:00",
+                            "end": "2025-02-01T11:00:00+01:00"}]}
+    B_BODY = {"closures": [{"room": B, "start": "2025-02-01T10:30:00+01:00",
+                            "end": "2025-02-01T11:00:00+01:00"}],
+              "reopen": [A]}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = Path(self.tmp.name) / "data"
+        self.servers = []
+
+    def tearDown(self):
+        for s in self.servers:
+            s.stop()
+        self.tmp.cleanup()
+
+    def start(self) -> Server:
+        srv = Server(self.data)
+        self.servers.append(srv)
+        return srv
+
+    def _run_to_sheet(self, srv: Server, ev: str, doors: Dict[str, Dict[str, str]]) -> Tuple[str, str]:
+        report_all(srv, ev, doors)
+        pid = srv.call("POST", f"/api/events/{ev}/preview", self.A_BODY, operator=True)[1]["id"]
+        st, _ = srv.call("POST", f"/api/events/{ev}/wall/{B}/pause", {}, operator=True)
+        self.assertEqual(st, 200)
+        srv.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "r2"}, operator=True)
+        report_all(srv, ev, {k: v for k, v in doors.items() if k != B})
+        sheet_id = srv.call("POST", f"/api/events/{ev}/sheets", {"door": B}, operator=True)[1]["sheet_id"]
+        pid2 = srv.call("POST", f"/api/events/{ev}/preview", self.B_BODY, operator=True)[1]["id"]
+        srv.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid2, "idem_key": "r3"}, operator=True)
+        report_all(srv, ev, {k: v for k, v in doors.items() if k != B})
+        from wrongdoor.store import Store
+        store = Store.open(self.data / "wrongdoor.db")
+        with store.read() as conn:
+            code = conn.execute("SELECT check_code FROM sheets WHERE event_id=? AND sheet_id=?",
+                                (ev, sheet_id)).fetchone()[0]
+        return sheet_id, code
+
+    def test_drill_stays_done_after_resume_and_restart(self):
+        srv = self.start()
+        ev = event_id(srv)
+        doors = {d["door"]: d for d in srv.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        sheet_id, code = self._run_to_sheet(srv, ev, doors)
+        vol_url = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
+        vtok = vol_url.split("token=")[1]
+        # Post old sheet BEFORE resume
+        st, _ = srv.call("POST", f"/api/vol/{ev}/sheet",
+                         {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam", "idem_key": "p1"},
+                         headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st, 200)
+        # Resume B and report
+        st, _ = srv.call("POST", f"/api/events/{ev}/wall/{B}/resume", {}, operator=True)
+        self.assertEqual(st, 200)
+        report_all(srv, ev, doors)
+        # Remove old sheet
+        st, _ = srv.call("POST", f"/api/vol/{ev}/sheet",
+                         {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam", "idem_key": "r1"},
+                         headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st, 200)
+        # Poll twice after done
+        report_all(srv, ev, doors)
+        report_all(srv, ev, doors)
+        st, drill = srv.call("GET", f"/api/events/{ev}/drill", operator=True)
+        self.assertEqual(st, 200)
+        self.assertTrue(drill["done"], drill)
+        self.assertTrue(all(s["ok"] for s in drill["steps"]), drill["steps"])
+        # Restart: milestones remain done even though fresh receipts are needed for health
+        srv.stop()
+        again = self.start()
+        st2, drill2 = again.call("GET", f"/api/events/{ev}/drill", operator=True)
+        self.assertEqual(st2, 200)
+        self.assertTrue(drill2["done"], drill2)
+        self.assertTrue(all(s["ok"] for s in drill2["steps"]), drill2["steps"])
+
+    def test_history_event_has_no_drill(self):
+        srv = self.start()
+        events = srv.call("GET", "/api/events", operator=True)[1]["events"]
+        hist = next(e["id"] for e in events if e["kind"] == "historical-real")
+        st, drill = srv.call("GET", f"/api/events/{hist}/drill", operator=True)
+        self.assertEqual(st, 200)
+        self.assertEqual(drill["steps"], [])
+        self.assertFalse(drill.get("eligible", False))
+
+    def test_out_of_order_post_after_resume_is_not_counted(self):
+        srv = self.start()
+        ev = event_id(srv)
+        doors = {d["door"]: d for d in srv.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        sheet_id, code = self._run_to_sheet(srv, ev, doors)
+        vol_url = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
+        vtok = vol_url.split("token=")[1]
+        # Resume FIRST, then post old sheet out of order
+        srv.call("POST", f"/api/events/{ev}/wall/{B}/resume", {}, operator=True)
+        report_all(srv, ev, doors)
+        srv.call("POST", f"/api/vol/{ev}/sheet",
+                 {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam", "idem_key": "p-late"},
+                 headers={"X-Volunteer-Token": vtok})
+        st, drill = srv.call("GET", f"/api/events/{ev}/drill", operator=True)
+        self.assertEqual(st, 200)
+        by_key = {s["key"]: s for s in drill["steps"]}
+        self.assertFalse(by_key["post_old_sheet"]["ok"], drill["steps"])
+        self.assertFalse(drill["done"])
+
+
 if __name__ == "__main__":
     unittest.main()

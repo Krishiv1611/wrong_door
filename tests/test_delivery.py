@@ -365,8 +365,9 @@ class DrillTests(unittest.TestCase):
             self.live.request("POST", f"/api/doors/{self.event}/{door}/receipt", body,
                               headers={"X-Door-Token": d["token"]})
 
-    def checks(self, later=0.0):
-        return {c.step: c for c in delivery.drill_checks(self.live.store, self.event, self.time.monotonic() + later)}
+    def checks(self):
+        from wrongdoor import drill
+        return {c.step: c for c in drill.progress(self.live.store, self.event).steps}
 
     def preview(self, body):
         return self.live.json("POST", f"/api/events/{self.event}/preview", body, headers=self.hdr)[1]["id"]
@@ -383,15 +384,16 @@ class DrillTests(unittest.TestCase):
     def test_E20_checks_from_state(self):
         self.report()
         c = self.checks()
-        self.assertEqual([c[i].ok for i in range(1, 8)], [False] * 7)
+        self.assertEqual([c[i].ok for i in range(1, 9)], [False] * 8)
         self.assertIn("print view", c[4].text)
         pid = self.preview(self.A_BODY)
         self.assertTrue(self.checks()[1].ok)
-        self.assertFalse(self.checks()[2].ok)                 # B is still reporting
-        self.assertTrue(self.checks(later=7.0)[2].ok)        # 7 s later B has gone quiet
+        self.assertFalse(self.checks()[2].ok)
+        self.live.json("POST", f"/api/events/{self.event}/wall/{B}/pause", {}, headers=self.hdr)
+        self.assertTrue(self.checks()[2].ok)
         self.publish(pid, "r2")
         self.report(skip=(B,))
-        self.assertTrue(self.checks(later=7.0)[3].ok)
+        self.assertTrue(self.checks()[3].ok)
         self.assertFalse(self.checks()[4].ok)
         _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
         self.assertTrue(self.checks()[4].ok)
@@ -399,25 +401,32 @@ class DrillTests(unittest.TestCase):
         self.publish(self.preview(self.B_BODY), "r3")
         self.assertTrue(self.checks()[5].ok)
         self.assertFalse(self.checks()[6].ok)
-        self.report()
-        self.assertTrue(self.checks()[6].ok)
-        self.assertFalse(self.checks()[7].ok)
         with self.live.store.read() as conn:
             code = conn.execute("SELECT check_code FROM sheets WHERE sheet_id=?", (sheet["sheet_id"],)).fetchone()[0]
-        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "posted", "vol:sam", "p", code)
+        self.live.json("POST", f"/api/events/{self.event}/sheets/{sheet['sheet_id']}/events",
+                       {"action": "posted", "reason": "drill", "idem_key": "p"}, headers=self.hdr)
+        self.assertTrue(self.checks()[6].ok)
         self.assertFalse(self.checks()[7].ok)
-        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "removed", "vol:sam", "r", code)
+        self.live.json("POST", f"/api/events/{self.event}/wall/{B}/resume", {}, headers=self.hdr)
+        self.report()
         self.assertTrue(self.checks()[7].ok)
+        self.assertFalse(self.checks()[8].ok)
+        vol_url = self.live.json("POST", f"/api/events/{self.event}/volunteer-link", {}, headers=self.hdr)[1]["url"]
+        vtok = vol_url.split("token=")[1]
+        self.live.json("POST", f"/api/vol/{self.event}/sheet",
+                       {"sheet_id": sheet["sheet_id"], "code": code, "action": "removed",
+                        "actor": "vol:sam", "idem_key": "r"},
+                       headers={"X-Volunteer-Token": vtok})
+        self.assertTrue(self.checks()[8].ok)
         status, body = self.live.json("GET", f"/api/events/{self.event}/drill", headers=self.hdr)
-        self.assertEqual((status, [s["ok"] for s in body["steps"]][-1]), (200, True))
+        self.assertEqual((status, body["done"]), (200, True))
 
     def test_E20_without_pausing_B(self):
         self.report()
         self.publish(self.preview(self.A_BODY), "r2")
-        self.report()  # B was never paused, so it reports update 2 like everyone else
+        self.report()
         step3 = self.checks()[3]
         self.assertFalse(step3.ok)
-        self.assertIn("B has reported update 2", step3.why)
 
 
 class NoScreenAndStartOfDayTests(unittest.TestCase):

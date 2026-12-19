@@ -12,10 +12,11 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/doors/{event}/{door}/card` | door | yes | The door's current card, recorded as issued to this sign |
 | `GET` | `/api/doors/{event}/{door}/preview` | operator | no | Read-only door card for previewing a door; records nothing |
 | `POST` | `/api/doors/{event}/{door}/receipt` | door | yes | The sign reports which card it rendered |
+| `POST` | `/api/drill/new` | operator | no | Start a fresh sandbox exercise event without clearing existing data |
 | `GET` | `/api/events` | operator | no | List events, newest first |
 | `POST` | `/api/events/import` | operator | no | Import schedule.xml or the CSV template as a new event |
 | `POST` | `/api/events/{event}/clock` | operator | no | Advance a replay or rehearsal clock |
-| `GET` | `/api/events/{event}/drill` | operator | no | The guided drill's checks, computed from real state |
+| `GET` | `/api/events/{event}/drill` | operator | no | The guided drill's durable milestones plus current health separately |
 | `POST` | `/api/events/{event}/go-live` | operator | no | Create a fresh live event from a rehearsal after exact name confirmation |
 | `POST` | `/api/events/{event}/hold` | operator | no | Put a talk on hold: its directions are withdrawn until released |
 | `GET` | `/api/events/{event}/invariants` | operator | no | Structural health checks for an event |
@@ -36,6 +37,8 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/static-site` | operator | no | Write the static attendee website folder |
 | `POST` | `/api/events/{event}/volunteer-link` | operator | no | A volunteer link with a fresh token |
 | `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else |
+| `POST` | `/api/events/{event}/wall/{door}/pause` | operator | no | Record a rehearsal wall tile pause |
+| `POST` | `/api/events/{event}/wall/{door}/resume` | operator | no | Record a rehearsal wall tile resume |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
 | `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |

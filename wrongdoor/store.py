@@ -99,6 +99,11 @@ CREATE TABLE IF NOT EXISTS pairing_codes (
 );
 CREATE TABLE IF NOT EXISTS pairing_failures (client_ip TEXT NOT NULL, mono REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS drill_milestones (
+    event_id TEXT NOT NULL, exercise_id TEXT NOT NULL, step TEXT NOT NULL,
+    at TEXT NOT NULL, evidence TEXT NOT NULL,
+    PRIMARY KEY (event_id, exercise_id, step)
+);
 """
 
 

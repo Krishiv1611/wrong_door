@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body class="wall">
-<p class="wall-label">Local browser clients on one machine. Each tile is an independent sign with its own pairing.</p>
+<p class="wall-label" id="wall-label">Local browser clients on one machine. Each tile is an independent sign with its own pairing.</p>
 <div id="tiles" class="wall-tiles"></div>
 <script type="module">
 const params = new URLSearchParams(location.hash.slice(1));
@@ -17,8 +17,26 @@ const res = await fetch(`/api/events/${encodeURIComponent(ev)}/wall`, {
 });
 const body = await res.json();
 const tiles = document.getElementById("tiles");
+if (body.read_only) {
+  document.getElementById("wall-label").textContent =
+    "Read-only door preview. Local wall tiles cannot report for live or historical events.";
+}
 for (const d of body.doors || []) {
-  if (d.paired_device) {  // a real screen is paired to this door; the wall never takes it over
+  if (body.read_only) {
+    const tile = document.createElement("section");
+    tile.className = "wall-tile";
+    const name = document.createElement("strong");
+    name.textContent = d.door;
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = d.paired_device
+      ? "Paired to a real screen. Its status is in the Doors table."
+      : "Read-only preview. Pair a real device to report for this door.";
+    tile.append(name, note);
+    tiles.append(tile);
+    continue;
+  }
+  if (d.paired_device) {
     const tile = document.createElement("section");
     tile.className = "wall-tile";
     const name = document.createElement("strong");
@@ -42,12 +60,18 @@ for (const d of body.doors || []) {
   const frame = document.createElement("iframe");
   frame.title = `Sign for ${d.door}`;
   frame.src = src;
-  // Pausing unloads the frame, so the tile sends no requests at all until resumed.
-  btn.addEventListener("click", () => {
-    const paused = btn.textContent === "Resume";
-    frame.src = paused ? src : "about:blank";
-    btn.textContent = paused ? "Pause" : "Resume";
-    tile.classList.toggle("paused", !paused);
+  btn.addEventListener("click", async () => {
+    const resuming = btn.textContent === "Resume";
+    const action = resuming ? "resume" : "pause";
+    btn.disabled = true;
+    const r = await fetch(`/api/events/${encodeURIComponent(ev)}/wall/${encodeURIComponent(d.door)}/${action}`, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": key }, body: "{}",
+    }).catch(() => null);
+    btn.disabled = false;
+    if (!r || !r.ok) { return; }
+    frame.src = resuming ? src : "about:blank";
+    btn.textContent = resuming ? "Pause" : "Resume";
+    tile.classList.toggle("paused", !resuming);
   });
   bar.append(name, " ", btn);
   tile.append(bar, frame);

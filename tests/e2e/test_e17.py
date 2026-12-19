@@ -116,6 +116,8 @@ class BrowserE17(unittest.TestCase):
         vol.locator("#code").fill(code)
         vol.get_by_role("button", name="I took it down").click()
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=10000)
+        expect(page.locator("#drill-title")).to_contain_text("done", timeout=10000)
+        expect(page.locator("#drill-steps li.todo")).to_have_count(0)
         # 8-9. Kill the server mid-receipt; restart on the same port; doors report again; closed again.
         srv.stop()
         expect(page.locator("#lost")).to_be_visible(timeout=10000)
@@ -124,6 +126,7 @@ class BrowserE17(unittest.TestCase):
         expect(page.locator("#lost")).to_be_hidden(timeout=10000)
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        expect(page.locator("#drill-title")).to_contain_text("done", timeout=10000)
 
     def test_E22_lost_contact_banner(self):
         srv = self.start()

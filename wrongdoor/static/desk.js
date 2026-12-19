@@ -840,5 +840,6 @@ async function health() {
 }
 
 refresh().then(loadEvents);
+window.wdSwitchEvent = async (id) => { await loadEvents(); switchTo(id); };
 setInterval(() => { if ($("lost").hidden) refresh(); }, 2000);
 setInterval(health, 2000);

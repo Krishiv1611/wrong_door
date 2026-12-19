@@ -26,7 +26,7 @@ import hashlib
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
-from wrongdoor import __version__, delivery, publish, rules, templates, views
+from wrongdoor import __version__, delivery, drill, publish, rules, templates, views
 from wrongdoor.templates import esc
 from wrongdoor.model import Closure
 from wrongdoor.schedule import canonical_json
@@ -256,8 +256,11 @@ def _preview(app: "App", req: Request) -> Response:
             if override is not None:
                 if not isinstance(override, str) or not override.strip():
                     raise HTTPError(422, "Notice override reason cannot be empty.")
-            p = publish.preview_closure(app.store, ev, _closures(body.get("closures")), demands,
+            closures = _closures(body.get("closures"))
+            p = publish.preview_closure(app.store, ev, closures, demands,
                                         app.store.event_time(ev), override, reopen=reopen)
+            if any(c.room == drill.DRILL_A for c in closures) and drill.DRILL_A not in reopen:
+                drill.record(app.store, ev, "preview", f"Preview made for {drill.DRILL_A}.")
     except KeyError as exc:
         raise HTTPError(404, f"Unknown event or session: {exc}")
     except ValueError as exc:
@@ -286,6 +289,16 @@ def _publish(app: "App", req: Request) -> Response:
         raise HTTPError(404, "Unknown event or preview. Re-preview.")
     if res.kind == "ok":
         app.store.fault("after_commit_before_response")
+        head = app.store.head(ev)
+        if any(c.room == drill.DRILL_A for c in head.closures) and not drill.has_step(app.store, ev, "publish"):
+            if drill.is_paused(app.store, ev, drill.DRILL_B):
+                drill.record(app.store, ev, "pause", f"{drill.DRILL_B} was paused at publish.")
+                drill.record(app.store, ev, "publish",
+                             f"Update {res.revision} published while {drill.DRILL_B} was paused.")
+        if (any(c.room == drill.DRILL_B for c in head.closures)
+                and not any(c.room == drill.DRILL_A for c in head.closures)):
+            drill.record(app.store, ev, "second_change",
+                         f"Update {res.revision} reopens {drill.DRILL_A} and closes {drill.DRILL_B}.")
     return _result(res, app)
 
 
@@ -531,8 +544,10 @@ def _create_sheet(app: "App", req: Request) -> Response:
         raise HTTPError(400, f"Unknown room {door!r}.")
     revs = app.store.revisions(ev)
     today = app.store.event_time(ev).date()
-    ticket = delivery.create_sheet(app.store, ev, door, views.door_rev(revs, door, 1, day=today),
-                                   time.monotonic(), day=today)
+    door_rev = views.door_rev(revs, door, 1, day=today)
+    ticket = delivery.create_sheet(app.store, ev, door, door_rev, time.monotonic(), day=today)
+    if door == drill.DRILL_B and drill.has_step(app.store, ev, "publish"):
+        drill.record(app.store, ev, "print", f"Sheet {ticket.sheet_id} printed.")
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": path_url("print", ev, ticket.sheet_id)})
 
 
@@ -742,14 +757,34 @@ def _vol_tasks(app: "App", req: Request) -> Response:
     return json_response(200, {"tasks": list(incident.actions), "doors": doors, "closed": incident.closed})
 
 
+def _record_drill_sheet(app: "App", ev: str, sheet_id: str, action: str, verdict: str) -> None:
+    if verdict != "recorded" or not drill.is_eligible(app.store, ev):
+        return
+    with app.store.read() as conn:
+        row = conn.execute("SELECT sheet_id, door, door_rev FROM sheets WHERE event_id=? AND sheet_id=? COLLATE NOCASE",
+                           (ev, sheet_id.strip())).fetchone()
+    if row is None or row["door"] != drill.DRILL_B or row["door_rev"] != 2:
+        return
+    if action == "posted":
+        if (drill.is_paused(app.store, ev, drill.DRILL_B)
+                and not drill.has_step(app.store, ev, "resume")
+                and drill.has_step(app.store, ev, "second_change")):
+            drill.record(app.store, ev, "post_old_sheet", f"Old sheet {row['sheet_id']} posted before resume.")
+    elif action == "removed":
+        if drill.has_step(app.store, ev, "post_old_sheet") and drill.has_step(app.store, ev, "resume"):
+            drill.record(app.store, ev, "remove_old_sheet", f"Old sheet {row['sheet_id']} removed.")
+
+
 def _vol_sheet(app: "App", req: Request) -> Response:
     """A volunteer reports a sheet up or down, with its code."""
     ev = _require_volunteer(app, req)
     body = req.json()
     sheet_id = str(body.get("sheet_id") or "").strip()
+    action = str(body.get("action"))
     actor = str(body.get("actor") or "volunteer")[:80]
-    verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), actor,
-                                         str(body.get("idem_key") or ""), str(body.get("code") or ""))
+    verdict = delivery.record_sheet_event(app.store, ev, sheet_id, action, actor,
+                                          str(body.get("idem_key") or ""), str(body.get("code") or ""))
+    _record_drill_sheet(app, ev, sheet_id, action, verdict)
     return _sheet_result(app, ev, verdict, sheet_id)
 
 
@@ -767,8 +802,10 @@ def _vol_screen(app: "App", req: Request) -> Response:
 def _desk_sheet_event(app: "App", req: Request) -> Response:
     """The desk records a sheet up or down without its code, with a reason."""
     ev, sheet_id, body = req.params["event"], req.params["sheet"], req.json()
-    verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), "desk",
-                                         str(body.get("idem_key") or ""), None, str(body.get("reason") or ""))
+    action = str(body.get("action"))
+    verdict = delivery.record_sheet_event(app.store, ev, sheet_id, action, "desk",
+                                          str(body.get("idem_key") or ""), None, str(body.get("reason") or ""))
+    _record_drill_sheet(app, ev, sheet_id, action, verdict)
     return _sheet_result(app, ev, verdict, sheet_id)
 
 
@@ -994,9 +1031,55 @@ def _invariants(app: "App", req: Request) -> Response:
 
 
 def _drill(app: "App", req: Request) -> Response:
-    """The guided drill's checks, computed from real state."""
-    checks = delivery.drill_checks(app.store, req.params["event"], time.monotonic())
-    return json_response(200, {"steps": [{"step": c.step, "text": c.text, "ok": c.ok, "why": c.why} for c in checks]})
+    """The guided drill's durable milestones plus current health separately."""
+    ev = req.params["event"]
+    prog = drill.progress(app.store, ev)
+    if not prog.eligible:
+        return json_response(200, {"eligible": False, "steps": [], "next_step": None, "done": False, "health": None})
+    inc = delivery.incident_state(app.store, ev, time.monotonic())
+    stale = [sid for d in inc.doors.values() for sid in d.paper.stale_sheets]
+    return json_response(200, {
+        "eligible": True, "done": prog.done, "next_step": prog.next_step,
+        "steps": [{"step": s.step, "key": s.key, "text": s.text, "ok": s.ok, "why": s.why, "at": s.at}
+                  for s in prog.steps],
+        "health": {"closed": inc.closed, "stale_sheets": stale},
+    })
+
+
+def _drill_new(app: "App", req: Request) -> Response:
+    """Start a fresh sandbox exercise event without clearing existing data."""
+    ev = drill.new_exercise(app.store)
+    return json_response(200, {"event_id": ev})
+
+
+def _wall_toggle(app: "App", req: Request, paused: bool) -> Response:
+    ev, door = req.params["event"], req.params["door"]
+    try:
+        info = app.store.event(ev)
+        head = app.store.head(ev)
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+    if info["kind"] not in delivery.WALL_EVENT_KINDS:
+        raise HTTPError(409, "Wall tiles only run in rehearsal sandbox events.")
+    if door not in head.snapshot.rooms:
+        raise HTTPError(404, f"Unknown room {door!r}.")
+    drill.set_paused(app.store, ev, door, paused)
+    if door == drill.DRILL_B:
+        if paused:
+            drill.record(app.store, ev, "pause", f"{door} paused.")
+        elif drill.has_step(app.store, ev, "second_change"):
+            drill.record(app.store, ev, "resume", f"{door} resumed.")
+    return json_response(200, {"door": door, "paused": paused})
+
+
+def _wall_pause(app: "App", req: Request) -> Response:
+    """Record a rehearsal wall tile pause."""
+    return _wall_toggle(app, req, True)
+
+
+def _wall_resume(app: "App", req: Request) -> Response:
+    """Record a rehearsal wall tile resume."""
+    return _wall_toggle(app, req, False)
 
 
 def _door_preview(app: "App", req: Request) -> Response:
@@ -1173,6 +1256,9 @@ ROUTES: List[Route] = [
     Route("GET", "/door/{event}/{door}", _door_page, "public", True),
     Route("GET", "/history/ticket", _history_ticket_page, "public", True),
     Route("GET", "/api/history/ticket", _history_ticket_json, "public", True),
+    Route("POST", "/api/events/{event}/wall/{door}/pause", _wall_pause, "operator", False),
+    Route("POST", "/api/events/{event}/wall/{door}/resume", _wall_resume, "operator", False),
+    Route("POST", "/api/drill/new", _drill_new, "operator", False),
 ]
 
 
