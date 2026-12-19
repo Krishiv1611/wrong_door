@@ -1,5 +1,4 @@
 """P2.4: the runner for held-out incident cases that teammates write from CONTRACTS.md and seal by hash."""
-import hashlib
 import shutil
 import tempfile
 import unittest
@@ -15,7 +14,7 @@ def sealed_folder(tmp):
     shutil.copytree(EXAMPLE, folder / "cases")
     lines = []
     for f in sorted((folder / "cases").glob("*.json")):
-        digest = hashlib.sha256(f.read_bytes()).hexdigest()
+        digest = heldout.seal_hash(f)
         lines.append(f"{digest}  cases/{f.name}  example  2026-12-19")
     (folder / "SEALED.md").write_text("# Sealed\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
     return folder
@@ -27,6 +26,14 @@ class HeldoutTests(unittest.TestCase):
             report = heldout.run_folder(sealed_folder(tmp))
         self.assertEqual([(r.name, r.passed) for r in report.results], [("r01-paper-matters.json", True)],
                          [r.failures for r in report.results])
+
+    def test_line_endings_do_not_break_a_seal(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            folder = sealed_folder(tmp)
+            case = folder / "cases" / "r01-paper-matters.json"
+            data = case.read_bytes().replace(b"\r\n", b"\n")
+            case.write_bytes(data.replace(b"\n", b"\r\n"))  # as checked out on Windows
+            self.assertTrue(heldout.run_folder(folder).results[0].passed)
 
     def test_hash_mismatch_refused(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -51,7 +58,7 @@ class HeldoutTests(unittest.TestCase):
             bad = folder / "cases" / "bad.json"
             bad.write_text('{"title": "x", "author": "y", "schedule": "sample", "now": "2025-02-01T10:20:00+01:00",'
                            ' "steps": [{"do": "teleport"}]}', encoding="utf-8")
-            digest = hashlib.sha256(bad.read_bytes()).hexdigest()
+            digest = heldout.seal_hash(bad)
             with open(folder / "SEALED.md", "a", encoding="utf-8") as f:
                 f.write(f"{digest}  cases/bad.json  example  2026-12-19\n")
             report = heldout.run_folder(folder)
@@ -63,7 +70,7 @@ class HeldoutTests(unittest.TestCase):
             folder = sealed_folder(tmp)
             case = folder / "cases" / "r01-paper-matters.json"
             case.write_text(case.read_text(encoding="utf-8").replace('"moves": 3', '"moves": 2'), encoding="utf-8")
-            digest = hashlib.sha256(case.read_bytes()).hexdigest()
+            digest = heldout.seal_hash(case)
             (folder / "SEALED.md").write_text(f"{digest}  cases/r01-paper-matters.json  example  2026-12-19\n",
                                               encoding="utf-8")
             report = heldout.run_folder(folder)

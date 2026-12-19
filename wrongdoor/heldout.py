@@ -40,6 +40,11 @@ class CaseError(Exception):
     pass
 
 
+def seal_hash(path: Path) -> str:
+    """SHA-256 of the case with line endings normalised, so a case sealed on Windows matches a Linux clone."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def _sealed(folder: Path) -> Dict[str, str]:
     """cases/<file> -> sealed SHA-256, from SEALED.md lines '<sha256>  cases/<file>  <author>  <date>'."""
     seals: Dict[str, str] = {}
@@ -203,7 +208,7 @@ def run_folder(folder: Path) -> HeldoutReport:
     seals = _sealed(folder)
     results = []
     for path in sorted((folder / "cases").glob("*.json")):
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = seal_hash(path)
         if path.name not in seals:
             results.append(CaseResult(path.name, "?", False, [f"{path.name} is not in SEALED.md: seal it first"]))
         elif seals[path.name] != digest:

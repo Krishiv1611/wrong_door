@@ -11,7 +11,7 @@ so nobody can adjust a case to fit the code. The first run's result is recorded 
 3. Seal it, and commit only the case and its seal line, under your own git name:
 
 ```
-python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" heldout/cases/<file>.json
+python -c "import sys; from pathlib import Path; from wrongdoor.heldout import seal_hash; print(seal_hash(Path(sys.argv[1])))" heldout/cases/<file>.json
 ```
 
    Add `<sha256>  cases/<file>.json  <your name>  <YYYY-MM-DD>` to `SEALED.md`, then
