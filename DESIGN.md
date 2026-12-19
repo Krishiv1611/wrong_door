@@ -84,3 +84,13 @@ desk ── preview ──► repair (planner) ──┤ publish: one transactio
 - **History is never deleted.** Removed talks stay as `removed` so old tickets still resolve; migrations only add columns.
 - **The planner proves what it says or says what it could not prove.** "Impossible" needs every number known; missing seats ask for data; an interrupted tie search is labelled.
 - **Independent checks share no code.** The auditor and the plan re-prover import only the standard library, so a bug in Wrong Door cannot hide itself.
+
+## The live demo (Pyodide)
+
+The optional GitHub Pages demo runs the unchanged `wrongdoor` package inside the visitor's browser via Pyodide 314.0.8 ([pages_src/live/PROVENANCE.md](pages_src/live/PROVENANCE.md)); Pyodide is never committed to the repository and is fetched and SHA-256 checked only when building the Pages output.
+
+- **Request flow:** Page (`desk`, `wall`, `sign`, `volunteer`, `print`) → module service worker ([pages_src/live/sw.js](pages_src/live/sw.js), scoped to `/wrong_door/live/`) → [pages_src/live/server.py](pages_src/live/server.py) (`handle`) → `App.dispatch` with `base_path="/wrong_door/live"` and no sockets. Browser code sends every app path through `appUrl()` from [wrongdoor/static/base.js](wrongdoor/static/base.js).
+- **Where state lives:** SQLite runs in Pyodide's in-memory filesystem (`/home/pyodide/live/wrongdoor.db`). After every non-GET request, `snapshot()` serializes the database into IndexedDB (`wrongdoor-live/db`), so a restarted service worker restores where the visitor left off. A generation counter stops in-flight writes from overwriting a reset or `?moment=<name>` switch.
+- **Caching and offline use:** On install, the service worker precaches the demo files, `wrongdoor.zip`, the four prebuilt moment databases (`start`, `after-publish`, `old-sheet-up`, `closed`), and the five Pyodide runtime files into a hash-named cache (`wrongdoor-live-<hash>`). It serves those files cache-first and intercepts `self.fetch` for Pyodide's own internal downloads, so after one visit the demo starts offline.
+- **Same-origin rule:** Only requests whose `Origin` matches the service worker's scope origin are rewritten to the virtual loopback origin before reaching `App.dispatch`. Any other `Origin` passes through unchanged and is refused by `App.check_auth` (HTTP 403), preserving the same cross-site boundary as the laptop server.
+- **What differs from the laptop server:** There is no real network between processes (every tab shares one browser profile and one in-memory server), no LAN pairing for phones (`--lan` requires `python -m wrongdoor --lan` on a laptop), and every top-level HTML response carries the live-demo banner saying that data stays in the browser.
