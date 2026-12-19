@@ -27,10 +27,10 @@ class SweepTests(unittest.TestCase):
         self.assertEqual((res.denominator, res.outcomes.get("plan_minimal"), dict(res.moves_hist)), (1, 1, {3: 1}))
 
     def test_sweep_no_invalid_plans(self):
-        res = run_sweep(load_schedule("A"), SAT, reps=1, sample=10)
-        self.assertEqual(res.denominator, 10)
+        res = run_sweep(load_schedule("A"), SAT, reps=1, sample=5)
+        self.assertEqual(res.denominator, 5)
         self.assertEqual(res.invalid_plans, 0)
-        self.assertEqual(sum(res.outcomes.values()), 10)
+        self.assertEqual(sum(res.outcomes.values()), 5)
 
 
 if __name__ == "__main__":

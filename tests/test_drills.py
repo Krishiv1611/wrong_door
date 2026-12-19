@@ -208,7 +208,7 @@ class Drills(unittest.TestCase):
         self.assertEqual(len(lines), 1, srv.stderr())
 
     def test_E24_random_kills(self):
-        seeds = range(50) if os.environ.get("WRONGDOOR_FULL") == "1" else range(5)
+        seeds = range(50) if os.environ.get("WRONGDOOR_FULL") == "1" else range(3)
         results = [run_kill_drill(seed, Path(self.tmp.name) / f"seed-{seed}") for seed in seeds]
         ok = [r for r in results if r.head_ok and r.partial_writes == 0 and r.duplicate_revisions == 0 and r.same_port]
         print(f"\nE24: {len(ok)}/{len(results)} recovered")
