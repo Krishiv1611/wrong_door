@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import parse_qs, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import hashlib
 from dataclasses import replace
@@ -97,6 +97,12 @@ def json_response(status: int, payload: Any) -> Response:
 
 def html_response(status: int, html_text: str) -> Response:
     return Response(status, html_text.encode("utf-8"), "text/html; charset=utf-8")
+
+
+def path_url(*parts: str, **query: str) -> str:
+    """Build a URL whose path segments and query parameters are properly encoded (C2)."""
+    path = "/" + "/".join(quote(p, safe="") for p in parts)
+    return f"{path}?{urlencode(query)}" if query else path
 
 
 # ---------------------------------------------------------------- routes
@@ -524,7 +530,7 @@ def _create_sheet(app: "App", req: Request) -> Response:
     today = app.store.event_time(ev).date()
     ticket = delivery.create_sheet(app.store, ev, door, views.door_rev(revs, door, 1, day=today),
                                    time.monotonic(), day=today)
-    return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
+    return json_response(200, {"sheet_id": ticket.sheet_id, "url": path_url("print", ev, ticket.sheet_id)})
 
 
 def _export_xml(app: "App", req: Request) -> Response:
@@ -581,7 +587,7 @@ def _start_of_day(app: "App", req: Request) -> Response:
     except ValueError:
         raise HTTPError(400, "day must be YYYY-MM-DD.")
     tickets = delivery.create_start_of_day_sheets(app.store, ev, day)
-    return json_response(200, {"sheets": [{"sheet_id": t.sheet_id, "url": f"/print/{ev}/{t.sheet_id}"}
+    return json_response(200, {"sheets": [{"sheet_id": t.sheet_id, "url": path_url("print", ev, t.sheet_id)}
                                           for t in tickets]})
 
 

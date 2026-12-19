@@ -226,6 +226,47 @@ class SheetAndAttendeeTests(unittest.TestCase):
         self.assertEqual(st_rm, 200)
         self.assertIn("no longer on the schedule", body_rm.decode("utf-8"))
 
+    def test_awkward_ids_round_trip(self):
+        from datetime import datetime, timedelta, timezone
+        from urllib.parse import parse_qs
+
+        from wrongdoor.model import Room, Schedule, Session
+        from wrongdoor.views import talk_url
+
+        ids = ["A B", "A+B", "R&D", "x/y", "Salle é", "#5"]
+        tz = timezone(timedelta(hours=1))
+        rooms = {rid: Room(rid, rid, 100) for rid in ids}
+        sessions = {
+            rid: Session(rid, f"Talk {rid}", rid,
+                         datetime(2025, 2, 1, 10, 0, tzinfo=tz),
+                         datetime(2025, 2, 1, 10, 30, tzinfo=tz))
+            for rid in ids
+        }
+        ev = self.live.store.create_event("rehearsal", Schedule(rooms, sessions),
+                                          datetime(2025, 2, 1, 9, 30, tzinfo=tz), name="Awkward")
+        for rid in ids:
+            # Print URL returns 200
+            st, sheet = self.live.json("POST", f"/api/events/{ev}/sheets", {"door": rid}, headers=self.hdr)
+            self.assertEqual(st, 200, (rid, sheet))
+            pst, _, _ = self.live.request("GET", sheet["url"], headers=self.hdr)
+            self.assertEqual(pst, 200, (rid, sheet["url"]))
+            # Pairing fragment parses cleanly back to the exact door ID
+            code = delivery.create_pairing_code(self.live.store, ev, "door", rid, mono=10.0)
+            got = delivery.redeem_pairing_code(self.live.store, code, "127.0.0.1", 10.0)
+            self.assertIsNotNone(got)
+            frag = parse_qs(got[0].split("#", 1)[1], keep_blank_values=True)
+            self.assertEqual(frag["door"], [rid], (rid, got[0]))
+            # Card endpoint works with encoded door path
+            from urllib.parse import quote
+            cst, card = self.live.json(
+                "GET", f"/api/doors/{quote(ev, safe='')}/{quote(rid, safe='')}/card"
+                f"?binding={quote(frag['binding'][0], safe='')}&token={quote(frag['token'][0], safe='')}")
+            self.assertEqual((cst, card["card"]["door"]), (200, rid))
+            # Attendee /t/ link resolves
+            tst, tbody, _ = self.live.request("GET", talk_url(ev, rid))
+            self.assertEqual(tst, 200, (rid, talk_url(ev, rid)))
+            self.assertIn(f"Talk {rid}".replace("&", "&amp;"), tbody.decode("utf-8"))
+
 
 class VolunteerTests(unittest.TestCase):
     def setUp(self):

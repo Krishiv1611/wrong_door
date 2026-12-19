@@ -266,7 +266,9 @@ def create_volunteer_token(store: Store, event_id: str) -> str:
 
 def create_volunteer_link(store: Store, event_id: str) -> str:
     """A local URL for the volunteer view, with its token in the #fragment (never sent to the server)."""
-    return f"/volunteer#event={event_id}&token={create_volunteer_token(store, event_id)}"
+    from urllib.parse import urlencode
+
+    return "/volunteer#" + urlencode({"event": event_id, "token": create_volunteer_token(store, event_id)})
 
 
 def volunteer_token_ok(store: Store, event_id: str, token: str) -> bool:
@@ -586,8 +588,10 @@ def redeem_pairing_code(store: Store, code: str, client_ip: str, mono: float) ->
             return None
         conn.execute("UPDATE pairing_codes SET used=1 WHERE code_hash=?", (match["code_hash"],))
         event_id, role, door = match["event_id"], match["role"], match["door"]
+    from urllib.parse import urlencode
+
     if role == "volunteer":
         token = create_volunteer_token(store, event_id)
-        return f"/volunteer#event={event_id}&token={token}", token
+        return "/volunteer#" + urlencode({"event": event_id, "token": token}), token
     binding, token = bind_door(store, event_id, door)
-    return f"/sign#event={event_id}&door={door}&binding={binding}&token={token}", token
+    return "/sign#" + urlencode({"event": event_id, "door": door, "binding": binding, "token": token}), token
