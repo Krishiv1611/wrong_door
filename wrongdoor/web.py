@@ -26,7 +26,7 @@ import hashlib
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
-from wrongdoor import __version__, delivery, drill, publish, rules, templates, views
+from wrongdoor import __version__, delivery, drill, publish, rules, site, templates, views
 from wrongdoor.templates import esc
 from wrongdoor.model import Closure
 from wrongdoor.schedule import canonical_json
@@ -642,7 +642,7 @@ def _static_site(app: "App", req: Request) -> Response:
     ev = req.params["event"]
     revs = app.store.revisions(ev)
     out = Path(app.store.path).parent / "site" / ev
-    files = views.render_static_site(revs, 1, out, str(req.json().get("base_url") or "") or None)
+    files = site.render_static_site(revs, 1, out, str(req.json().get("base_url") or "") or None)
     app.store.set_setting(f"{ev}:static_site_rev", str(revs[-1].number))
     return json_response(200, {"update": revs[-1].number, "files": len(files), "folder": f"site/{ev}"})
 

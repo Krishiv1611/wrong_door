@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools.fill_claims import MARK, lookup, shown  # noqa: E402
-from wrongdoor import benchmark, drillscript, history, views  # noqa: E402
+from wrongdoor import benchmark, drillscript, history, site, views  # noqa: E402
 from wrongdoor.store import Store  # noqa: E402
 from wrongdoor.verify import git_state  # noqa: E402
 
@@ -143,7 +143,7 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
         store = Store.open(data_dir / "wrongdoor.db")
         ev = next(e["id"] for e in store.list_events() if e["kind"] == "simulated-incident")
         revs = store.revisions(ev)
-        views.render_static_site(revs, 1, out / "demo" / "site", None)
+        site.render_static_site(revs, 1, out / "demo" / "site", None)
         # Wrap static site label note.
         site_index = out / "demo" / "site" / "index.html"
         if site_index.is_file():

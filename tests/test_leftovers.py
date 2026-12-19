@@ -51,7 +51,7 @@ class StaticSiteCaseTests(unittest.TestCase):
     """B01: generated file names are lower case, so tests and links must use them on case-sensitive systems."""
 
     def test_room_page_name_is_the_slug(self):
-        from wrongdoor.views import _slug, render_static_site
+        from wrongdoor.site import _slug, render_static_site
         with tempfile.TemporaryDirectory() as tmp:
             store = Store.open(Path(tmp) / "wd.db", durable=False)
             sample, now = load_sample()

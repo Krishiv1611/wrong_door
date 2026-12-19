@@ -13,7 +13,7 @@ from tests.test_formats import TITLES
 from wrongdoor.fixtures import load_sample
 from wrongdoor.publish import preview_closure, publish
 from wrongdoor.store import Store
-from wrongdoor.views import _slug, render_static_site
+from wrongdoor.site import _slug, render_static_site
 
 
 class StaticSiteTests(unittest.TestCase):
@@ -82,7 +82,7 @@ class StaticSiteTests(unittest.TestCase):
             self.assertIn(unicodedata.normalize("NFC", html.escape(title, quote=True)), page)
 
     def test_slugs_unique_case_insensitively(self):
-        from wrongdoor.views import _slug
+        from wrongdoor.site import _slug
 
         names = ["A B", "A_B", "a b", "Salle é", "Sälle e"]
         taken = set()
