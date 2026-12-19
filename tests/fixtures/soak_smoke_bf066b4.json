@@ -1,0 +1,87 @@
+{
+  "mode": "smoke",
+  "commit": "bf066b4cc2b9eb0ab13f5710e2bead3aa1c4a9c6",
+  "dirty": false,
+  "started_utc": "2026-12-19T17:44:23+00:00",
+  "hours": 0.0,
+  "elapsed_s": 1.68,
+  "doors": 3,
+  "doors_seen": [
+    "S00",
+    "S01",
+    "S02"
+  ],
+  "expected_restarts": 1,
+  "samples": [
+    {
+      "t": 0.9,
+      "rss_mb": null,
+      "db_mb": 0.152,
+      "p50_ms": 82.17,
+      "p95_ms": 93.86,
+      "polls": 6,
+      "errors": 0,
+      "invariants_ok": true,
+      "oracle_disagreements": 0,
+      "state_reads": 2,
+      "failed_state_reads": 0,
+      "comparisons": 6,
+      "doors_polled": [
+        "S00",
+        "S01",
+        "S02"
+      ]
+    },
+    {
+      "t": 1.5,
+      "rss_mb": null,
+      "db_mb": 0.152,
+      "p50_ms": 59.39,
+      "p95_ms": 59.39,
+      "polls": 3,
+      "errors": 0,
+      "invariants_ok": true,
+      "oracle_disagreements": 0,
+      "state_reads": 2,
+      "failed_state_reads": 0,
+      "comparisons": 3,
+      "doors_polled": [
+        "S00",
+        "S01",
+        "S02"
+      ]
+    }
+  ],
+  "restarts": [
+    {
+      "t": 1.2,
+      "down_s": 0.36
+    }
+  ],
+  "planned_outages": [
+    {
+      "t": 1.2,
+      "down_s": 0.36
+    }
+  ],
+  "publications": 1,
+  "volunteer_events": 2,
+  "lost_publications": 0,
+  "state_reads": 4,
+  "failed_state_reads": 0,
+  "comparisons": 9,
+  "failed_writes": 0,
+  "planner_refusals": 0,
+  "missed_samples": 0,
+  "first_failure": null,
+  "runner_error": null,
+  "actors": [
+    "script:soak-operator",
+    "script:soak-volunteer",
+    "simulated-door:S00",
+    "simulated-door:S01",
+    "simulated-door:S02"
+  ],
+  "rss_note": "rss_mb is read from /proc on Linux; it is null on other systems",
+  "simulated": "scripted operator and volunteer, simulated doors, one machine, serial polling"
+}
