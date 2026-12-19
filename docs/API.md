@@ -43,9 +43,10 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/vol/{event}/sheet` | volunteer | yes | A volunteer reports a sheet up or down, with its code |
 | `GET` | `/api/vol/{event}/tasks` | volunteer | yes | What volunteers need to do at the doors |
 | `GET` | `/desk` | public | no | A page of the app |
+| `GET` | `/door/{event}/{door}` | public | yes | Public event-scoped door page listing every line for that door and day |
 | `GET` | `/find` | public | yes | Attendee search by title, earlier title, old room or link code |
 | `GET` | `/pair` | public | yes | A page of the app |
-| `GET` | `/print/{event}/{sheet}` | operator | no | The printable sheet: ID, check code and the door's text |
+| `GET` | `/print/{event}/{sheet}` | operator | no | The printable sheet: room and directions first, sheet ID/code and link at the bottom |
 | `GET` | `/report/{event}` | operator | no | The incident report (HTML, downloadable) |
 | `GET` | `/sign` | public | yes | A page of the app |
 | `GET` | `/t/{guid}` | public | yes | Attendee page for one talk: where and when it is now |

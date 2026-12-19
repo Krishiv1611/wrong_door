@@ -238,6 +238,13 @@ def door_card(revs: Sequence[Revision], door: str, baseline_rev: int, event_day:
     return DoorCard(door_rev=door_rev(revs, door, baseline_rev, event_day), **built)
 
 
+def door_card_full(revs: Sequence[Revision], door: str, baseline_rev: int, event_day: date,
+                   now: Optional[datetime] = None) -> DoorCard:
+    """Every logical line for ``door`` on ``event_day``, without grouping or line caps (C3)."""
+    built = _build(revs, door, baseline_rev, event_day, now, truncate=False)
+    return DoorCard(door_rev=door_rev(revs, door, baseline_rev, event_day), **built)
+
+
 def _jsonable(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
@@ -303,7 +310,7 @@ def redirect_text(r: Redirect, day: Optional[date] = None) -> str:
     return r.title
 
 
-def card_lines(card: DoorCard, day: Optional[date] = None) -> List[Tuple[str, str]]:
+def card_lines(card: DoorCard, day: Optional[date] = None, more_url: Optional[str] = None) -> List[Tuple[str, str]]:
     """Every line a door says on ``day``, as (kind, text), in display order. Used by print and the static site."""
     lines: List[Tuple[str, str]] = []
     for start, end in card.unavailable:
@@ -322,7 +329,8 @@ def card_lines(card: DoorCard, day: Optional[date] = None) -> List[Tuple[str, st
     for r in card.redirects:
         lines.append(("redirect", redirect_text(r, day)))
     if card.more_count:
-        lines.append(("redirect", f"+{card.more_count} more · see the attendee page"))
+        tail = more_url if more_url else "see the attendee page"
+        lines.append(("redirect", f"+{card.more_count} more · {tail}"))
     return lines
 
 

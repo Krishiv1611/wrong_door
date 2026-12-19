@@ -267,6 +267,83 @@ class SheetAndAttendeeTests(unittest.TestCase):
             self.assertEqual(tst, 200, (rid, talk_url(ev, rid)))
             self.assertIn(f"Talk {rid}".replace("&", "&amp;"), tbody.decode("utf-8"))
 
+    def _make_many_redirects(self, count=15):
+        from datetime import datetime, timedelta, timezone
+        from wrongdoor.model import Room, Schedule, Session
+
+        tz = timezone(timedelta(hours=1))
+        rooms = {"X": Room("X", "Room X", 200), "Y": Room("Y", "Room Y", 200)}
+        talks_before = {
+            f"t{i:02d}": Session(f"t{i:02d}", f"Talk {i:02d}", "X",
+                                 datetime(2025, 2, 1, 9, 0, tzinfo=tz) + timedelta(minutes=30 * i),
+                                 datetime(2025, 2, 1, 9, 25, tzinfo=tz) + timedelta(minutes=30 * i))
+            for i in range(count)
+        }
+        ev = self.live.store.create_event("rehearsal", Schedule(rooms, talks_before),
+                                          datetime(2025, 2, 1, 8, 50, tzinfo=tz), name="Long Day")
+        talks_after = {g: Session(g, s.title, "Y", s.start, s.end) for g, s in talks_before.items()}
+        with self.live.store.transaction() as conn:
+            self.live.store.append_revision(conn, ev, Schedule(rooms, talks_after), (), 1, "manual", "move all",
+                                            "desk", "m1", "m1")
+        return ev
+
+    def test_sheet_has_no_loopback_url(self):
+        self.publish_r01()
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        html = self.live.request("GET", sheet["url"], headers=self.hdr)[1].decode("utf-8")
+        self.assertNotIn("127.0.0.1", html)
+        self.assertNotIn("localhost", html)
+        self.assertNotIn("[::1]", html)
+        self.assertIn("Ask at the information desk", html)
+        # Room/directions appear before sheet-id
+        self.assertLess(html.index('class="room"'), html.index('class="sheet-id"'))
+        self.assertLess(html.index('class="line'), html.index('class="sheet-id"'))
+
+    def test_sheet_uses_public_base_url(self):
+        self.publish_r01()
+        self.live.store.set_setting(f"{self.event}:public_base_url", "https://conf.example/wd")
+        _, sheet = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": B}, headers=self.hdr)
+        html = self.live.request("GET", sheet["url"], headers=self.hdr)[1].decode("utf-8")
+        self.assertIn("https://conf.example/wd", html)
+
+    def test_sheet_overflow_links_door_page(self):
+        ev = self._make_many_redirects(6)
+        self.live.store.set_setting(f"{ev}:public_base_url", "https://conf.example")
+        _, sheet = self.live.json("POST", f"/api/events/{ev}/sheets", {"door": "X"}, headers=self.hdr)
+        html = self.live.request("GET", sheet["url"], headers=self.hdr)[1].decode("utf-8")
+        self.assertIn(f"https://conf.example/door/{ev}/X", html)
+
+    def test_long_sheet_is_paged(self):
+        from dataclasses import replace
+        from wrongdoor.model import Room, Schedule, Session
+        from datetime import datetime, timedelta, timezone
+
+        tz = timezone(timedelta(hours=1))
+        rooms = {"X": Room("X", "Room X", 200)}
+        talks = {
+            f"h{i:02d}": Session(f"h{i:02d}", f"Session {i:02d}", "X",
+                                 datetime(2025, 2, 1, 9, 0, tzinfo=tz) + timedelta(minutes=30 * i),
+                                 datetime(2025, 2, 1, 9, 25, tzinfo=tz) + timedelta(minutes=30 * i))
+            for i in range(15)
+        }
+        ev = self.live.store.create_event("rehearsal", Schedule(rooms, talks),
+                                          datetime(2025, 2, 1, 8, 50, tzinfo=tz), name="Many")
+        _ = replace
+        _, sheet = self.live.json("POST", f"/api/events/{ev}/sheets", {"door": "X"}, headers=self.hdr)
+        html = self.live.request("GET", sheet["url"], headers=self.hdr)[1].decode("utf-8")
+        self.assertIn("page 1 of 2", html)
+        self.assertIn("page 2 of 2", html)
+        self.assertEqual(html.count(f'class="sheet-id">{sheet["sheet_id"]}<'), 2)
+
+    def test_door_page_lists_every_line(self):
+        ev = self._make_many_redirects(15)
+        st, body, _ = self.live.request("GET", f"/door/{ev}/X")
+        self.assertEqual(st, 200)
+        html = body.decode("utf-8")
+        for i in range(15):
+            self.assertIn(f"Talk {i:02d}", html)
+        self.assertEqual(self.live.request("GET", f"/door/{ev}/NOPE")[0], 404)
+
 
 class VolunteerTests(unittest.TestCase):
     def setUp(self):

@@ -591,8 +591,30 @@ def _start_of_day(app: "App", req: Request) -> Response:
                                           for t in tickets]})
 
 
+LINES_PER_SHEET_PAGE = 12
+
+
+def _sheet_base_url(app: "App", ev: str) -> Optional[str]:
+    """Configured public URL, else non-loopback LAN base URL, else None (never loopback)."""
+    def _ok(url: Optional[str]) -> Optional[str]:
+        if not url:
+            return None
+        cleaned = url.strip().rstrip("/")
+        host = (urlsplit(cleaned).hostname or "").lower()
+        if not host or host in ("127.0.0.1", "localhost", "::1"):
+            return None
+        return cleaned
+
+    configured = _ok(app.store.get_setting(f"{ev}:public_base_url"))
+    if configured:
+        return configured
+    if app.lan and getattr(app, "lan_ip", None):
+        return _ok(f"http://{app.lan_ip}:{app.port}")
+    return None
+
+
 def _print_sheet(app: "App", req: Request) -> Response:
-    """The printable sheet: ID, check code and the door's text."""
+    """The printable sheet: room and directions first, sheet ID/code and link at the bottom."""
     ev, sheet_id = req.params["event"], req.params["sheet"]
     with app.store.read() as conn:
         row = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=?", (ev, sheet_id)).fetchone()
@@ -602,14 +624,74 @@ def _print_sheet(app: "App", req: Request) -> Response:
     now = app.store.event_time(ev)
     day = date.fromisoformat(row["day"]) if row["day"] else now.date()  # a sheet is printed for one day (I8)
     card = views.door_card(revs, row["door"], 1, day, now=now)
-    lines = "".join(f'<p class="line {esc(kind)}">{esc(text)}</p>' for kind, text in views.card_lines(card, day))
+    base_url = _sheet_base_url(app, ev)
+    door_url = f"{base_url}{path_url('door', ev, row['door'])}" if base_url else None
+    raw_lines = views.card_lines(card, day, more_url=door_url)
     room = revs[-1].snapshot.rooms.get(row["door"])
     label = row["door"] if room is None or room.label == row["door"] else f"{row['door']} ({room.label})"
-    page = templates.render("print_sheet.html", {
-        "sheet_id": esc(sheet_id), "check_code": esc(row["check_code"]), "room": esc(label),
-        "lines": lines or '<p class="line">No changes at this door.</p>', "update": esc(row["door_rev"]),
-        "generated": esc(f"{now.strftime('%a %d %b %H:%M')} (event time)"), "day": esc(views.day_label(day))})
+    day_txt = views.day_label(day)
+    generated = f"{now.strftime('%a %d %b %H:%M')} (event time)"
+    link_line = (f"All talks for this door: {door_url}" if door_url
+                 else "Ask at the information desk for other talks.")
+    chunks = [raw_lines[i:i + LINES_PER_SHEET_PAGE] for i in range(0, len(raw_lines), LINES_PER_SHEET_PAGE)] or [[]]
+    total_pages = len(chunks)
+    page_blocks = []
+    for idx, chunk in enumerate(chunks, start=1):
+        lines_html = "".join(f'<p class="line {esc(kind)}">{esc(text)}</p>' for kind, text in chunk)
+        if not lines_html:
+            lines_html = '<p class="line">No changes at this door.</p>'
+        paging = f" · page {idx} of {total_pages}" if total_pages > 1 else ""
+        page_blocks.append(
+            f'<section class="sheet-page">'
+            f'<p class="room">{esc(label)}</p>'
+            f'<p class="day">For {esc(day_txt)} only{esc(paging)}</p>'
+            f'{lines_html}'
+            f'<div class="sheet-footer">'
+            f'<p class="sheet-id">{esc(sheet_id)}</p>'
+            f'<p class="sheet-code">{esc(row["check_code"])}</p>'
+            f'<p class="link">{esc(link_line)}</p>'
+            f'<p class="meta">Update {esc(row["door_rev"])} · Printed {esc(generated)} · '
+            f'Remove this sheet when the desk says it is out of date, and at the end of {esc(day_txt)}.</p>'
+            f'</div></section>'
+        )
+    page = templates.render("print_sheet.html", {"sheet_id": esc(sheet_id), "pages": "\n".join(page_blocks)})
     return html_response(200, page)
+
+
+def _door_page(app: "App", req: Request) -> Response:
+    """Public event-scoped door page listing every line for that door and day."""
+    ev, door = req.params["event"], req.params["door"]
+    try:
+        info = app.store.event(ev)
+    except KeyError:
+        return html_response(404, "<!doctype html><title>Not found</title><p>Unknown event.</p>")
+    revs = app.store.revisions(ev)
+    if door not in revs[-1].snapshot.rooms:
+        return html_response(404, "<!doctype html><title>Not found</title><p>Unknown room.</p>")
+    now = app.store.event_time(ev)
+    day_param = req.query.get("day")
+    try:
+        day = date.fromisoformat(day_param) if day_param else now.date()
+    except ValueError:
+        day = now.date()
+    card = views.door_card_full(revs, door, 1, day, now=now)
+    room = revs[-1].snapshot.rooms[door]
+    label = door if room.label == door else f"{door} ({room.label})"
+    lines_html = "".join(f'<p class="line {esc(kind)}">{esc(text)}</p>' for kind, text in views.card_lines(card, day))
+    if not lines_html:
+        lines_html = '<p class="answer">No talks or redirects on this day.</p>'
+    find_url = "/find?" + urlencode({"e": ev})
+    html_text = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<title>{esc(label)} · {esc(info["name"] or ev)}</title>'
+        '<link rel="stylesheet" href="/static/styles.css"></head>'
+        f'<body class="attendee"><main><h1>{esc(label)}</h1>'
+        f'<p class="note">{esc(info["name"] or ev)} · {esc(views.day_label(day))} · update {esc(card.door_rev)}</p>'
+        f'{lines_html}'
+        f'<p><a href="{esc(find_url)}">Search all talks</a></p></main></body></html>'
+    )
+    return html_response(200, html_text)
 
 
 SHEET_MESSAGES = {
@@ -855,7 +937,11 @@ def _rooms_route(app: "App", req: Request) -> Response:
 
 def _settings_route(app: "App", req: Request) -> Response:
     """Edit the event name, notice minutes and assumed demand."""
-    return _result(publish.update_settings(app.store, req.params["event"], req.json(), "desk"), app)
+    body = req.json()
+    res = publish.update_settings(app.store, req.params["event"], body, "desk")
+    if res.kind in ("ok", "duplicate") and "public_base_url" in body:
+        app.store.set_setting(f"{req.params['event']}:public_base_url", str(body["public_base_url"] or "").strip())
+    return _result(res, app)
 
 
 def _setup_route(app: "App", req: Request) -> Response:
@@ -997,6 +1083,7 @@ ROUTES: List[Route] = [
     Route("GET", "/api/policy", _policy, "public", True),
     Route("PUT", "/api/events/{event}/setup", _setup_route, "operator", False),
     Route("POST", "/api/events/{event}/go-live", _go_live, "operator", False),
+    Route("GET", "/door/{event}/{door}", _door_page, "public", True),
 ]
 
 
