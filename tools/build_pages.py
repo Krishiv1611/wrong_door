@@ -125,6 +125,11 @@ def _rewrite_report(raw: str, footer: str) -> str:
     return raw.replace("</body>", note, 1) if "</body>" in raw else raw + note
 
 
+LIVE_LINK = ('<p class="live-cta"><a class="live-cta-button" href="live/">Try it in your browser</a> '
+             "The real Wrong Door runs in this tab: desk, door wall, signs and volunteer view. "
+             "Nothing is sent to a server. First visit downloads about 7 MB.</p>")
+NO_LIVE = ('<p class="live-cta">The live demo is not in this build. '
+           "Run it locally: <code>python -m wrongdoor</code></p>")
 LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")
 LIVE_TOOLS = ("audit_db.py", "check_plan.py", "check_trace.py")  # zero-import tools some desk actions load
 
@@ -256,7 +261,10 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
 
     # 6. Landing page & replay page.
     idx_tpl = (root / "pages_src" / "index.html").read_text(encoding="utf-8")
+    # The live demo (real wrongdoor package on Pyodide), when a verified Pyodide cache is given.
+    has_live = build_live(out, root, pyodide_cache)
     idx_html = _fill_claim_markers(idx_tpl).replace("$footer", footer)
+    idx_html = idx_html.replace("$live", LIVE_LINK if has_live else NO_LIVE)
     (out / "index.html").write_text(idx_html, encoding="utf-8")
 
     rep_tpl = (root / "pages_src" / "replay.html").read_text(encoding="utf-8")
@@ -266,10 +274,7 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
         encoding="utf-8",
     )
 
-    # 7. The live demo (real wrongdoor package on Pyodide), when a verified Pyodide cache is given.
-    has_live = build_live(out, root, pyodide_cache)
-
-    # 8. Jekyll bypass marker.
+    # 7. Jekyll bypass marker.
     (out / ".nojekyll").write_text("", encoding="utf-8")
     return {"out": out, "secrets": drill_secrets, "frames": len(frames), "live": has_live}
 

@@ -22,8 +22,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build the site
-        run: python tools/build_pages.py --out _pages
+      - name: Fetch Pyodide for the live demo (hash-checked; see pages_src/live/PROVENANCE.md)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/pyodide-core.tar.bz2" \
+            https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2
+          echo "ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37  $RUNNER_TEMP/pyodide-core.tar.bz2" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/pyodide-core"
+          tar -xjf "$RUNNER_TEMP/pyodide-core.tar.bz2" -C "$RUNNER_TEMP/pyodide-core"
+      - name: Build the site (build_pages re-checks every Pyodide file's SHA-256)
+        run: python tools/build_pages.py --out _pages --pyodide-cache "$RUNNER_TEMP/pyodide-core/pyodide"
       - name: Check it (links, no secrets, numbers match evidence)
         run: python -m unittest tests.test_pages -v
       - uses: actions/upload-pages-artifact@v3

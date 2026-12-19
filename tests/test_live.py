@@ -1,5 +1,6 @@
 """L2/L3: the live demo bundle (real wrongdoor package on Pyodide, packed by tools/build_pages.py)."""
 import hashlib
+import re
 import tempfile
 import unittest
 import zipfile
@@ -77,6 +78,27 @@ class LiveBundleTests(unittest.TestCase):
             self.assertIn(f'"{name}"', sw)
         self.assertIn('import createPyodideModule from "./pyodide/pyodide.asm.mjs"', sw)  # no import() in a SW
         self.assertIn("Live demo · your browser runs the real Wrong Door code · data stays in this browser", sw)
+
+
+class LivePagesBuildTests(unittest.TestCase):
+    def test_workflow_fetches_the_recorded_pyodide(self):
+        """The Pages workflow checks the archive against PROVENANCE.md before building with it."""
+        flow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        prov = (ROOT / "pages_src" / "live" / "PROVENANCE.md").read_text(encoding="utf-8")
+        archive = re.search(r"\*\*Archive SHA-256:\*\* `([0-9a-f]{64})`", prov).group(1)
+        source = re.search(r"\*\*Source:\*\* (\S+)", prov).group(1)
+        self.assertIn(source, flow)
+        self.assertIn(f'echo "{archive}  ', flow)
+        self.assertIn("sha256sum -c -", flow)
+        self.assertIn("--pyodide-cache", flow)
+        self.assertLess(flow.index("sha256sum -c -"), flow.index("tar -xjf"))
+
+    def test_landing_says_whether_the_live_demo_is_in(self):
+        tpl = (ROOT / "pages_src" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("$live", tpl)
+        self.assertIn('href="live/"', build_pages.LIVE_LINK)
+        self.assertIn("Try it in your browser", build_pages.LIVE_LINK)
+        self.assertIn("not in this build", build_pages.NO_LIVE)
 
 
 class LiveGlueTests(unittest.TestCase):
