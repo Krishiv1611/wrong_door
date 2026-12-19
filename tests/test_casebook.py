@@ -128,6 +128,23 @@ class CasebookTests(unittest.TestCase):
         from wrongdoor.schedule import validate
         self.assertEqual(validate(scenario(changes={GO: {"status": "held"}}), [close(A)]), [])
 
+    def test_R21(self):
+        """Full FOSDEM Saturday (final schedule A), others at 80% of their room: the same 3-move chain."""
+        from dataclasses import replace
+
+        from wrongdoor.history import load_schedule
+        a = load_schedule("A")
+        free_d = [x for x in a.sessions.values() if x.room == D and x.start < t("11:00") and t("10:30") < x.end]
+        self.assertEqual(free_d, [], "precondition: UA2.220 is free 10:30-11:00 in A")
+        given = {GO: 340, SPEGEL: 300, ICEBERG: 280}
+        s = replace(a, sessions={g: replace(x, demand=given[g], demand_kind="given") if g in given else x
+                                 for g, x in a.sessions.items()})
+        out = repair(s, [close(A)], NOW)
+        self.assertEqual(out.kind, "plan_minimal", out.explanation)  # every budget k <= 2 was exhausted
+        self.assertEqual(moves(out), R01_PLAN)
+        self.assertEqual(out.searched_to_k, 3)
+        self.assertTrue(out.tie_break_checked)
+
     def test_R22(self):
         x = talk("x-in-e-prime", "UB4.136", "10:30", "11:00", 310)
         out = repair(scenario(rooms=[Room("UB4.136", "E prime", 320)], sessions=[x]), [close(A)], NOW)

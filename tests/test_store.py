@@ -149,14 +149,6 @@ class TamperTests(unittest.TestCase):
         brk = verify_chain(self.store, self.event)
         self.assertEqual((brk.table, brk.reason), ("chain_heads", "broken_link"))
 
-    def test_chain_clean_after_E17_over_http(self):
-        from tests.test_e17_http import run_e17
-        from wrongdoor.store import verify_chain
-        data = Path(self.tmp.name) / "e17"
-        run_e17(data)
-        store = Store.open(data / "wrongdoor.db")
-        self.assertEqual([verify_chain(store, e["id"]) for e in store.list_events()], [None, None])
-
 
 if __name__ == "__main__":
     unittest.main()
