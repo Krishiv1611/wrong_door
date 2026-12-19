@@ -1,0 +1,47 @@
+{
+  "command": "python -m wrongdoor verify --record",
+  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "counts": {
+    "automated": 64,
+    "failed": 0,
+    "first_failure": null,
+    "passed": 64,
+    "required_skips": 0,
+    "seconds": 0.37587660003919154,
+    "skipped": 0,
+    "unsupported": 0
+  },
+  "date_utc": "2026-12-19T09:22:27+00:00",
+  "details": {
+    "counts": {
+      "current_only": {
+        "correct": 3,
+        "direct": 3,
+        "missing": 61,
+        "needs_review": 0,
+        "wrong": 0
+      },
+      "timetable_search": {
+        "correct": 46,
+        "direct": 0,
+        "missing": 18,
+        "needs_review": 0,
+        "wrong": 0
+      },
+      "wrong_door": {
+        "correct": 64,
+        "direct": 64,
+        "missing": 0,
+        "needs_review": 0,
+        "wrong": 0
+      }
+    },
+    "rows": 64
+  },
+  "dirty": false,
+  "ok": true,
+  "os": "Windows 11",
+  "python": "3.14.0",
+  "section": "benchmark",
+  "sqlite": "3.50.4"
+}

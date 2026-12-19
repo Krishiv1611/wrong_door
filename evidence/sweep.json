@@ -1,0 +1,48 @@
+{
+  "command": "python -m wrongdoor verify --record",
+  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "counts": {
+    "automated": 455,
+    "failed": 0,
+    "first_failure": null,
+    "passed": 455,
+    "required_skips": 0,
+    "seconds": 476.4318108999869,
+    "skipped": 0,
+    "unsupported": 0
+  },
+  "date_utc": "2026-12-19T09:22:28+00:00",
+  "details": {
+    "denominator": 455,
+    "invalid_plans": 0,
+    "max_s": 2.1553,
+    "moves_hist": {
+      "1": 156,
+      "2": 60,
+      "3": 23,
+      "4": 5,
+      "5": 3,
+      "6": 2
+    },
+    "nondeterministic": [
+      "H.1301 15:30: inconclusive, inconclusive, no_plan_within_k"
+    ],
+    "outcomes": {
+      "impossible": 10,
+      "inconclusive": 52,
+      "needs_decision": 109,
+      "no_plan_within_k": 35,
+      "plan_minimal": 249
+    },
+    "p50_s": 0.0626,
+    "p95_s": 2.0654,
+    "scope": "all cases",
+    "simulated": "closures and demand are simulated on the real schedule"
+  },
+  "dirty": false,
+  "ok": true,
+  "os": "Windows 11",
+  "python": "3.14.0",
+  "section": "sweep",
+  "sqlite": "3.50.4"
+}

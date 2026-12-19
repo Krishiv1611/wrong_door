@@ -1,0 +1,22 @@
+{
+  "command": "python -m wrongdoor verify --record",
+  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "counts": {
+    "automated": 8,
+    "failed": 0,
+    "first_failure": null,
+    "passed": 8,
+    "required_skips": 0,
+    "seconds": 109.68572089995723,
+    "skipped": 0,
+    "unsupported": 0
+  },
+  "date_utc": "2026-12-19T09:22:28+00:00",
+  "details": {},
+  "dirty": false,
+  "ok": true,
+  "os": "Windows 11",
+  "python": "3.14.0",
+  "section": "security",
+  "sqlite": "3.50.4"
+}
