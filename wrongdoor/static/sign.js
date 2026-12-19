@@ -59,9 +59,22 @@ function clearPollTimer() {
   if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
 }
 
+function isHidden() {
+  if (document.visibilityState !== "hidden") { return false; }
+  try {
+    // Firefox can mark nested wall iframes hidden when a popup opens while the desk stays visible.
+    if (window.top && window.top !== window && window.top.document.visibilityState === "visible") {
+      return false;
+    }
+  } catch (err) {
+    // Cross-origin parent: trust this document's own visibilityState.
+  }
+  return true;
+}
+
 function scheduleNext() {
   clearPollTimer();
-  if (document.visibilityState === "hidden") { return; }
+  if (isHidden()) { return; }
   pollTimer = setTimeout(() => { pollTimer = null; poll(); }, pollMs());
 }
 
@@ -74,7 +87,7 @@ async function ensurePolicy(controller, timeoutMs) {
 }
 
 async function poll() {
-  if (document.visibilityState === "hidden" || inFlight) { return; }
+  if (isHidden() || inFlight) { return; }
   clearPollTimer();
   inFlight = true;
   const seq = ++nextSeq;
@@ -88,7 +101,7 @@ async function poll() {
     const res = await fetchWithTimeout(`${base}/card?${q}`, { cache: "no-store" }, timeoutMs, controller);
     if (!res.ok) { throw new Error(`card ${res.status}`); }
     const body = await res.json();
-    if (document.visibilityState === "hidden" || controller.signal.aborted || seq < newestSeq) { return; }
+    if (isHidden() || controller.signal.aborted || seq < newestSeq) { return; }
     if (last && body.epoch === last.epoch && body.serve_seq < last.serve_seq) { return; }
     newestSeq = seq;
     last = { ...body, eventTimeMs: parseMs(body.event_time), at: performance.now() };
@@ -134,7 +147,7 @@ export function renderRecordedCard(record) {
 
 if (ev && door && binding && token) {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
+    if (isHidden()) {
       clearPollTimer();
       if (activeAbort) { activeAbort.abort(); activeAbort = null; inFlight = false; }
       needFresh = true;

@@ -149,7 +149,8 @@ class BrowserE17(unittest.TestCase):
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         srv.stop()
         banner = self.page.locator("#lost")
-        expect(banner).to_be_visible(timeout=5000)
+        # Two 2 s health polls; Windows Firefox takes ~2 s per refused loopback SYN (9.1 s observed).
+        expect(banner).to_be_visible(timeout=12000)
         expect(banner).to_contain_text("Lost contact with Wrong Door")
         expect(banner).to_contain_text("python -m wrongdoor")
         self.start()
