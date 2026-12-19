@@ -1,0 +1,65 @@
+# Wrong Door · design
+
+How the parts fit, where each rule lives, and where to start reading.
+
+## Start reading here
+
+1. [`wrongdoor/model.py`](wrongdoor/model.py): rooms, talks, closures. Plain frozen data.
+2. [`wrongdoor/schedule.py`](wrongdoor/schedule.py): the rules a published schedule must satisfy (`validate`), who may move (`may_move`), the canonical JSON form.
+3. [`wrongdoor/repair.py`](wrongdoor/repair.py): the planner. Fewest moves by iterative deepening, proven or honestly not; "try your own plan"; "what would make it possible".
+4. [`wrongdoor/publish.py`](wrongdoor/publish.py): previews and the single atomic publish.
+5. [`wrongdoor/views.py`](wrongdoor/views.py): what each door says. The old-ticket rule turns history into directions.
+6. [`wrongdoor/delivery.py`](wrongdoor/delivery.py): what the doors, paper and volunteers have actually confirmed, and when an incident is really closed.
+7. [`wrongdoor/web.py`](wrongdoor/web.py): the server and the route table; handlers are in `routes_*.py`.
+
+Then [`tests/test_casebook.py`](tests/test_casebook.py) (the planner cases) and [`tests/test_e17_http.py`](tests/test_e17_http.py) (the whole incident over HTTP).
+
+## Data flow
+
+```
+schedule.xml / CSV ──► formats/ ──► store (SQLite WAL, immutable revisions, hash-chained history)
+                                       │
+desk ── preview ──► repair (planner) ──┤ publish: one transaction, idempotent
+                                       ▼
+                        views: one card per door per day (old tickets → directions)
+                           │                         │
+                 door signs (cards, receipts)   paper sheets (check codes, volunteers)
+                           └────────► delivery: covered? stale? closed? ◄────────┘
+                                       │
+                 tools/audit_db.py and tools/check_plan.py re-check it all without this code
+```
+
+## The invariants, where they are enforced and where they are tested
+
+| Invariant | Enforced in | Tested by |
+|---|---|---|
+| A published schedule never double-books a room, uses a closed room, lacks seats (unless confirmed) or a required tag | `schedule.validate`, `publish.publish` | `tests/test_schedule.py`, `tests/test_sweep.py`, `tools/check_plan.py` |
+| A plan called "fewest moves (proven)" has no smaller plan | `repair._repair` (iterative deepening) | `tests/test_repair_differential.py` (independent brute force), `tools/check_plan.py` |
+| Someone holding any earlier schedule is told where their talk went | `views._build` (published history) | `tests/test_views.py`, `tests/test_benchmark.py` (64 real FOSDEM tickets) |
+| A door counts as covered only by a trusted, switched-on screen showing the current card, or a current posted sheet | `delivery.incident_state` | `tests/test_delivery.py`, `tests/test_sequences.py` (independent oracle) |
+| An incident closes only when every affected door is covered and no old sheet is up anywhere | `delivery.incident_state` | `tests/test_e17_http.py`, `tests/test_mutations.py` |
+| History cannot be edited or deleted unnoticed | `store.chain_append` | `tests/test_store.py`, `tests/test_audit_db.py` |
+
+`tests/test_mutations.py` breaks each of twelve such rules on purpose and checks that a named test notices.
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `model.py`, `schedule.py`, `rules.py` | Data, schedule rules, every tunable number |
+| `repair.py`, `baselines.py` | The planner; two simple planners for comparison only |
+| `publish.py`, `reimport.py`, `eventsetup.py` | Previews and publishing; newer schedule files; rooms and settings |
+| `views.py`, `site.py` | What doors, sheets and attendee pages say; the static website |
+| `delivery.py`, `drill.py`, `naive.py`, `tamper.py` | Coverage and closure; the guided drill; the naive-board comparison; the tamper demonstration |
+| `store.py` | SQLite, revisions, the hash chain, additive migrations |
+| `web.py`, `httpbase.py`, `routes_*.py` | The HTTP server, shared request handling, and the route handlers by audience |
+| `formats/` | `schedule.xml` and the CSV template, both ways |
+| `verify.py`, `sweep.py`, `benchmark.py`, `history.py`, `heldout.py`, `loadgen.py`, `drillscript.py` | The scorecard and the evidence behind every number in the README |
+
+## Main decisions
+
+- **Standard library only, one process, one SQLite file.** A conference laptop with no internet must run it. WAL and `BEGIN IMMEDIATE` give one atomic publish.
+- **Derive, never declare.** "Covered" and "closed" are computed from stored reports every time; there is no "mark done" button.
+- **History is never deleted.** Removed talks stay as `removed` so old tickets still resolve; migrations only add columns.
+- **The planner proves what it says or says what it could not prove.** "Impossible" needs every number known; missing seats ask for data; an interrupted tie search is labelled.
+- **Independent checks share no code.** The auditor and the plan re-prover import only the standard library, so a bug in Wrong Door cannot hide itself.

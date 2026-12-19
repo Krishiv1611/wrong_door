@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from wrongdoor.history import DATA, load_history
 from wrongdoor.store import Revision
@@ -53,7 +53,49 @@ def score_line_text(expected: Dict, text: str) -> str:
     return "correct" if room in text and hhmm in text else "wrong"
 
 
+def _current_only(item: Dict, exp: Dict, card: Any, arrive: datetime, guid: str) -> Tuple[str, bool]:
+    """A now-and-next sign: the room's current and next talk from the final schedule, nothing else."""
+    now_on, nxt = classify(card, arrive)
+    shown = [x for x in (now_on, nxt) if x is not None and x.guid == guid]
+    ok = shown and _matches(exp, item["old_room"], shown[0].start, "go_to")
+    return ("correct" if ok else "missing"), bool(shown)
+
+
+def _by_id(exp: Dict, final: Mapping[str, Any], guid: str) -> str:
+    """Looking the talk up by its session ID in the final timetable."""
+    hit = final.get(guid)
+    if hit is None or hit.status == "removed":
+        return "missing"
+    return "correct" if _matches(exp, hit.room, hit.start, "go_to") else "wrong"
+
+
+def _by_title(exp: Dict, by_title: Mapping[str, list], title: str) -> str:
+    """Looking the talk up by its exact old title (case-folded) in the final timetable."""
+    hits = by_title.get(title.casefold(), [])
+    if not hits:
+        return "missing"
+    if len(hits) > 1:
+        return "ambiguous"
+    return "correct" if _matches(exp, hits[0].room, hits[0].start, "go_to") else "wrong"
+
+
+def _wrong_door(item: Dict, exp: Dict, card: Any, revs: Sequence[Revision], j: Revision, arrive: datetime,
+                guid: str, day: Any) -> Tuple[str, bool]:
+    """Wrong Door, scored only on visible text: the door's line, its grouped track line, or the attendee page."""
+    line = next((r for r in card.redirects if r.guid == guid), None)
+    track = j.snapshot.sessions[guid].track if guid in j.snapshot.sessions else None
+    group = next((g for g in card.grouped if g.track == track), None)
+    if line is not None:
+        return score_line_text(exp, redirect_text(line, day)), True
+    if group is not None and exp["state"] == "go_to":
+        ok = group.same_times and group.to_room == exp["room"] and exp["start"] == item["old_start"]
+        return ("correct" if ok else "wrong"), True
+    answers = [x for x in attendee_lookup(revs, guid, 1, arrive) if x.guid == guid]
+    return (score_line_text(exp, answer_text(answers[0])) if answers else "missing"), False
+
+
 def run_benchmark(revs: Optional[Sequence[Revision]] = None) -> BenchmarkResult:
+    """Score every old ticket (expected_answers.json) for each system: what a person holding it is told."""
     spec = json.loads((DATA / "expected_answers.json").read_text(encoding="utf-8"))
     if revs is None:
         j, a = load_history()
@@ -65,66 +107,18 @@ def run_benchmark(revs: Optional[Sequence[Revision]] = None) -> BenchmarkResult:
     for s in final.values():
         if s.status != "removed":
             by_title.setdefault(s.title.casefold(), []).append(s)
-
     rows = []
     for item in spec["rows"]:
         guid, exp = item["guid"], item["expected"]
         arrive = datetime.fromisoformat(item["arrive_at"])
         day = datetime.fromisoformat(item["old_start"]).date()
+        card = door_card(revs, item["old_room"], 1, day, now=arrive)
         out: Dict[str, str] = {}
         direct: Dict[str, bool] = {}
-        card = door_card(revs, item["old_room"], 1, day, now=arrive)
-
-        # current_only: the room's "now" and "next" from the final schedule, nothing else.
-        now_on, nxt = classify(card, arrive)
-        shown = [x for x in (now_on, nxt) if x is not None and x.guid == guid]
-        out["current_only"] = ("correct" if shown and _matches(exp, item["old_room"], shown[0].start, "go_to")
-                               else "missing")
-        direct["current_only"] = bool(shown)
-
-        # timetable_by_id: match the talk by session ID in the final schedule.
-        hit = final.get(guid)
-        if hit is None or hit.status == "removed":
-            out["timetable_by_id"] = "missing"
-        else:
-            out["timetable_by_id"] = "correct" if _matches(exp, hit.room, hit.start, "go_to") else "wrong"
-        direct["timetable_by_id"] = False
-
-        # title_exact: case-folded exact old title in the final schedule.
-        title_hits = by_title.get(item["title"].casefold(), [])
-        if len(title_hits) == 0:
-            out["title_exact"] = "missing"
-        elif len(title_hits) > 1:
-            out["title_exact"] = "ambiguous"
-        else:
-            th = title_hits[0]
-            out["title_exact"] = "correct" if _matches(exp, th.room, th.start, "go_to") else "wrong"
-        direct["title_exact"] = False
-
-        # wrong_door: score only the visible text shown on the card (or attendee page on overflow).
-        line = next((r for r in card.redirects if r.guid == guid), None)
-        session_track = (j.snapshot.sessions[guid].track if guid in j.snapshot.sessions else None)
-        group = next((g for g in card.grouped if g.track == session_track), None)
-        if line is not None:
-            out["wrong_door"] = score_line_text(exp, redirect_text(line, day))
-            direct["wrong_door"] = True
-        elif group is not None and exp["state"] == "go_to":
-            grouped_text = f"The {group.track} devroom is now in {group.to_room}"
-            if group.same_times:
-                grouped_text += " · same times"
-            if (group.to_room == exp["room"] and "same times" in grouped_text
-                    and exp["start"] == item["old_start"]):
-                out["wrong_door"] = "correct"
-            else:
-                out["wrong_door"] = "wrong"
-            direct["wrong_door"] = True
-        else:
-            answers = [x for x in attendee_lookup(revs, guid, 1, arrive) if x.guid == guid]
-            if answers:
-                out["wrong_door"] = score_line_text(exp, answer_text(answers[0]))
-            else:
-                out["wrong_door"] = "missing"
-            direct["wrong_door"] = False
+        out["current_only"], direct["current_only"] = _current_only(item, exp, card, arrive, guid)
+        out["timetable_by_id"], direct["timetable_by_id"] = _by_id(exp, final, guid), False
+        out["title_exact"], direct["title_exact"] = _by_title(exp, by_title, item["title"]), False
+        out["wrong_door"], direct["wrong_door"] = _wrong_door(item, exp, card, revs, j, arrive, guid, day)
         rows.append(Row(guid, item["title"], item["old_room"], exp["state"], out, direct))
     counts = {s: {o: sum(1 for r in rows if r.outcomes[s] == o) for o in OUTCOMES} for s in SYSTEMS}
     for s in SYSTEMS:

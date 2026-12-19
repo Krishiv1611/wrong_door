@@ -44,5 +44,17 @@ class ReadmeTests(unittest.TestCase):
                 self.assertRegex(line, r"tests\.test_[a-z0-9_]+|verify --full --record", line)
 
 
+class DesignDocTests(unittest.TestCase):
+    def test_design_links_resolve(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "DESIGN.md").read_text(encoding="utf-8")
+        missing = [link for link in re.findall(r"\]\(([^)#]+)\)", text) if not (root / link).exists()]
+        self.assertEqual(missing, [])
+        for module in re.findall(r"`(\w+)\.py`", text):
+            if module not in ("audit_db", "check_plan"):
+                self.assertTrue(list((root / "wrongdoor").rglob(f"{module}.py")), module)
+
+
 if __name__ == "__main__":
     unittest.main()
