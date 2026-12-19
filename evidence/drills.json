@@ -1,22 +1,38 @@
 {
+  "argv": [
+    "D:\\wrong_door\\wrongdoor\\__main__.py",
+    "verify",
+    "--full",
+    "--record"
+  ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
   "counts": {
-    "automated": 6,
+    "automated": 12,
     "failed": 0,
     "first_failure": null,
-    "passed": 6,
+    "passed": 12,
     "required_skips": 0,
-    "seconds": 155.0949497000547,
+    "seconds": 99.92576919996645,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T09:22:27+00:00",
+  "date_utc": "2026-12-19T11:33:37+00:00",
   "details": {},
   "dirty": false,
+  "git_after": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
+  "git_before": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
   "ok": true,
   "os": "Windows 11",
   "python": "3.14.0",
   "section": "drills",
-  "sqlite": "3.50.4"
+  "simulated": true,
+  "sqlite": "3.50.4",
+  "tree_changed_during_run": false
 }

@@ -1,33 +1,64 @@
 {
+  "argv": [
+    "D:\\wrong_door\\wrongdoor\\__main__.py",
+    "verify",
+    "--full",
+    "--record"
+  ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
   "counts": {
-    "automated": 1352,
+    "automated": 1358,
     "failed": 0,
     "first_failure": null,
-    "passed": 1352,
+    "passed": 1358,
     "required_skips": 0,
-    "seconds": 63.6307885000715,
+    "seconds": 64.38322550000157,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T09:22:28+00:00",
+  "date_utc": "2026-12-19T11:33:37+00:00",
   "details": {
+    "counted_receipts": 1358,
+    "cycle_ms": {
+      "p50": 206.27,
+      "p95": 341.6
+    },
     "doors": 50,
     "errors": 0,
+    "get_ms": {
+      "p50": 130.59,
+      "p95": 223.04
+    },
     "invariant_problems": [],
     "machine": "Windows AMD64",
-    "p50_ms": 101.24,
-    "p95_ms": 288.49,
-    "polls": 1352,
+    "missed_polls": 0,
+    "p50_ms": 130.59,
+    "p95_ms": 223.04,
+    "polls": 1358,
+    "publish_to_counted_ms": {
+      "max": 914.22,
+      "p50": 914.22,
+      "p95": 914.22
+    },
     "python": "3.14.0",
     "seconds": 60.0,
     "simulated": "headless doors on one machine"
   },
   "dirty": false,
+  "git_after": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
+  "git_before": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
   "ok": true,
   "os": "Windows 11",
   "python": "3.14.0",
   "section": "load",
-  "sqlite": "3.50.4"
+  "simulated": true,
+  "sqlite": "3.50.4",
+  "tree_changed_during_run": false
 }

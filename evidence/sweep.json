@@ -1,48 +1,75 @@
 {
+  "argv": [
+    "D:\\wrong_door\\wrongdoor\\__main__.py",
+    "verify",
+    "--full",
+    "--record"
+  ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
   "counts": {
     "automated": 455,
     "failed": 0,
     "first_failure": null,
     "passed": 455,
     "required_skips": 0,
-    "seconds": 476.4318108999869,
+    "seconds": 563.1385358000407,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T09:22:28+00:00",
+  "date_utc": "2026-12-19T11:33:37+00:00",
   "details": {
     "denominator": 455,
     "invalid_plans": 0,
-    "max_s": 2.1553,
+    "max_s": 2.3069,
     "moves_hist": {
       "1": 156,
       "2": 60,
       "3": 23,
       "4": 5,
-      "5": 3,
+      "5": 1,
       "6": 2
     },
     "nondeterministic": [
-      "H.1301 15:30: inconclusive, inconclusive, no_plan_within_k"
+      "UA2.118 15:30: no_plan_within_k, no_plan_within_k, inconclusive",
+      "H.1301 16:00: inconclusive, no_plan_within_k, inconclusive",
+      "UD2.208 16:00: inconclusive, inconclusive, no_plan_within_k",
+      "H.3242 16:30: inconclusive, plan_minimal, plan_minimal",
+      "K.3.201 16:30: plan_minimal, plan_minimal, inconclusive"
     ],
     "outcomes": {
       "impossible": 10,
-      "inconclusive": 52,
+      "inconclusive": 57,
       "needs_decision": 109,
-      "no_plan_within_k": 35,
-      "plan_minimal": 249
+      "no_plan_within_k": 32,
+      "plan_minimal": 247
     },
-    "p50_s": 0.0626,
-    "p95_s": 2.0654,
+    "p50_s": 0.101,
+    "p95_s": 2.0924,
     "scope": "all cases",
-    "simulated": "closures and demand are simulated on the real schedule"
+    "simulated": "closures and demand are simulated on the real schedule",
+    "variable_cases": [
+      "UA2.118 15:30: no_plan_within_k, no_plan_within_k, inconclusive",
+      "H.1301 16:00: inconclusive, no_plan_within_k, inconclusive",
+      "UD2.208 16:00: inconclusive, inconclusive, no_plan_within_k",
+      "H.3242 16:30: inconclusive, plan_minimal, plan_minimal",
+      "K.3.201 16:30: plan_minimal, plan_minimal, inconclusive"
+    ]
   },
   "dirty": false,
+  "git_after": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
+  "git_before": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
   "ok": true,
   "os": "Windows 11",
   "python": "3.14.0",
   "section": "sweep",
-  "sqlite": "3.50.4"
+  "simulated": true,
+  "sqlite": "3.50.4",
+  "tree_changed_during_run": false
 }

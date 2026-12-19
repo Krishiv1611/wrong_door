@@ -1,34 +1,51 @@
 {
+  "argv": [
+    "D:\\wrong_door\\wrongdoor\\__main__.py",
+    "verify",
+    "--full",
+    "--record"
+  ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
   "counts": {
     "automated": 64,
     "failed": 0,
     "first_failure": null,
     "passed": 64,
     "required_skips": 0,
-    "seconds": 0.37587660003919154,
+    "seconds": 0.35290990001522005,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T09:22:27+00:00",
+  "date_utc": "2026-12-19T11:33:37+00:00",
   "details": {
     "counts": {
       "current_only": {
+        "ambiguous": 0,
         "correct": 3,
         "direct": 3,
         "missing": 61,
         "needs_review": 0,
         "wrong": 0
       },
-      "timetable_search": {
+      "timetable_by_id": {
+        "ambiguous": 0,
         "correct": 46,
         "direct": 0,
         "missing": 18,
         "needs_review": 0,
         "wrong": 0
       },
+      "title_exact": {
+        "ambiguous": 0,
+        "correct": 42,
+        "direct": 0,
+        "missing": 22,
+        "needs_review": 0,
+        "wrong": 0
+      },
       "wrong_door": {
+        "ambiguous": 0,
         "correct": 64,
         "direct": 64,
         "missing": 0,
@@ -39,9 +56,19 @@
     "rows": 64
   },
   "dirty": false,
+  "git_after": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
+  "git_before": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
   "ok": true,
   "os": "Windows 11",
   "python": "3.14.0",
   "section": "benchmark",
-  "sqlite": "3.50.4"
+  "simulated": false,
+  "sqlite": "3.50.4",
+  "tree_changed_during_run": false
 }

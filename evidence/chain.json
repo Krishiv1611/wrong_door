@@ -1,22 +1,38 @@
 {
+  "argv": [
+    "D:\\wrong_door\\wrongdoor\\__main__.py",
+    "verify",
+    "--full",
+    "--record"
+  ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "8fca3304503e56cad163fafedfa49a3c6250cd68",
+  "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
   "counts": {
     "automated": 4,
     "failed": 0,
     "first_failure": null,
     "passed": 4,
     "required_skips": 0,
-    "seconds": 1.4032193999737501,
+    "seconds": 1.9391884000506252,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T09:22:28+00:00",
+  "date_utc": "2026-12-19T11:33:37+00:00",
   "details": {},
   "dirty": false,
+  "git_after": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
+  "git_before": {
+    "commit": "57245038d26e458b2bb3ede79d0d7c1ce16f5196",
+    "dirty": false
+  },
   "ok": true,
   "os": "Windows 11",
   "python": "3.14.0",
   "section": "chain",
-  "sqlite": "3.50.4"
+  "simulated": false,
+  "sqlite": "3.50.4",
+  "tree_changed_during_run": false
 }
