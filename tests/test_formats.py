@@ -297,5 +297,56 @@ class ImportHttpTests(unittest.TestCase):
         self.assertIsNotNone(_json)
 
 
+class RoundTripTests(unittest.TestCase):
+    def check(self, s):
+        again = parse_frab(export_frab(s, {"title": "Round trip"}))
+        self.assertEqual(again.errors, ())
+        live = {g: x for g, x in s.sessions.items() if x.status != "removed"}
+        got = again.schedule.sessions
+        self.assertEqual(set(got), set(live))
+        for g, x in live.items():
+            y = got[g]
+            self.assertEqual((y.title, y.room, y.start, y.end, y.track), (x.title, x.room, x.start, x.end, x.track), g)
+        self.assertEqual({r: again.schedule.rooms[r].label for r in again.schedule.rooms},
+                         {r: s.rooms[r].label for r in again.schedule.rooms})
+
+    def test_RT01_fosdem_A(self):
+        from wrongdoor.history import load_schedule
+        a = load_schedule("A")
+        self.assertEqual(len(a.sessions), 1105)
+        self.check(a)
+
+    def test_RT01_sandbox_after_rev3(self):
+        from tests.scenarios import A, B, close
+        from wrongdoor.fixtures import load_sample
+        from wrongdoor.publish import preview_closure, publish
+        from wrongdoor.store import Store
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
+            sample, now = load_sample()
+            ev = store.create_event("simulated-incident", sample, now)
+            publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "2", "d", "desk", now)
+            publish(store, ev, preview_closure(store, ev, [close(B)], {}, now, reopen=[A]).id, "3", "d", "desk", now)
+            head = store.head(ev)
+            self.assertEqual(head.number, 3)
+            self.check(head.snapshot)
+
+    def test_export_route(self):
+        from tests.webtest import LiveServer
+        from wrongdoor.fixtures import load_sample
+        live = LiveServer()
+        try:
+            sample, now = load_sample()
+            ev = live.store.create_event("simulated-incident", sample, now, name="Sandbox")
+            path = f"/api/events/{ev}/schedule.xml"
+            status, body, headers = live.request("GET", path, headers=live.operator_headers())
+            self.assertEqual(status, 200)
+            self.assertIn("xml", headers["content-type"])
+            self.assertEqual(len(parse_frab(body).schedule.sessions), 3)
+            self.assertEqual(live.request("GET", f"/api/events/{ev}/schedule.xml")[0], 403)
+        finally:
+            live.close()
+
+
 if __name__ == "__main__":
     unittest.main()

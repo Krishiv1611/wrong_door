@@ -407,6 +407,17 @@ def _create_sheet(app: "App", req: Request) -> Response:
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
 
 
+def _export_xml(app: "App", req: Request) -> Response:
+    from wrongdoor.formats import export_frab
+
+    ev = req.params["event"]
+    info = app.store.event(ev)
+    head = app.store.head(ev)
+    body = export_frab(head.snapshot, {"title": info["name"] or "Schedule"})
+    return Response(200, body, "application/xml; charset=utf-8",
+                    {"Content-Disposition": f'attachment; filename="schedule-update-{head.number}.xml"'})
+
+
 def _pairing_code(app: "App", req: Request) -> Response:
     ev, body = req.params["event"], req.json()
     role, door = str(body.get("role") or ""), body.get("door")
@@ -691,6 +702,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/start-of-day", _start_of_day, "operator", False),
     Route("POST", "/api/events/{event}/static-site", _static_site, "operator", False),
     Route("POST", "/api/events/{event}/pairing-code", _pairing_code, "operator", False),
+    Route("GET", "/api/events/{event}/schedule.xml", _export_xml, "operator", False),
     Route("POST", "/api/pair", _pair, "public", True),
     Route("GET", "/pair", _page("pair.html"), "public", True),
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),

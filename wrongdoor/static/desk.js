@@ -304,6 +304,14 @@ $("site").addEventListener("click", async () => {
     : (data.error || "Could not write the website copy.");
 });
 
+$("export-xml").addEventListener("click", async () => {
+  const res = await fetch(`/api/events/${eventId}/schedule.xml`, { headers: { "X-Operator-Key": KEY } });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = `schedule-update-${state.head}.xml`;
+  link.click();
+});
+
 $("report").addEventListener("click", async () => {
   const res = await fetch(`/report/${eventId}`, { headers: { "X-Operator-Key": KEY } });
   const win = window.open(URL.createObjectURL(await res.blob()), "_blank");
