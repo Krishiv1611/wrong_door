@@ -9,6 +9,8 @@ only when room and time both match the current state.
 from __future__ import annotations
 
 import hashlib
+import threading
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -103,17 +105,17 @@ def _redirect(x: Optional[Session], guid: str, title: str, now: Optional[datetim
 
 
 def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional[date],
-           now: Optional[datetime]) -> Dict[str, Any]:
+           now: Optional[datetime], hist: Optional[Dict[str, List[Placement]]] = None) -> Dict[str, Any]:
     head = revs[-1]
     current = head.snapshot.sessions
-    hist = published_history(revs, baseline_rev)
+    if hist is None:
+        hist = published_history(revs, baseline_rev)
     baseline_guids = {g for g, places in hist.items() if places and places[0].rev == baseline_rev}
     on_day = (lambda dt: True) if day is None else (lambda dt: _local_date(dt) == day)
 
     here: List[CardSession] = []
-    for x in sorted(current.values(), key=lambda x: (x.start, x.guid)):
-        if x.room != door or x.status == "removed" or not on_day(x.start):
-            continue
+    mine = (x for x in current.values() if x.room == door and x.status != "removed" and on_day(x.start))
+    for x in sorted(mine, key=lambda x: (x.start, x.guid)):  # filter first: sorting every talk per door was slow
         earlier = [p.room for p in hist.get(x.guid, []) if p.room != door]
         here.append(CardSession(x.guid, x.title, x.start, x.end, earlier[-1] if earlier else None,
                                 x.guid not in baseline_guids, x.status))
@@ -160,22 +162,65 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
     }
 
 
-def _content_key(revs: Sequence[Revision], door: str, baseline_rev: int) -> str:
-    # Frozen dataclasses, tuples and datetimes have a stable repr: a cheap, exact comparison key.
-    return repr(_build(revs, door, baseline_rev, None, None))
+class _DoorRevMemo:
+    """door_rev results for one revision list, extended as new revisions arrive (I1)."""
+
+    def __init__(self) -> None:
+        self.revs: List[Revision] = []  # strong references: identity checks below stay valid
+        self.doors: Dict[str, List[Any]] = {}  # door -> [latest rev, content key of the last prefix]
+
+
+_MEMO: "OrderedDict[Tuple[int, int], _DoorRevMemo]" = OrderedDict()
+_MEMO_LOCK = threading.Lock()
+_MEMO_MAX = 64
+
+
+def _advance(memo: _DoorRevMemo, revs: Sequence[Revision], doors: Sequence[str], start: int, baseline: int) -> None:
+    """Fold prefixes revs[:start+1] .. revs[:len] into each door's state; one history pass per prefix."""
+    for i in range(start, len(revs)):
+        if revs[i].number < baseline:
+            continue
+        prefix = revs[: i + 1]
+        hist = published_history(prefix, baseline)
+        for door in doors:
+            state = memo.doors[door]
+            # Frozen dataclasses, tuples and datetimes have a stable repr: a cheap, exact comparison key.
+            key = repr(_build(prefix, door, baseline, None, None, hist))
+            if key != state[1]:
+                state[0], state[1] = revs[i].number, key
+
+
+def _door_revs(revs: Sequence[Revision], doors: Sequence[str], baseline: int) -> Dict[str, int]:
+    with _MEMO_LOCK:
+        slot = (id(revs[0]), baseline)
+        memo = _MEMO.get(slot)
+        if memo is None or len(memo.revs) > len(revs) or any(a is not b for a, b in zip(memo.revs, revs)):
+            memo = _MEMO[slot] = _DoorRevMemo()
+            while len(_MEMO) > _MEMO_MAX:
+                _MEMO.popitem(last=False)
+        _MEMO.move_to_end(slot)
+        new_doors = sorted(set(doors) - set(memo.doors))
+        for door in new_doors:
+            memo.doors[door] = [baseline, None]
+        if new_doors and memo.revs:
+            _advance(memo, memo.revs, new_doors, 0, baseline)
+        if len(revs) > len(memo.revs):
+            done = len(memo.revs)
+            memo.revs = list(revs)
+            _advance(memo, revs, sorted(memo.doors), done, baseline)
+        return {door: memo.doors[door][0] for door in doors}
+
+
+def door_revs(revs: Sequence[Revision], baseline_rev: Optional[int] = None) -> Dict[str, int]:
+    """door_rev for every room of the latest revision, computed together."""
+    base = baseline_rev if baseline_rev is not None else revs[0].number
+    return _door_revs(revs, sorted(revs[-1].snapshot.rooms), base)
 
 
 def door_rev(revs: Sequence[Revision], door: str, baseline_rev: Optional[int] = None) -> int:
     """The latest revision that changed this door's card (all days, no clock)."""
     base = baseline_rev if baseline_rev is not None else revs[0].number
-    latest, previous = base, None
-    for i in range(len(revs)):
-        if revs[i].number < base:
-            continue
-        key = _content_key(revs[: i + 1], door, base)
-        if key != previous:
-            latest, previous = revs[i].number, key
-    return latest
+    return _door_revs(revs, sorted(set(revs[-1].snapshot.rooms) | {door}), base)[door]
 
 
 def door_card(revs: Sequence[Revision], door: str, baseline_rev: int, event_day: date,
@@ -222,11 +267,25 @@ def _hm(dt: Optional[datetime]) -> str:
     return dt.strftime("%H:%M") if dt else ""
 
 
-def redirect_text(r: Redirect) -> str:
+def day_label(d: date) -> str:
+    """'Sun 2 Feb': the day, short enough for a sign line."""
+    return f"{d.strftime('%a')} {d.day} {d.strftime('%b')}"
+
+
+def _when(dt: Optional[datetime], day: Optional[date]) -> str:
+    """HH:MM, with the day in front when it is not ``day`` (I7: a talk moved to another day says which)."""
+    if dt is None:
+        return ""
+    return _hm(dt) if day is not None and _local_date(dt) == day else f"{day_label(_local_date(dt))} {_hm(dt)}"
+
+
+def redirect_text(r: Redirect, day: Optional[date] = None) -> str:
+    """One redirect line. ``day`` is the day the line is shown on; other days are named. None: no day shown."""
+    when = _hm(r.to_start) if day is None else _when(r.to_start, day)
     if r.state == "go_to":
-        return f"Looking for {r.title}? Go to {r.to_room} · {_hm(r.to_start)}"
+        return f"Looking for {r.title}? Go to {r.to_room} · {when}"
     if r.state == "started":
-        return f"{r.title} started at {_hm(r.to_start)} in {r.to_room}"
+        return f"{r.title} started at {when} in {r.to_room}"
     if r.state == "ended":
         return f"{r.title} has ended"
     if r.state == "not_listed":
@@ -236,8 +295,8 @@ def redirect_text(r: Redirect) -> str:
     return r.title
 
 
-def card_lines(card: DoorCard) -> List[Tuple[str, str]]:
-    """Every line a door says, as (kind, text), in display order. Used by print and the static site."""
+def card_lines(card: DoorCard, day: Optional[date] = None) -> List[Tuple[str, str]]:
+    """Every line a door says on ``day``, as (kind, text), in display order. Used by print and the static site."""
     lines: List[Tuple[str, str]] = []
     for start, end in card.unavailable:
         lines.append(("unavailable", f"THIS ROOM IS UNAVAILABLE {_hm(start)}–{_hm(end)}"))
@@ -253,7 +312,7 @@ def card_lines(card: DoorCard) -> List[Tuple[str, str]]:
         same = " · same times" if g.same_times else ""
         lines.append(("redirect", f"The {g.track} devroom is now in {g.to_room}{same}"))
     for r in card.redirects:
-        lines.append(("redirect", redirect_text(r)))
+        lines.append(("redirect", redirect_text(r, day)))
     if card.more_count:
         lines.append(("redirect", f"+{card.more_count} more · see the attendee page"))
     return lines
@@ -298,8 +357,8 @@ def attendee_lookup(revs: Sequence[Revision], query: str, baseline_rev: int, now
 
 
 def answer_text(a: AttendeeAnswer) -> str:
-    if a.state == "go_to":
-        return f"{a.title}: {a.room} · {_hm(a.start)}"
+    if a.state == "go_to":  # an attendee may look a talk up on any day, so the answer always names its day
+        return f"{a.title}: {a.room} · {_when(a.start, None)}"
     return redirect_text(Redirect(a.guid, a.title, a.room, a.start, a.state))
 
 
@@ -330,7 +389,7 @@ def door_revisions(revs: Sequence[Revision], door: str, baseline_rev: int = 1) -
     """Every revision after the baseline that changed this door's card."""
     changed, previous = [], None
     for i in range(len(revs)):
-        key = _content_key(revs[: i + 1], door, baseline_rev)
+        key = repr(_build(revs[: i + 1], door, baseline_rev, None, None))
         if previous is not None and key != previous:
             changed.append(revs[i].number)
         previous = key
@@ -415,7 +474,7 @@ def render_static_site(revs: Sequence[Revision], baseline_rev: int, out_dir: Any
         sections = []
         for day in days:
             card = door_card(revs, room_id, baseline_rev, day)
-            lines = "".join(f'<p class="{esc(kind)}">{esc(text)}</p>' for kind, text in card_lines(card))
+            lines = "".join(f'<p class="{esc(kind)}">{esc(text)}</p>' for kind, text in card_lines(card, day))
             sections.append(f"<h2>{esc(day.strftime('%A %d %B'))}</h2>{lines or '<p>No changes.</p>'}")
         room = head.snapshot.rooms.get(room_id)
         label = room_id if room is None or room.label == room_id else f"{room_id} ({room.label})"

@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from wrongdoor import rules
@@ -66,40 +67,54 @@ class SheetTicket:
     check_code: str
 
 
-def create_sheet(store: Store, event_id: str, door: str, door_rev: int, mono: float) -> SheetTicket:
-    """Register a printed sheet. Printing alone never changes paper status (E08)."""
+def create_sheet(store: Store, event_id: str, door: str, door_rev: int, mono: float,
+                 day: Optional[date] = None) -> SheetTicket:
+    """Register a printed sheet for ``day`` (default: the event's day now). Printing alone never changes paper
+    status (E08). A sheet is for one day: on any other day it is stale (I8)."""
     code = "".join(secrets.choice(CHECK_ALPHABET) for _ in range(CHECK_LENGTH))
+    day = day or store.event_time(event_id).date()
     with store.transaction() as conn:
         nn = conn.execute("SELECT COUNT(*) FROM sheets WHERE event_id=? AND door=? AND door_rev=?",
                           (event_id, door, door_rev)).fetchone()[0] + 1
         sheet_id = f"S-{door}-{door_rev}-{nn:02d}"
-        conn.execute("INSERT INTO sheets (sheet_id, event_id, door, door_rev, nn, check_code, created_at)"
-                     " VALUES (?, ?, ?, ?, ?, ?, ?)", (sheet_id, event_id, door, door_rev, nn, code, utc_now()))
+        conn.execute("INSERT INTO sheets (sheet_id, event_id, door, door_rev, nn, check_code, created_at, day)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (sheet_id, event_id, door, door_rev, nn, code, utc_now(), day.isoformat()))
     return SheetTicket(sheet_id, code)
 
 
-def create_start_of_day_sheets(store: Store, event_id: str) -> Tuple[SheetTicket, ...]:
-    """One tracked sheet per door for its current update (S-<door>-1-01 at the start of the day), so the
+def create_start_of_day_sheets(store: Store, event_id: str, day: Optional[date] = None) -> Tuple[SheetTicket, ...]:
+    """One tracked sheet per door for its current update and ``day`` (default: the event's day now), so the
     morning's paper goes stale correctly later instead of being untracked print."""
     from wrongdoor import views
 
     revs = store.revisions(event_id)
-    return tuple(create_sheet(store, event_id, door, views.door_rev(revs, door, 1), 0.0)
+    revs_by_door = views.door_revs(revs, 1)
+    day = day or store.event_time(event_id).date()
+    return tuple(create_sheet(store, event_id, door, revs_by_door[door], 0.0, day)
                  for door in sorted(revs[-1].snapshot.rooms))
 
 
 # ---------------------------------------------------------------- bindings
 
 
-def bind_door(store: Store, event_id: str, door: str) -> Tuple[str, str]:
-    """Create the door's one authoritative binding, revoking any earlier one."""
+def bind_door(store: Store, event_id: str, door: str, kind: str = "device") -> Optional[Tuple[str, str]]:
+    """Create the door's one authoritative binding, revoking any earlier one.
+
+    kind "wall" is the desk's local preview tile: it never takes a door that a real device is paired to (C1),
+    and returns None for such a door.
+    """
     binding_id = "b_" + secrets.token_hex(6)
     token = secrets.token_urlsafe(24)
     with store.transaction() as conn:
+        if kind == "wall" and conn.execute(
+                "SELECT 1 FROM bindings WHERE event_id=? AND door=? AND active=1 AND kind='device'",
+                (event_id, door)).fetchone():
+            return None
         conn.execute("UPDATE bindings SET active=0 WHERE event_id=? AND door=?", (event_id, door))
         conn.execute(
-            "INSERT INTO bindings (id, event_id, door, token_hash, active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-            (binding_id, event_id, door, _hash_token(token), utc_now()))
+            "INSERT INTO bindings (id, event_id, door, token_hash, active, created_at, kind) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?)", (binding_id, event_id, door, _hash_token(token), utc_now(), kind))
     return binding_id, token
 
 
@@ -116,6 +131,13 @@ def active_binding(store: Store, event_id: str, door: str) -> Optional[str]:
         row = conn.execute("SELECT id FROM bindings WHERE event_id=? AND door=? AND active=1",
                            (event_id, door)).fetchone()
     return row["id"] if row else None
+
+
+def binding_kinds(store: Store, event_id: str) -> Dict[str, str]:
+    """Door -> kind ("device" or "wall") of its active binding; doors with no binding are absent."""
+    with store.read() as conn:
+        rows = conn.execute("SELECT door, kind FROM bindings WHERE event_id=? AND active=1", (event_id,)).fetchall()
+    return {r["door"]: r["kind"] for r in rows}
 
 
 # ---------------------------------------------------------------- cards and receipts
@@ -255,7 +277,11 @@ def record_sheet_event(store: Store, event_id: str, sheet_id: str, action: str, 
     if action not in ("posted", "removed"):
         return "rejected:action"
     with store.transaction() as conn:
-        sheet = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=?", (event_id, sheet_id)).fetchone()
+        # Volunteers type the ID in any case (I3); stored IDs keep the room's own spelling.
+        sheet = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=? COLLATE NOCASE",
+                             (event_id, sheet_id.strip())).fetchone()
+        if sheet is not None:
+            sheet_id = sheet["sheet_id"]
         if sheet is None:
             verdict = "rejected:unknown_sheet"
         elif idem_key and conn.execute(
@@ -328,14 +354,19 @@ class IncidentState:
     actions: Tuple[str, ...]
 
 
-def _paper(conn: Any, event_id: str, door: str, door_rev: int) -> PaperStatus:
-    sheets = conn.execute("SELECT sheet_id, door_rev FROM sheets WHERE event_id=? AND door=? ORDER BY sheet_id",
+def _paper(conn: Any, event_id: str, door: str, door_rev: int, today: Optional[date] = None) -> PaperStatus:
+    sheets = conn.execute("SELECT sheet_id, door_rev, day FROM sheets WHERE event_id=? AND door=? ORDER BY sheet_id",
                           (event_id, door)).fetchall()
-    posted = [(s["sheet_id"], s["door_rev"]) for s in sheets if _sheet_state(conn, event_id, s["sheet_id"]) == "posted"]
-    stale = tuple(sid for sid, rev in posted if rev < door_rev)
-    current = any(rev == door_rev for _, rev in posted)
+    posted = [(s["sheet_id"], s["door_rev"], s["day"]) for s in sheets
+              if _sheet_state(conn, event_id, s["sheet_id"]) == "posted"]
+
+    def other_day(d: Optional[str]) -> bool:
+        return d is not None and today is not None and d != today.isoformat()
+
+    stale = tuple(sid for sid, rev, d in posted if rev < door_rev or other_day(d))
+    current = any(rev == door_rev and not other_day(d) for _, rev, d in posted)
     kind = "stale_present" if stale else "current" if current else "none"
-    return PaperStatus(kind, tuple(sid for sid, _ in posted), stale)
+    return PaperStatus(kind, tuple(sid for sid, _, _ in posted), stale)
 
 
 def _screen_off(conn: Any, event_id: str, door: str) -> bool:
@@ -356,11 +387,13 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
     head = revs[-1]
     doors: Dict[str, DoorState] = {}
     actions: List[str] = []
+    revs_by_door = views.door_revs(revs, baseline_rev)
+    today = store.event_time(event_id).date()
     with store.read() as conn:
         for door in sorted(head.snapshot.rooms):
-            rev = views.door_rev(revs, door, baseline_rev)
+            rev = revs_by_door[door]
             screen = _screen_status(conn, event_id, door, rev, mono)
-            paper = _paper(conn, event_id, door, rev)
+            paper = _paper(conn, event_id, door, rev, today)
             off = _screen_off(conn, event_id, door)
             has_screen = head.snapshot.rooms[door].has_screen
             current_sheet = paper.kind == "current" or (

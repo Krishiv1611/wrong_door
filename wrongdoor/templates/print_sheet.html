@@ -7,7 +7,8 @@
   body { font-family: system-ui, sans-serif; margin: 1.5cm; color: #000; }
   .sheet-id { font-size: 40pt; font-weight: 800; margin: 0; letter-spacing: .02em; }
   .sheet-code { font-size: 22pt; font-weight: 700; margin: .1cm 0 .6cm; letter-spacing: .3em; }
-  .room { font-size: 28pt; font-weight: 800; margin: .4cm 0; }
+  .room { font-size: 28pt; font-weight: 800; margin: .4cm 0 0; }
+  .day { font-size: 16pt; font-weight: 700; margin: 0 0 .4cm; }
   .unavailable { font-size: 22pt; font-weight: 800; }
   .line { font-size: 18pt; margin: .25cm 0; }
   .meta { font-size: 11pt; color: #333; margin-top: 1cm; border-top: 1px solid #000; padding-top: .3cm; }
@@ -17,7 +18,8 @@
   <p class="sheet-id">$sheet_id</p>
   <p class="sheet-code">$check_code</p>
   <p class="room">$room</p>
+  <p class="day">For $day only</p>
   $lines
-  <p class="meta">Update $update · Printed $generated · Remove this sheet when the desk says it is out of date.</p>
+  <p class="meta">Update $update · Printed $generated · Remove this sheet when the desk says it is out of date, and at the end of $day.</p>
 </body>
 </html>

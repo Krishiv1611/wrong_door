@@ -23,10 +23,21 @@ export function classify(card, t) {
   return [nowOn, next];
 }
 
+// Mirror of views.day_label / _when: a talk moved to another day names that day ("Sun 2 Feb 10:30").
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function when(iso) {
+  if (!iso) { return ""; }
+  if (iso.slice(0, 10) === last.event_time.slice(0, 10)) { return hhmm(iso); }
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${DAYS[wd]} ${d} ${MONTHS[m - 1]} ${hhmm(iso)}`;
+}
+
 function redirectText(r) {
   switch (r.state) {
-    case "go_to": return `Looking for ${r.title}? Go to ${r.to_room} · ${hhmm(r.to_start)}`;
-    case "started": return `${r.title} started at ${hhmm(r.to_start)} in ${r.to_room}`;
+    case "go_to": return `Looking for ${r.title}? Go to ${r.to_room} · ${when(r.to_start)}`;
+    case "started": return `${r.title} started at ${when(r.to_start)} in ${r.to_room}`;
     case "ended": return `${r.title} has ended`;
     case "not_listed": return `${r.title} is no longer on the schedule`;
     case "on_hold": return `${r.title} · on hold · check the desk`;

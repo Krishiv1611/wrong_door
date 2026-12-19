@@ -41,7 +41,8 @@ def run_e17(data_dir: Path) -> None:
         assert publish(R01_BODY, "e17-r2") == 2
         report_all(srv, ev, others)
         st = state()
-        assert door(st, B)["screen"] == {"kind": "behind", "last_update": 1, "age_s": door(st, B)["screen"]["age_s"]}
+        assert door(st, B)["screen"] == {"kind": "behind", "last_update": 1, "age_s": door(st, B)["screen"]["age_s"],
+                                         "source": "wall"}
         # 3. Print S-B-2-01: printing alone does nothing.
         _, sheet = srv.call("POST", f"/api/events/{ev}/sheets", {"door": B}, operator=True)
         assert sheet["sheet_id"] == "S-UD2.218A-2-01", sheet

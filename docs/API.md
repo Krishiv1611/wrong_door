@@ -21,6 +21,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/preview` | operator | no | Preview a closure repair, a manual change, or a restore; publishes nothing |
 | `POST` | `/api/events/{event}/publish` | operator | no | Publish a preview as one atomic update (idempotent by key) |
 | `POST` | `/api/events/{event}/reimport` | operator | no | Compare a newer schedule export with what is published |
+| `POST` | `/api/events/{event}/release` | operator | no | Release a held talk: its directions come back, if its room can take it |
 | `POST` | `/api/events/{event}/rooms` | operator | no | Edit seats, labels and screens (seat shortfalls need confirming) |
 | `GET` | `/api/events/{event}/schedule.xml` | operator | no | Download the current schedule as schedule.xml |
 | `POST` | `/api/events/{event}/screen-off` | operator | no | The desk records a screen covered or switched off |
@@ -31,7 +32,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/events/{event}/state` | operator | no | Everything the desk shows: doors, screens, paper, incident, settings |
 | `POST` | `/api/events/{event}/static-site` | operator | no | Write the static attendee website folder |
 | `POST` | `/api/events/{event}/volunteer-link` | operator | no | A volunteer link with a fresh token |
-| `POST` | `/api/events/{event}/wall` | operator | no | Bind every door of the event to a fresh tile on the local wall (local browser clients) |
+| `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall, except doors a real device is paired to (those show its state) |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen covered or switched off |

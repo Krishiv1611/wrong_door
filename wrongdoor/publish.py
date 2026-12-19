@@ -425,6 +425,13 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
     rooms = dict(head.snapshot.rooms)
     for rid, r in new.rooms.items():
         rooms.setdefault(rid, replace(r, seats=None))
+    # What the desk decided since the last file (I4): a talk it cancelled stays cancelled, a talk it added stays.
+    file_base = next(r for r in reversed(store.revisions(event_id)) if r.source in ("create", "reimport")).snapshot
+    desk_removed = {g for g, x in head.snapshot.sessions.items() if x.status == "removed"
+                    and g in file_base.sessions and file_base.sessions[g].status != "removed"}
+    desk_added = {g for g, x in head.snapshot.sessions.items()
+                  if g not in file_base.sessions and g not in new.sessions and x.status != "removed"}
+    kept: List[str] = []
     sessions = {}
     for g, x in new.sessions.items():
         old = head.snapshot.sessions.get(g)
@@ -433,9 +440,15 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
                         demand_kind=x.demand_kind if x.demand is not None else old.demand_kind,
                         locked=old.locked, status="held" if old.status == "held" else x.status,
                         aliases=tuple(dict.fromkeys(old.aliases + ((old.title,) if old.title != x.title else ()))))
+        if g in desk_removed and x.status != "removed":
+            x = replace(x, status="removed")
+            kept.append(f"Kept the desk's cancellation: {x.title} stays cancelled although the file lists it.")
         sessions[g] = x
     for g, old in head.snapshot.sessions.items():
-        if g not in sessions:
+        if g in desk_added:
+            sessions[g] = old
+            kept.append(f"Kept {old.title}: it was added at the desk and is not in the file.")
+        elif g not in sessions:
             sessions[g] = replace(old, status="removed")
     draft = replace(head.snapshot, rooms=rooms, sessions=sessions)
     had_ids = fmt == "frab" or res.summary.derived_ids == 0
@@ -448,10 +461,10 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
     if violations:
         outcome = RepairOutcome("impossible", (), False, 0, tuple(f"{v.message}." for v in violations[:20]), ())
     elif covered and not confirm_shortfall:
-        outcome = RepairOutcome("needs_confirmation", moves, False, len(moves),
-                                (counts,) + short_lines + ("Confirm the seat warning to publish anyway.",), ())
+        outcome = RepairOutcome("needs_confirmation", moves, False, len(moves), (counts,) + tuple(kept)
+                                + short_lines + ("Confirm the seat warning to publish anyway.",), ())
     else:
-        lines = (counts,) + tuple(f"Confirmed seat shortfall: {line}" for line in short_lines)
+        lines = (counts,) + tuple(kept) + tuple(f"Confirmed seat shortfall: {line}" for line in short_lines)
         if summary.looks_replaced:
             lines += (f"{summary.looks_replaced} talks look removed and re-added. If they are the same talks, "
                       "add an id column so moves are tracked.",)
@@ -527,6 +540,8 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
             return PublishResult("expired", None, f"{sess.title} now {why}. Re-preview.")
     reason = "; ".join(p.outcome.explanation[:-1]) or "repair"
     source = {"restore": "restore", "manual": "manual"}.get(p.outcome.kind, "repair")
+    if inputs.get("kind") == "reimport":
+        source = "reimport"  # the next re-import compares against this file, not the desk's later changes
     if inputs.get("override"):
         reason += f" [notice override: {inputs['override']}]"
     return _write(store, event_id, p.base_rev, p.draft, p.closures, source, reason, actor, idem_key,
@@ -547,3 +562,26 @@ def hold(store: Store, event_id: str, guid: str, actor: str, idem_key: str, now:
     title = sessions[guid].title
     return _write(store, event_id, head.number, replace(head.snapshot, sessions=sessions), head.closures,
                   "hold", f"{title} on hold", actor, idem_key, digest)
+
+
+def release(store: Store, event_id: str, guid: str, actor: str, idem_key: str, now: datetime) -> PublishResult:
+    """Give a held talk its directions back (E09). Refused unless it is held and its room is usable now."""
+    digest = hashlib.sha256(f"release:{guid}".encode("utf-8")).hexdigest()
+    dup = _idempotent(store, event_id, idem_key, digest)
+    if dup is not None:
+        return dup
+    head = store.head(event_id)
+    x = head.snapshot.sessions.get(guid)
+    if x is None:
+        return PublishResult("rejected", None, f"Unknown session {guid}.")
+    if x.status != "held":
+        return PublishResult("rejected", None, f"{x.title} is not on hold.")
+    sessions = dict(head.snapshot.sessions)
+    sessions[guid] = replace(x, status="scheduled")
+    draft = replace(head.snapshot, sessions=sessions)
+    before = set(validate(head.snapshot, head.closures))
+    problems = [v for v in validate(draft, head.closures) if v.code != "over_capacity" and v not in before]
+    if problems:
+        return PublishResult("rejected", None, f"{problems[0].message}. Plan a repair for it first.")
+    return _write(store, event_id, head.number, draft, head.closures, "release", f"{x.title} released",
+                  actor, idem_key, digest)

@@ -155,6 +155,32 @@ class BrowserE17(unittest.TestCase):
         expect(self.sign(B).locator("#directions")).to_contain_text("Spegel? Go to UB5.132", timeout=10000)
         expect(self.sign("UB5.132").locator("#directions")).to_contain_text("Iceberg", timeout=10000)
 
+    def test_hold_override_release_in_browser(self):
+        """I6: a talk inside the notice window is a person's call: move anyway with a reason, or hold, then release."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        for minute in range(21, 27):  # 10:26: The state of Go (10:30) is now inside the 5-minute notice rule
+            page.locator("#advance").click()
+            expect(page.locator("#clock")).to_have_text(f"REPLAY 10:{minute}", timeout=10000)
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Needs your decision")
+        expect(page.locator("#decision-talks")).to_contain_text("The state of Go")
+        expect(page.locator("#publish")).to_be_hidden()
+        page.locator("#override-reason").fill("speaker agreed at the door")
+        page.get_by_role("button", name="Preview again, ignoring the notice rule").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Needs your decision")
+        page.locator("#decision-talks li", has_text="The state of Go").get_by_role("button", name="Put on hold").click()
+        expect(page.locator("#publish-result")).to_contain_text("On hold · update 2")
+        expect(self.sign("UD2.120").locator("#now")).to_contain_text("on hold", timeout=10000)
+        expect(page.locator("#held")).to_be_visible()
+        page.locator("#held-talks").get_by_role("button", name="Release").click()
+        expect(page.locator("#publish-result")).to_contain_text("Released · update 3")
+        expect(page.locator("#held")).to_be_hidden(timeout=10000)
+
     def test_import_template_in_browser(self):
         """L3 use-my-schedule: the downloadable template and rooms file import cleanly from the desk."""
         root = Path(__file__).resolve().parents[2] / "wrongdoor" / "static"

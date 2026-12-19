@@ -6,6 +6,9 @@ if (location.hash) { history.replaceState(null, "", location.pathname); }
 const KEY = sessionStorage.getItem("wd-key") || "";
 const $ = (id) => document.getElementById(id);
 const hhmm = (iso) => iso.slice(11, 16);
+// crypto.randomUUID exists only on secure pages; a desk opened over plain-http LAN still needs request keys.
+const newKey = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID()
+  : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`);
 
 let eventId = sessionStorage.getItem("wd-event");
 let state = null;
@@ -53,7 +56,6 @@ const OUTCOME_WORDS = {
 function renderState() {
   $("event-name").textContent = state.name || "Event";
   $("scenario").textContent = state.labels.scenario;
-  const t = new Date(state.event_time);
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
   $("advance").hidden = !state.replay_now;
   $("doors").replaceChildren(...state.doors.map((d) => {
@@ -80,6 +82,7 @@ function renderState() {
       paper.textContent = "—";
     }
     if (d.screen_off_confirmed) { screen.textContent += " · covered/off"; }
+    if (d.screen.source === "wall") { screen.textContent += " · desk wall tile, not a real screen"; }
     const act = document.createElement("td");
     const print = document.createElement("button");
     print.type = "button";
@@ -114,7 +117,6 @@ function renderState() {
     $("try-demand").value = go.demand || 340;
     $("try-slider").value = go.demand || 340;
   }
-  void t;
 }
 
 let lastClosureRequest = null;
@@ -157,10 +159,61 @@ function renderPreview(p) {
     li.textContent = line;
     return li;
   }));
+  renderDecision(o);
   $("publish").hidden = !["plan_minimal", "plan_unproven", "manual", "restore"].includes(o.kind);
   $("confirm-wrap").hidden = o.kind !== "needs_confirmation";
   $("publish-result").textContent = "";
 }
+
+// A talk the planner may not move (it starts soon, has started, or is locked) is a person's call (I6):
+// hold it, or move it anyway with a stated reason.
+function renderDecision(o) {
+  $("decision").hidden = o.kind !== "needs_decision";
+  $("decision-talks").replaceChildren(...(o.needs_decision || []).map((guid) => {
+    const s = state.sessions.find((x) => x.guid === guid);
+    const li = document.createElement("li");
+    li.textContent = `${s ? s.title : guid} `;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = s && s.status === "held" ? "On hold" : "Put on hold";
+    btn.disabled = Boolean(s && s.status === "held");
+    btn.addEventListener("click", () => holdOrRelease("hold", guid));
+    li.append(btn);
+    return li;
+  }));
+}
+
+function renderHeld() {
+  const held = state.sessions.filter((x) => x.status === "held");
+  $("held").hidden = held.length === 0;
+  $("held-talks").replaceChildren(...held.map((x) => {
+    const li = document.createElement("li");
+    li.textContent = `${x.title} · ${x.room} · ${hhmm(x.start)} `;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Release";
+    btn.addEventListener("click", () => holdOrRelease("release", x.guid));
+    li.append(btn);
+    return li;
+  }));
+}
+
+async function holdOrRelease(action, guid) {
+  const { status, data } = await api("POST", `/api/events/${eventId}/${action}`,
+                                     { guid, idem_key: `${action}-${guid}-${newKey()}` });
+  $("publish-result").textContent = status === 200 ? `${action === "hold" ? "On hold" : "Released"} · update ${data.revision}`
+    : (data.reason || data.error || `${action} failed (${status})`);
+  await refresh();
+  if (action === "hold" && lastClosureRequest) {  // re-plan: a held talk keeps its room and is no longer blocked
+    await preview(lastClosureRequest.closures, {}, lastClosureRequest.reopen);
+  }
+}
+
+$("override-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!lastClosureRequest) { return; }
+  await preview(lastClosureRequest.closures, {}, lastClosureRequest.reopen, $("override-reason").value);
+});
 
 // ---------------------------------------------------------------- actions
 
@@ -174,15 +227,18 @@ async function printSheet(door) {
   if (!win) { showError(`Sheet ${data.sheet_id} is ready, but the browser blocked the new window.`); }
 }
 
+// Times typed at the desk are on the event's day, in the event's own UTC offset (the server says which).
+const at = (day, v) => (v ? `${day}T${v}:00${state.utc_offset}` : null);
+
 function closureFor(room, from, to) {
-  const day = state.event_time.slice(0, 10);
-  const offset = state.event_time.slice(19);
-  return { room, start: `${day}T${from}:00${offset}`, end: `${day}T${to}:00${offset}` };
+  return { room, start: at(state.event_day, from), end: at(state.event_day, to) };
 }
 
-async function preview(closures, demands, reopen = []) {
+async function preview(closures, demands, reopen = [], overrideReason = null) {
   lastClosureRequest = { closures, reopen };
-  const { status, data } = await api("POST", `/api/events/${eventId}/preview`, { closures, demands, reopen });
+  const body = { closures, demands, reopen };
+  if (overrideReason) { body.notice_override_reason = overrideReason; }
+  const { status, data } = await api("POST", `/api/events/${eventId}/preview`, body);
   if (status === 200) { renderPreview(data); } else { showError(data.error || `Preview failed (${status})`); }
 }
 
@@ -236,23 +292,34 @@ $("change-open").addEventListener("click", () => {
   $("change-other").replaceChildren(...talks);
   $("change-room").replaceChildren(...state.doors.map((d) => new Option(d.door, d.door)));
   showChangeFields();
+  $("change-talk").dispatchEvent(new Event("change"));
   if (!$("change-form").hidden) { $("change-kind").focus(); }
 });
 $("change-kind").addEventListener("change", showChangeFields);
+// Picking a talk fills in its current room and times, so a retime starts from what is published.
+$("change-talk").addEventListener("change", () => {
+  const talk = state.sessions.find((x) => x.guid === $("change-talk").value);
+  if (!talk) { return; }
+  $("change-room").value = talk.room;
+  $("change-from").value = hhmm(talk.start);
+  $("change-to").value = hhmm(talk.end);
+});
 
 function changeBody() {
   const kind = $("change-kind").value;
-  const day = state.event_time.slice(0, 10), offset = state.event_time.slice(19);
-  const at = (v) => (v ? `${day}T${v}:00${offset}` : null);
   if (kind === "add") {
     return { kind, new: { title: $("change-title").value, room: $("change-room").value,
-                          start: at($("change-from").value), end: at($("change-to").value),
+                          start: at(state.event_day, $("change-from").value),
+                          end: at(state.event_day, $("change-to").value),
                           demand: $("change-demand").value || null } };
   }
+  // A retime keeps the talk's own day and room; only a move changes the room.
+  const talk = state.sessions.find((x) => x.guid === $("change-talk").value);
+  const day = talk ? talk.start.slice(0, 10) : state.event_day;
   return { kind, guid: $("change-talk").value, swap_with: $("change-other").value,
-           to_room: ["move", "retime"].includes(kind) ? $("change-room").value : null,
-           to_start: kind === "retime" ? at($("change-from").value) : null,
-           to_end: kind === "retime" ? at($("change-to").value) : null };
+           to_room: kind === "move" ? $("change-room").value : null,
+           to_start: kind === "retime" ? at(day, $("change-from").value) : null,
+           to_end: kind === "retime" ? at(day, $("change-to").value) : null };
 }
 
 $("change-form").addEventListener("submit", async (e) => {
@@ -273,7 +340,7 @@ $("try-slider").addEventListener("change", () => { $("try-demand").value = $("tr
 
 $("publish").addEventListener("click", async () => {
   const { status, data } = await api("POST", `/api/events/${eventId}/publish`, {
-    preview_id: currentPreview.id, idem_key: crypto.randomUUID(),
+    preview_id: currentPreview.id, idem_key: newKey(),
   });
   $("publish-result").textContent = status === 200 ? `Published as update ${data.revision}.` : `${data.reason} `;
   if (status === 200) { $("publish").hidden = true; }
@@ -282,7 +349,7 @@ $("publish").addEventListener("click", async () => {
 
 // Start-of-day sheets: one tracked sheet per door, printed together with a page break between them.
 $("print-all").addEventListener("click", async () => {
-  const { status, data } = await api("POST", `/api/events/${eventId}/start-of-day`, {});
+  const { status, data } = await api("POST", `/api/events/${eventId}/start-of-day`, { day: state.event_day });
   if (status !== 200) { showError(data.error || "Could not create the sheets."); return; }
   const pages = await Promise.all(data.sheets.map((s) =>
     fetch(s.url, { headers: { "X-Operator-Key": KEY } }).then((r) => r.text())));
@@ -355,6 +422,7 @@ $("import-form").addEventListener("submit", async (e) => {
   form.append("schedule", $("import-file").files[0]);
   if ($("import-rooms").files[0]) { form.append("rooms", $("import-rooms").files[0]); }
   form.append("name", $("import-name").value);
+  if ($("import-offset").value.trim()) { form.append("utc_offset", $("import-offset").value.trim()); }
   const res = await fetch("/api/events/import", { method: "POST", headers: { "X-Operator-Key": KEY }, body: form });
   const data = await res.json().catch(() => ({}));
   const box = $("import-summary");
@@ -363,6 +431,7 @@ $("import-form").addEventListener("submit", async (e) => {
     const s = data.summary;
     lines.push(`Rows read ${s.rows_read} = imported ${s.imported} + rejected ${s.rejected} + blank ${s.blank}.`);
     if (s.ignored_columns.length) lines.push(`Ignored columns: ${s.ignored_columns.join(", ")}.`);
+    if (s.utc_offset) lines.push(`Times read as UTC${s.utc_offset} (the event's local time).`);
     if (s.unknown_seat_rooms.length) lines.push(`Enter seats for: ${s.unknown_seat_rooms.join(", ")} (the planner skips them until then).`);
     if (s.derived_ids) lines.push(`${s.derived_ids} talks have no id column; editing those rows later will look like new talks.`);
     if (s.needs_review.length) lines.push(`${s.needs_review.length} titles mention "cancel": check them, they were imported as scheduled.`);
@@ -457,6 +526,7 @@ async function refresh() {
   if (status === 200) {
     state = data;
     renderState();
+    renderHeld();
     if (!$("wall-frame").src) { $("wall-frame").src = `/wall#event=${encodeURIComponent(eventId)}&k=${encodeURIComponent(KEY)}`; }
   }
 }

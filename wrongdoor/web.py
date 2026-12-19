@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import hashlib
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from wrongdoor import __version__, delivery, publish, rules, templates, views
 from wrongdoor.templates import esc
@@ -262,6 +262,15 @@ def _hold(app: "App", req: Request) -> Response:
                                 str(body["idem_key"]), app.store.event_time(ev)), app)
 
 
+def _release(app: "App", req: Request) -> Response:
+    """Release a held talk: its directions come back, if its room can take it."""
+    ev, body = req.params["event"], req.json()
+    if not body.get("guid") or not body.get("idem_key"):
+        raise HTTPError(400, "guid and idem_key are required.")
+    return _result(publish.release(app.store, ev, str(body["guid"]), str(body.get("actor") or "desk"),
+                                   str(body["idem_key"]), app.store.event_time(ev)), app)
+
+
 def _page_file(name: str) -> Callable[["App", Request], Response]:
     def handler(app: "App", req: Request) -> Response:
         """A downloadable template file."""
@@ -288,6 +297,11 @@ SCENARIO_LABELS = {
 }
 
 
+def _offset_text(when: datetime) -> str:
+    off = int((when.utcoffset() or timedelta()).total_seconds() // 60)
+    return f"{'-' if off < 0 else '+'}{abs(off) // 60:02d}:{abs(off) % 60:02d}"
+
+
 def _events(app: "App", req: Request) -> Response:
     """List events, newest first."""
     return json_response(200, {"events": [
@@ -306,6 +320,7 @@ def _state(app: "App", req: Request) -> Response:
     now = app.store.event_time(ev)
     mono = time.monotonic()
     incident = delivery.incident_state(app.store, ev, mono)
+    screen_kinds = delivery.binding_kinds(app.store, ev)
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         card = views.door_card(revs, room_id, 1, now.date(), now=now)
@@ -316,7 +331,8 @@ def _state(app: "App", req: Request) -> Response:
             "has_screen": head.snapshot.rooms[room_id].has_screen,
             "here": [{"guid": x.guid, "title": x.title, "start": x.start.isoformat()} for x in card.here],
             "redirects": len(card.redirects) + card.more_count + sum(g.count for g in card.grouped),
-            "screen": {"kind": screen.kind, "last_update": screen.last_door_rev, "age_s": screen.age_s},
+            "screen": {"kind": screen.kind, "last_update": screen.last_door_rev, "age_s": screen.age_s,
+                       "source": screen_kinds.get(room_id)},
             "paper": {"kind": ds.paper.kind, "posted": list(ds.paper.posted_sheets),
                       "stale": list(ds.paper.stale_sheets)},
             "screen_off_confirmed": ds.screen_off_confirmed, "covered": ds.covered, "affected": ds.affected,
@@ -326,7 +342,8 @@ def _state(app: "App", req: Request) -> Response:
                 for x in sorted(head.snapshot.sessions.values(), key=lambda x: (x.start, x.room, x.guid))]
     return json_response(200, {
         "event": ev, "name": info["name"], "head": head.number, "replay_now": info["replay_now"],
-        "event_time": now.isoformat(), "closures": [
+        "event_time": now.isoformat(), "event_day": now.date().isoformat(),
+        "utc_offset": _offset_text(now), "closures": [
             {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
         "doors": doors, "sessions": sessions, "closed": incident.closed, "actions": list(incident.actions),
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
@@ -347,17 +364,18 @@ def _site_status(app: "App", ev: str, head: int) -> Optional[Dict[str, Any]]:
 def _clock(app: "App", req: Request) -> Response:
     """Advance a replay or rehearsal clock."""
     ev, body = req.params["event"], req.json()
-    info = app.store.event(ev)
-    if not info["replay_now"]:
-        raise HTTPError(409, "This event runs on the real clock.")
     try:
         minutes = int(body.get("advance_minutes", 0))
     except (TypeError, ValueError):
         raise HTTPError(400, "advance_minutes must be a whole number.")
     if not 0 < minutes <= 24 * 60:
         raise HTTPError(400, "Advance the replay clock by 1 minute to 24 hours.")
-    when = datetime.fromisoformat(info["replay_now"]) + timedelta(minutes=minutes)
-    app.store.set_replay_now(ev, when)
+    try:
+        when = app.store.advance_replay(ev, minutes)
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+    if when is None:
+        raise HTTPError(409, "This event runs on the real clock.")
     return json_response(200, {"replay_now": when.isoformat()})
 
 
@@ -469,7 +487,12 @@ def _static_site(app: "App", req: Request) -> Response:
 def _start_of_day(app: "App", req: Request) -> Response:
     """Create one tracked sheet per door for the start of the day."""
     ev = req.params["event"]
-    tickets = delivery.create_start_of_day_sheets(app.store, ev)
+    body = req.json()
+    try:
+        day = date.fromisoformat(str(body["day"])) if body.get("day") else None
+    except ValueError:
+        raise HTTPError(400, "day must be YYYY-MM-DD.")
+    tickets = delivery.create_start_of_day_sheets(app.store, ev, day)
     return json_response(200, {"sheets": [{"sheet_id": t.sheet_id, "url": f"/print/{ev}/{t.sheet_id}"}
                                           for t in tickets]})
 
@@ -483,14 +506,15 @@ def _print_sheet(app: "App", req: Request) -> Response:
         raise HTTPError(404, "Unknown sheet.")
     revs = [r for r in app.store.revisions(ev) if r.number <= row["door_rev"]]
     now = app.store.event_time(ev)
-    card = views.door_card(revs, row["door"], 1, now.date(), now=now)
-    lines = "".join(f'<p class="line {esc(kind)}">{esc(text)}</p>' for kind, text in views.card_lines(card))
+    day = date.fromisoformat(row["day"]) if row["day"] else now.date()  # a sheet is printed for one day (I8)
+    card = views.door_card(revs, row["door"], 1, day, now=now)
+    lines = "".join(f'<p class="line {esc(kind)}">{esc(text)}</p>' for kind, text in views.card_lines(card, day))
     room = revs[-1].snapshot.rooms.get(row["door"])
     label = row["door"] if room is None or room.label == row["door"] else f"{row['door']} ({room.label})"
     page = templates.render("print_sheet.html", {
         "sheet_id": esc(sheet_id), "check_code": esc(row["check_code"]), "room": esc(label),
         "lines": lines or '<p class="line">No changes at this door.</p>', "update": esc(row["door_rev"]),
-        "generated": esc(f"{now.strftime('%a %d %b %H:%M')} (event time)")})
+        "generated": esc(f"{now.strftime('%a %d %b %H:%M')} (event time)"), "day": esc(views.day_label(day))})
     return html_response(200, page)
 
 
@@ -534,7 +558,7 @@ def _vol_sheet(app: "App", req: Request) -> Response:
     """A volunteer reports a sheet up or down, with its code."""
     ev = _require_volunteer(app, req)
     body = req.json()
-    sheet_id = str(body.get("sheet_id") or "").strip().upper().replace("S-", "S-", 1)
+    sheet_id = str(body.get("sheet_id") or "").strip()
     actor = str(body.get("actor") or "volunteer")[:80]
     verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), actor,
                                          str(body.get("idem_key") or ""), str(body.get("code") or ""))
@@ -621,6 +645,17 @@ def _summary_json(res: Any) -> Dict[str, Any]:
     return {"summary": asdict(res.summary), "errors": [{"where": e.where, "message": e.message} for e in res.errors]}
 
 
+def _parse_offset(text: str) -> timedelta:
+    """'+01:00', '-05:30', 'UTC+1' or '+1' as a UTC offset; anything else is the client's mistake (400)."""
+    import re
+
+    m = re.fullmatch(r"(?:UTC)?\s*([+-])(\d{1,2})(?::?(\d{2}))?", text.strip(), re.IGNORECASE)
+    if not m or int(m.group(2)) > 14 or int(m.group(3) or 0) > 59:
+        raise HTTPError(400, f"UTC offset {text!r} not understood. Use the form +01:00.")
+    minutes = int(m.group(2)) * 60 + int(m.group(3) or 0)
+    return timedelta(minutes=-minutes if m.group(1) == "-" else minutes)
+
+
 def _import(app: "App", req: Request) -> Response:
     """Import schedule.xml or the CSV template as a new event."""
     from wrongdoor.formats import parse_csv, parse_frab
@@ -631,7 +666,10 @@ def _import(app: "App", req: Request) -> Response:
     filename, data = fields["schedule"]
     is_xml = (filename or "").lower().endswith(".xml") or data.lstrip()[:1] == b"<"
     rooms = fields.get("rooms", (None, b""))[1] or None
-    res = parse_frab(data) if is_xml else parse_csv(data, rooms)
+    # A CSV has no time zone: the organizer states the event's UTC offset; default is this laptop's (I9).
+    stated = fields.get("utc_offset", (None, b""))[1].decode("utf-8", "replace").strip()
+    offset = _parse_offset(stated) if stated else (datetime.now().astimezone().utcoffset() or timedelta())
+    res = parse_frab(data) if is_xml else parse_csv(data, rooms, utc_offset=offset)
     if res.schedule is None:
         return json_response(422, _summary_json(res))
     schedule = res.schedule
@@ -654,6 +692,7 @@ def _import(app: "App", req: Request) -> Response:
         ev = app.store.create_event("rehearsal", schedule, first.start - timedelta(minutes=30), name=name)
     out = _summary_json(res)
     out["summary"]["unknown_seat_rooms"] = sorted(r for r, x in schedule.rooms.items() if x.seats is None)
+    out["summary"]["utc_offset"] = _offset_text(first.start) if first else None
     out["event_id"] = ev
     return json_response(200, out)
 
@@ -707,7 +746,7 @@ def _drill(app: "App", req: Request) -> Response:
 
 
 def _wall(app: "App", req: Request) -> Response:
-    """Bind every door of the event to a fresh tile on the local wall (local browser clients)."""
+    """Bind each door to a tile on the local wall, except doors a real device is paired to (those show its state)."""
     ev = req.params["event"]
     try:
         head = app.store.head(ev)
@@ -715,9 +754,9 @@ def _wall(app: "App", req: Request) -> Response:
         raise HTTPError(404, "Unknown event.")
     doors = []
     for room_id in sorted(head.snapshot.rooms):
-        binding, token = delivery.bind_door(app.store, ev, room_id)
-        doors.append({"door": room_id, "label": head.snapshot.rooms[room_id].label,
-                      "binding": binding, "token": token})
+        bound = delivery.bind_door(app.store, ev, room_id, kind="wall")
+        doors.append({"door": room_id, "label": head.snapshot.rooms[room_id].label, "paired_device": bound is None,
+                      "binding": bound[0] if bound else None, "token": bound[1] if bound else None})
     return json_response(200, {"event": ev, "doors": doors})
 
 
@@ -761,6 +800,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),
     Route("POST", "/api/events/{event}/publish", _publish, "operator", False),
     Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
+    Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
 ]
 

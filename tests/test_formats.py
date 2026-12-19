@@ -188,9 +188,9 @@ class SettingsAndSeatsTests(unittest.TestCase):
         ok = update_rooms(self.store, self.event, [{"id": B, "seats": 250}], True, "desk")
         self.assertEqual(ok.kind, "ok")
         self.assertIn("confirmed", self.store.head(self.event).reason)
-        with self.assertRaises(ValueError) as ctx:
-            preview_closure(self.store, self.event, [close("UD2.120")], {}, t("10:20"))
-        self.assertIn("over_capacity", str(ctx.exception))
+        # I2: the confirmed shortfall is named in later plans, never a reason to refuse them.
+        p = preview_closure(self.store, self.event, [close("UD2.120")], {}, t("10:20"))
+        self.assertTrue(any("seat shortfall" in line for line in p.outcome.explanation))
         from wrongdoor.store import check_invariants
         self.assertEqual(check_invariants(self.store, self.event), [])
 

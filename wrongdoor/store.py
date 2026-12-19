@@ -15,7 +15,7 @@ import tempfile
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
@@ -51,7 +51,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS revisions_idem ON revisions (event_id, idem_ke
     WHERE idem_key IS NOT NULL;
 CREATE TABLE IF NOT EXISTS bindings (
     id TEXT PRIMARY KEY, event_id TEXT NOT NULL, door TEXT NOT NULL,
-    token_hash TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL
+    token_hash TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'device'
 );
 CREATE TABLE IF NOT EXISTS issued_cards (
     event_id TEXT NOT NULL, door TEXT NOT NULL, binding_id TEXT NOT NULL,
@@ -102,6 +103,10 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# Columns added after the first release; Store.open adds them to older databases.
+_ADDED_COLUMNS = (("bindings", "kind", "TEXT NOT NULL DEFAULT 'device'"), ("sheets", "day", "TEXT"))
 
 
 @dataclass(frozen=True)
@@ -180,6 +185,9 @@ class Store:
         with store.read() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            for table, column, decl in _ADDED_COLUMNS:  # databases made by an earlier build gain new columns
+                if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         return store
 
@@ -343,10 +351,31 @@ class Store:
         with self.transaction() as conn:
             conn.execute("UPDATE events SET replay_now=? WHERE id=?", (when.isoformat(), event_id))
 
+    def advance_replay(self, event_id: str, minutes: int) -> Optional[datetime]:
+        """Move a replay clock forward in one transaction (two quick clicks both count). None: real clock."""
+        with self.transaction() as conn:
+            row = conn.execute("SELECT replay_now FROM events WHERE id=?", (event_id,)).fetchone()
+            if row is None:
+                raise UnknownEvent(event_id)
+            if not row["replay_now"]:
+                return None
+            when = datetime.fromisoformat(row["replay_now"]) + timedelta(minutes=minutes)
+            conn.execute("UPDATE events SET replay_now=? WHERE id=?", (when.isoformat(), event_id))
+        return when
+
     def event_time(self, event_id: str) -> datetime:
-        """The scenario clock: the replay time if the event has one, else the real time."""
+        """The scenario clock: the replay time if the event has one, else the real time in the event's own offset."""
         replay = self.event(event_id)["replay_now"]
-        return datetime.fromisoformat(replay) if replay else datetime.now(timezone.utc)
+        if replay:
+            return datetime.fromisoformat(replay)
+        return datetime.now(self.event_tz(event_id)).replace(microsecond=0)
+
+    def event_tz(self, event_id: str) -> tzinfo:
+        """The event's UTC offset, taken from its talks' times (the laptop's own offset if it has no talks)."""
+        for s in self.head(event_id).snapshot.sessions.values():
+            if s.start.tzinfo is not None:
+                return s.start.tzinfo
+        return datetime.now().astimezone().tzinfo or timezone.utc
 
     # ------------------------------------------------------------ settings
 

@@ -21,7 +21,7 @@ under these rules, the search at budget |M| finds one with at most |M| moves.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
@@ -171,10 +171,21 @@ def _spare_key(planner: _Planner, solution: Dict[str, Optional[str]]):
 def repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min: int = rules.NOTICE_MIN,
            max_moves: int = rules.MAX_MOVES, time_limit_s: float = rules.TIME_LIMIT_S,
            clock: Callable[[], float] = time.monotonic, assumed_pct: int = rules.ASSUMED_DEMAND_PCT) -> RepairOutcome:
-    base_problems = [v for v in validate(s) if v.code != "room_closed"]
+    """Plan a repair. A seat shortfall the organizer already confirmed is not a reason to refuse (I2): it is
+    named in the explanation, and the planner never puts a moved talk in a room too small for it."""
+    problems = validate(s)
+    base_problems = [v for v in problems if v.code not in ("room_closed", "over_capacity")]
     if base_problems:
         v = base_problems[0]
         raise ValueError(f"the schedule is invalid before the closure ({v.code}): {v.message}")
+    outcome = _repair(s, closures, now, notice_min, max_moves, time_limit_s, clock, assumed_pct)
+    known = tuple(f"Known seat shortfall, confirmed earlier and left as it is: {v.message}."
+                  for v in problems if v.code == "over_capacity")
+    return replace(outcome, explanation=outcome.explanation + known) if known else outcome
+
+
+def _repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min: int, max_moves: int,
+            time_limit_s: float, clock: Callable[[], float], assumed_pct: int) -> RepairOutcome:
     p = _Planner(s, closures, now, notice_min, time_limit_s, clock, assumed_pct)
     displaced = sorted(g for g, x in p.live.items() if not p.room_open(x.room, x))
     if not displaced:
