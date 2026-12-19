@@ -336,6 +336,153 @@ class BrowserE17(unittest.TestCase):
         expect(page.locator("#screen-door")).to_contain_text("R&D")
         page.unroute_all(behavior="ignoreErrors")
 
+    def test_edit_after_preview_hides_publish(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#try-demand").fill("340")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)")
+        expect(page.locator("#publish")).to_be_visible()
+        page.locator("#try-demand").fill("364")
+        expect(page.locator("#publish")).to_be_hidden()
+
+    def test_late_preview_is_dropped(self):
+        import threading
+
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        gate = threading.Event()
+        first = [True]
+
+        def delay_first(route):
+            if route.request.method == "POST" and first[0]:
+                first[0] = False
+                resp = route.fetch()
+                gate.wait(timeout=5)
+                try:
+                    route.fulfill(response=resp)
+                except Exception:
+                    return
+                return
+            if route.request.method == "POST":
+                route.fulfill(status=422, content_type="application/json",
+                              body='{"error":"Second preview failed"}')
+                return
+            route.continue_()
+
+        page.route("**/api/events/*/preview", delay_first)
+        page.locator("#try-demand").fill("340")
+        page.locator("#try-go").click()
+        page.wait_for_timeout(150)
+        page.locator("#try-demand").fill("364")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_contain_text("Second preview failed", timeout=5000)
+        gate.set()
+        page.wait_for_timeout(300)
+        expect(page.locator("#preview-kind")).to_contain_text("Second preview failed")
+        expect(page.locator("#publish")).to_be_hidden()
+        page.unroute_all(behavior="ignoreErrors")
+
+    def test_override_keeps_364(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        for minute in range(21, 27):
+            page.locator("#advance").click()
+            expect(page.locator("#clock")).to_have_text(f"REPLAY 10:{minute}", timeout=10000)
+        page.locator("#try-demand").fill("364")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Needs your decision")
+        page.locator("#override-reason").fill("speaker agreed at the door")
+        page.get_by_role("button", name="Preview again, ignoring the notice rule").click()
+        expect(page.locator("#preview-kind")).to_have_text("Impossible (proven)", timeout=5000)
+
+    def test_switch_event_mid_poll(self):
+        import threading
+
+        srv = self.start()
+        ev1 = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        ev2 = srv.call("GET", "/api/events", operator=True)[1]["events"][1]["id"]
+        ev2_name = srv.call("GET", "/api/events", operator=True)[1]["events"][1]["name"]
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}&event={ev1}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        gate = threading.Event()
+        held = [False]
+
+        def delay_ev1(route):
+            if f"/events/{ev1}/state" in route.request.url and not held[0]:
+                held[0] = True
+                resp = route.fetch()
+                gate.wait(timeout=5)
+                try:
+                    route.fulfill(response=resp)
+                except Exception:
+                    return
+                return
+            route.continue_()
+
+        page.route("**/api/events/*/state", delay_ev1)
+        page.wait_for_timeout(2200)
+        page.locator("#event-switch").select_option(ev2)
+        expect(page.locator("#event-name")).to_have_text(ev2_name, timeout=10000)
+        gate.set()
+        page.wait_for_timeout(400)
+        expect(page.locator("#event-name")).to_have_text(ev2_name)
+        page.unroute_all(behavior="ignoreErrors")
+
+    def test_import_selects_new_event(self):
+        root = Path(__file__).resolve().parents[2] / "wrongdoor" / "static"
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#import-open").click()
+        page.locator("#import-name").fill("Campus Fest")
+        page.locator("#import-file").set_input_files(str(root / "template.csv"))
+        page.locator("#import-rooms").set_input_files(str(root / "template-rooms.csv"))
+        page.get_by_role("button", name="Import").click()
+        expect(page.locator("#event-name")).to_have_text("Campus Fest", timeout=10000)
+        events = srv.call("GET", "/api/events", operator=True)[1]["events"]
+        ev_id = next(e["id"] for e in events if e["name"] == "Campus Fest")
+        self.assertEqual(page.locator("#event-switch").input_value(), ev_id)
+
+    def test_publish_retry_after_lost_response(self):
+        crashing = self.start(fault="after_commit_before_response")
+        page = self.page
+        page.goto(f"http://127.0.0.1:{crashing.port}/desk#k={crashing.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.locator("#try-demand").fill("340")
+        page.locator("#try-go").click()
+        expect(page.locator("#publish")).to_be_visible()
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_contain_text("Not confirmed", timeout=10000)
+        self.assertTrue(crashing.died())
+        again = self.start()
+        self.assertEqual(again.port, crashing.port)
+        expect(page.locator("#lost")).to_be_hidden(timeout=10000)
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_contain_text("update 2", timeout=10000)
+        ev = again.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        state = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
+        self.assertEqual(state["head"], 2)
+
+    def test_popup_blocked_shows_link(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.evaluate("window.open = () => null;")
+        self.row(B).get_by_role("button", name="Print sheet").click()
+        link = page.locator("#preview a, #publish-result a, #links a").first
+        expect(link).to_be_visible(timeout=5000)
+        expect(link).to_have_attribute("href", re.compile(r"^(blob:|/print/)"))
+
 
 if __name__ == "__main__":
     unittest.main()

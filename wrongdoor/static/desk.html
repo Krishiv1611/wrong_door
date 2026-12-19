@@ -10,9 +10,11 @@
 <div id="lost" class="banner banner-lost" role="alert" hidden></div>
 <header class="desk-head">
   <h1>WRONG DOOR · <span id="event-name">…</span></h1>
+  <span id="event-mode" class="mode-badge"></span>
   <p id="scenario" class="desk-scenario"></p>
   <p class="desk-clock"><span id="clock"></span> <button type="button" id="advance">Advance 1 min ▸</button></p>
   <label class="desk-events">Event <select id="event-switch"></select></label>
+  <button type="button" id="go-live" hidden>Go live…</button>
 </header>
 <main class="desk-main">
   <section aria-labelledby="doors-h" class="panel">
@@ -57,8 +59,15 @@
       <label>Schedule (.xml or .csv) <input id="import-file" type="file" accept=".xml,.csv,text/csv" required></label>
       <label>Rooms and seats (optional .csv) <input id="import-rooms" type="file" accept=".csv,text/csv"></label>
       <label>Event's UTC offset, for a CSV (e.g. +01:00) <input id="import-offset" maxlength="9" placeholder="this computer's"></label>
+      <label id="import-partial-wrap" hidden><input type="checkbox" id="import-accept-partial"> Accept partial import (skip rejected rows)</label>
       <button type="submit">Import</button>
       <div id="import-summary" role="status"></div>
+    </form>
+    <form id="go-live-form" class="panel-form" hidden>
+      <p>Create a fresh live event from this rehearsal. No old paired screens, sheets or codes carry over.</p>
+      <label>Type the exact event name to confirm <input id="go-live-name" maxlength="120" required></label>
+      <button type="submit">Create live event</button>
+      <p id="go-live-result" role="status"></p>
     </form>
     <form id="reimport-form" class="panel-form" hidden>
       <p>Changed the schedule in pretalx or your spreadsheet? Load the newer export: every move, retime,
@@ -67,6 +76,8 @@
       <label><input type="checkbox" id="reimport-confirm"> I accept any seat warning</label>
       <button type="submit">Compare with what is published</button>
       <div id="reimport-summary" role="status"></div>
+      <div id="reimport-diff"></div>
+      <label id="reimport-ack-wrap" hidden><input type="checkbox" id="reimport-ack"> I reviewed these changes</label>
     </form>
     <form id="pair-form" class="panel-form" hidden>
       <label>For <select id="pair-role"><option value="door">a door sign</option><option value="volunteer">a volunteer</option></select></label>
@@ -80,6 +91,7 @@
       <label>Event name <input id="set-name" maxlength="120"></label>
       <label>Notice (minutes) <input id="set-notice" type="number" min="0" max="120"></label>
       <label>Assumed demand (% of room) <input id="set-pct" type="number" min="10" max="100"></label>
+      <label>Public link URL for printed sheets (optional) <input id="set-public-url" type="url" placeholder="https://example.org"></label>
       <label id="rooms-confirm-wrap" hidden><input type="checkbox" id="rooms-confirm"> I accept the seat warning</label>
       <button type="submit">Save rooms and settings</button>
       <p id="rooms-result" role="status"></p>
@@ -129,6 +141,7 @@
       <p class="note">A preview changes no public sign.</p>
       <button type="button" id="publish" hidden>Publish this change</button>
       <p id="publish-result" role="status"></p>
+      <div id="links" role="status"></div>
     </section>
     <section id="held" class="panel-form" hidden>
       <h3>On hold</h3>

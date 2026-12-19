@@ -40,6 +40,7 @@ STATIC_FILES: Dict[str, str] = {
     "/static/volunteer.js": "volunteer.js",
     "/static/drill.js": "drill.js",
     "/static/request-key.js": "request-key.js",
+    "/static/desk-state.js": "desk-state.js",
 }
 CONTENT_TYPES = {
     ".csv": "text/csv; charset=utf-8",
@@ -365,6 +366,7 @@ def _state(app: "App", req: Request) -> Response:
         incident = delivery.incident_state(app.store, ev, mono, conn=conn)
         screen_kinds = delivery.binding_kinds(app.store, ev, conn=conn)
         site_status = _site_status(app, ev, head.number, conn=conn)
+        public_base_url = app.store.get_setting(f"{ev}:public_base_url", conn=conn) or ""
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         card = views.door_card(revs, room_id, 1, now.date(), now=now)
@@ -396,7 +398,7 @@ def _state(app: "App", req: Request) -> Response:
             {"room": c.room, "start": c.start.isoformat(), "end": c.end.isoformat()} for c in head.closures],
         "doors": doors, "sessions": sessions, "closed": incident.closed, "actions": list(incident.actions),
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
-        "settings": {"notice_min": notice_min, "assumed_demand_pct": assumed_pct},
+        "settings": {"notice_min": notice_min, "assumed_demand_pct": assumed_pct, "public_base_url": public_base_url},
         "static_site": site_status,
         "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
                   for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
