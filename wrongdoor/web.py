@@ -16,7 +16,7 @@ import traceback
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Deque, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 
@@ -222,35 +222,42 @@ class App:
             self.slots.release()
 
     def _dispatch(self, handler: "Handler", method: str) -> Response:
-        host = handler.headers.get("Host", "")
-        if host not in self.allowed_hosts:
-            return Response(421, b"", "text/plain")
-        split = urlsplit(handler.path)
-        path = split.path
-        route, params_or_methods = self.match(method, path)
+        """Socket side only: refuse an oversized body without reading it, then hand the request to dispatch."""
+        route, _ = self.match(method, urlsplit(handler.path).path)
         try:
             length = int(handler.headers.get("Content-Length") or 0)
         except ValueError:
             return json_response(400, {"error": "Bad Content-Length."})
-        cap = route.max_body if route else rules.JSON_CAP
-        if length > cap:
+        if handler.headers.get("Host", "") in self.allowed_hosts and length > (route.max_body if route else
+                                                                               rules.JSON_CAP):
             _drain(handler.rfile, length)
             handler.close_connection = True
             resp = json_response(413, {"error": "Request too large."})
             resp.headers["Connection"] = "close"
             return resp
         body = handler.rfile.read(length) if length > 0 else b""
+        return self.dispatch(method, handler.path, dict(handler.headers.items()), body, handler.client_address[0])
+
+    def dispatch(self, method: str, target: str, headers: Mapping[str, str], body: bytes,
+                 client_ip: str) -> Response:
+        """Answer one request with no socket: the HTTP server and the in-browser demo both come through here."""
+        lower = {k.lower(): v for k, v in headers.items()}
+        if lower.get("host", "") not in self.allowed_hosts:
+            return Response(421, b"", "text/plain")
+        split = urlsplit(target)
+        path = split.path
+        route, params_or_methods = self.match(method, path)
+        if len(body) > (route.max_body if route else rules.JSON_CAP):
+            return json_response(413, {"error": "Request too large."})
         if path.startswith("/static/"):
             return self._static(path) if method == "GET" else json_response(405, {"error": "Method not allowed."})
         if route is None:
             if params_or_methods:
                 return json_response(405, {"error": "Method not allowed."})
             return json_response(404, {"error": "Not found."})
-        req = Request(
-            method=method, path=path, params=params_or_methods,
-            query={k: v[-1] for k, v in parse_qs(split.query).items()},
-            headers={k.lower(): v for k, v in handler.headers.items()},
-            body=body, client_ip=handler.client_address[0])
+        req = Request(method=method, path=path, params=params_or_methods,
+                      query={k: v[-1] for k, v in parse_qs(split.query).items()}, headers=lower, body=body,
+                      client_ip=client_ip)
         try:
             self.check_auth(route, req)
             return route.handler(self, req)
@@ -323,6 +330,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:  # noqa: N802
         self.server.app.handle(self, "PUT")
+
+    def do_DELETE(self) -> None:  # noqa: N802 - answered 405 in JSON like any other wrong method
+        self.server.app.handle(self, "DELETE")
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self.server.app.handle(self, "PATCH")
 
     def log_message(self, fmt: str, *args: Any) -> None:
         pass
