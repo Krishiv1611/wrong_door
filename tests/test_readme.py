@@ -95,6 +95,16 @@ class HeroTests(unittest.TestCase):
 
 
 class DesignDocTests(unittest.TestCase):
+    def test_design_core_counts_are_current(self):
+        """R3: the reading table's line counts stay within 10% of the files, and its tests exist."""
+        text = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
+        rows = re.findall(r"^\| \[`([^`]+)`\]\([^)]+\) \| (\d+) \| [^|]+ \| `([^`]+)::(\w+)` \|$", text, re.M)
+        self.assertEqual(len(rows), 7, rows)
+        for path, stated, test_file, test_name in rows:
+            actual = len((ROOT / path).read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(abs(actual - int(stated)), max(5, actual // 10), f"{path}: {stated} vs {actual}")
+            self.assertIn(f"def {test_name}(", (ROOT / test_file).read_text(encoding="utf-8"), test_name)
+
     def test_design_links_resolve(self):
         import re
         root = Path(__file__).resolve().parents[1]
