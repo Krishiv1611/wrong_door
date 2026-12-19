@@ -18,3 +18,6 @@ __pycache__/
 # Release build and Pages staging output
 /dist/
 /_pages/
+# Local tool state (never published)
+/.superpowers/
+/.ruff_cache/

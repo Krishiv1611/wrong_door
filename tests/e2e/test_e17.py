@@ -631,6 +631,20 @@ class BrowserE17(unittest.TestCase):
             expect(page.locator("#lose-open")).to_be_in_viewport()
             expect(page.locator("#drill-title")).to_be_in_viewport()
 
+    def test_outcome_label_is_honest(self):
+        """A7: 'proven' only for what was proven; an interrupted tie search says so."""
+        srv = self.start()
+        self.page.goto(f"http://127.0.0.1:{srv.port}/sign")
+        labels = self.page.evaluate("""async () => {
+            const m = await import("/static/outcome-words.js");
+            return [m.outcomeLabel({kind: "plan_minimal", tie_break_checked: true}),
+                    m.outcomeLabel({kind: "plan_minimal", tie_break_checked: false}),
+                    m.outcomeLabel({kind: "needs_seats"})];
+        }""")
+        self.assertEqual(labels, ["Fewest moves (proven)",
+                                  "Fewest moves (proven) · best seat margin not checked in time",
+                                  "Enter missing seats"])
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()

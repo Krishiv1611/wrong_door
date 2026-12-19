@@ -1,4 +1,5 @@
 // The organizer's desk. Shows decisions made by the server; decides nothing itself.
+import { outcomeLabel } from "/static/outcome-words.js";
 import { intentKey, requestKey } from "/static/request-key.js";
 import { begin, invalidate, isCurrent } from "/static/desk-state.js";
 
@@ -110,19 +111,6 @@ function screenWords(s) {
   }
 }
 
-const OUTCOME_WORDS = {
-  plan_minimal: "Fewest moves (proven)",
-  plan_unproven: "A valid plan (fewest moves not proven)",
-  no_plan_within_k: "No plan within the move limit",
-  impossible: "Impossible (proven)",
-  inconclusive: "The search ran out of time",
-  needs_decision: "Needs your decision",
-  needs_confirmation: "Seat warning: confirm to publish",
-  needs_seats: "Enter missing seats",
-  unchanged: "No changes",
-  manual: "Ready to publish",
-  restore: "Restore an earlier update",
-};
 
 function shortTitle(title) {
   if (!title) { return ""; }
@@ -452,7 +440,7 @@ function renderPreview(p, diffHash = null) {
   renderDemands(p);
   const o = p.outcome;
   $("preview").hidden = false;
-  $("preview-kind").textContent = OUTCOME_WORDS[o.kind] || o.kind;
+  $("preview-kind").textContent = outcomeLabel(o);
   const affectedMap = new Map((p.affected || []).map((a) => [a.guid, a.demand]));
   const roomsMap = new Map((state.rooms || []).map((r) => [r.id, r.seats]));
   $("preview-moves").replaceChildren(...o.moves.map((m) => {

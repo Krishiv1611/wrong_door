@@ -27,7 +27,9 @@ def shown(value):
 def lookup(section, path):
     data = json.loads((ROOT / "evidence" / f"{section}.json").read_text(encoding="utf-8"))
     for part in path.split("."):
-        data = data[int(part)] if isinstance(data, list) else data[part]
+        # 'len' counts a list (e.g. details.variable_cases.len); a number indexes it.
+        data = len(data) if part == "len" and isinstance(data, list) else (
+            data[int(part)] if isinstance(data, list) else data[part])
     return data
 
 

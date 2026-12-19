@@ -35,9 +35,9 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "unit": ["tests.test_entrypoint", "tests.test_hygiene", "tests.test_rules", "tests.test_schedule",
              "tests.test_fixtures", "tests.test_store", "tests.test_repair", "tests.test_casebook",
              "tests.test_views", "tests.test_delivery", "tests.test_publish", "tests.test_web",
-             "tests.test_http_integration", "tests.test_manual_changes", "tests.test_formats", "tests.test_reimport",
-             "tests.test_static_site", "tests.test_review_fixes", "tests.test_leftovers", "tests.test_hardening",
-             "tests.test_readme"],
+             "tests.test_http_integration", "tests.test_manual_changes", "tests.test_formats",
+             "tests.test_reimport", "tests.test_static_site", "tests.test_review_fixes", "tests.test_leftovers",
+             "tests.test_hardening", "tests.test_repo_hygiene", "tests.test_readme"],
     "history": ["tests.test_history", "tests.test_benchmark"],
     "roundtrip": ["tests.test_formats.RoundTripTests"],
     "api_doc": ["tests.test_api_doc"],
@@ -45,7 +45,7 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "differential": ["tests.test_repair_differential"],
     "drills": ["tests.test_drills"],
     "e17_http": ["tests.test_e17_http"],
-    "security": ["tests.test_security"],
+    "security": ["tests.test_security", "tests.test_hostile_http"],
     "wording": ["tests.test_desk"],
     "sequences": ["tests.test_sequences"],
 }
@@ -313,6 +313,7 @@ def _sweep(full: bool) -> SectionResult:
     details = {"denominator": res.denominator, "outcomes": res.outcomes, "moves_hist": res.moves_hist,
                "p50_s": res.p50_s, "p95_s": res.p95_s, "max_s": res.max_s, "invalid_plans": res.invalid_plans,
                "nondeterministic": list(res.nondeterministic), "variable_cases": list(res.variable_cases),
+               "variable_count": len(res.variable_cases),
                "scope": "all cases" if full else "10-case sample",
                "simulated": "closures and demand are simulated on the real schedule"}
     first = f"{res.invalid_plans} plans failed validate" if res.invalid_plans else None

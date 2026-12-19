@@ -132,5 +132,19 @@ class A5DoctypeTests(unittest.TestCase):
         self.assertIn("DOCTYPE", " ".join(e.message for e in res.errors))
 
 
+class A7HonestLabelTests(unittest.TestCase):
+    """A7: the sweep's boundary cases are counted and claimed next to the 455-closure result."""
+
+    def test_variable_count_in_sweep_evidence(self):
+        import inspect
+
+        from wrongdoor import verify
+        self.assertTrue('"variable_count"' in inspect.getsource(verify), "verify must record variable_count")
+
+    def test_variable_count_claimed_in_readme(self):
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+        self.assertIn("<!-- claim:sweep#details.variable_cases.len -->", readme)
+
+
 if __name__ == "__main__":
     unittest.main()

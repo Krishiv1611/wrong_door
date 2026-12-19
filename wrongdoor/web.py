@@ -41,6 +41,7 @@ STATIC_FILES: Dict[str, str] = {
     "/static/drill.js": "drill.js",
     "/static/request-key.js": "request-key.js",
     "/static/desk-state.js": "desk-state.js",
+    "/static/outcome-words.js": "outcome-words.js",
 }
 CONTENT_TYPES = {
     ".csv": "text/csv; charset=utf-8",
