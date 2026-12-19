@@ -283,7 +283,8 @@ class BrowserE17(unittest.TestCase):
         ev = store.create_event("rehearsal", Schedule(rooms, sessions),
                                 datetime(2025, 2, 1, 9, 30, tzinfo=tz), name="HTTP Test")
         ticket = delivery.create_sheet(store, ev, "A+B", 1, 0.0)
-        code_pair = delivery.create_pairing_code(store, ev, "volunteer", None)
+        # The server issues codes: a code dies with the process that made it (A4), so ask the server for one.
+        code_pair = srv.call("POST", f"/api/events/{ev}/pairing-code", {"role": "volunteer"}, operator=True)[1]["code"]
         origin = f"http://127.0.0.1:{srv.port}"
 
         def proxy(route):
@@ -847,19 +848,15 @@ class BrowserE17(unittest.TestCase):
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
         expect(page.locator("#lose-open")).to_be_visible(timeout=15000)
-        page.locator("#lose-open").focus()
-        page.keyboard.press("Enter")
+        # locator.press focuses and presses in one step, so a desk poll in between cannot steal focus.
+        page.locator("#lose-open").press("Enter")
         expect(page.locator("#lose-form")).to_be_visible()
-        page.locator("#lose-form button[type='submit']").focus()
-        page.keyboard.press("Enter")
-        expect(page.locator("#publish")).to_be_visible(timeout=5000)
-        page.locator("#publish").focus()
-        page.keyboard.press("Enter")
-        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=5000)
-        btn = self.row(B).get_by_role("button", name="Print sheet")
-        btn.focus()
+        page.locator("#lose-form button[type='submit']").press("Enter")
+        expect(page.locator("#publish")).to_be_visible(timeout=15000)
+        page.locator("#publish").press("Enter")
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=15000)
         with page.expect_popup():
-            page.keyboard.press("Enter")
+            self.row(B).get_by_role("button", name="Print sheet").press("Enter")
 
     def test_focus_survives_two_polls(self):
         srv = self.start()
