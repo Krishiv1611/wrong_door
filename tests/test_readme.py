@@ -94,6 +94,31 @@ class HeroTests(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / "img" / "hero.svg").is_file())
 
 
+class FirstScreenTests(unittest.TestCase):
+    def test_first_screen_links(self):
+        """R1: lines 1-15 lead with Try it in your browser, the moment link, and python -m wrongdoor."""
+        lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[:15]
+        head = "\n".join(lines)
+        self.assertIn("Try it in your browser", head)
+        self.assertIn("https://krishiv1611.github.io/wrong_door/live/", head)
+        self.assertIn("Take the old sheet down", head)
+        self.assertIn("https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up", head)
+        self.assertIn("python -m wrongdoor", head)
+
+    @unittest.skip("optional: no video yet")
+    def test_first_screen_video_link(self):
+        """R1/H1: add the video URL to README lines 1-15 once H1 exists."""
+        head = "\n".join((ROOT / "README.md").read_text(encoding="utf-8").splitlines()[:15])
+        self.assertRegex(head, r"https?://\S*(youtube|youtu\.be|vimeo|loom)")
+
+    def test_live_link_points_at_live(self):
+        """R1: the 'Try it in your browser' link points at /wrong_door/live/."""
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        m = re.search(r"\[Try it in your browser\]\(([^)]+)\)", text)
+        self.assertIsNotNone(m, "missing 'Try it in your browser' link")
+        self.assertTrue(m.group(1).endswith("/wrong_door/live/"), m.group(1))
+
+
 class DesignDocTests(unittest.TestCase):
     def test_design_core_counts_are_current(self):
         """R3: the reading table's line counts stay within 10% of the files, and its tests exist."""

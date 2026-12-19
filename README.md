@@ -2,7 +2,7 @@
 
 ![At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door](docs/img/hero.svg)
 
-**[Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up)**
+**[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · **Run it locally:** `python -m wrongdoor`
 
 **Code Olympics Winter 2026 · Endurance lane** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
 

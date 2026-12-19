@@ -16,6 +16,14 @@ Loading a newer export preserves talks the desk cancelled and talks the desk add
 
 Wall tiles bind doors **only** in `simulated-incident` and `teaching` sandbox events. On `rehearsal`, `live`, and `historical-real` events the wall endpoint is read-only and cannot report or close an incident.
 
+## Live browser demo
+
+- **Browser coverage:** Tested in Chromium and Firefox (`tests.e2e.test_live`); WebKit/Safari has not yet been tested (awaiting approval to install Playwright WebKit locally).
+- **Download size:** First visit fetches Pyodide 314.0.8 core and stdlib (about 7 MB compressed; 13.5 MB raw) plus four prebuilt moment databases (`start`, `after-publish`, `old-sheet-up`, `closed`, 5.1 MB raw total) and `wrongdoor.zip`, cached by the service worker for offline reuse.
+- **Storage:** All data stays in this browser (IndexedDB); nothing is sent to a server. Clearing site data or clicking **Reset** removes the sandbox state.
+- **Restart and offline tests:** Automated tests that force a service-worker restart or load offline after shutdown (`test_live_state_survives_worker_restart`, `test_live_reset_restores_sandbox`, `test_live_works_offline_after_first_load`) require Chromium's DevTools protocol (`ServiceWorker.stopAllWorkers`) and are skipped on Firefox.
+- **Single-browser scope:** The in-browser demo runs in a module service worker inside one browser profile; pairing a separate phone over Wi-Fi requires running `python -m wrongdoor --lan` locally.
+
 ## Time zones
 
 One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` or default to the laptop's offset). Daylight-saving transitions in the middle of a single event are not handled.
