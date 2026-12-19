@@ -784,6 +784,16 @@ def _wall(app: "App", req: Request) -> Response:
     return json_response(200, {"event": ev, "doors": doors, "read_only": False})
 
 
+def _policy(app: "App", req: Request) -> Response:
+    """Timing rules shared by the server and every sign client."""
+    return json_response(200, {
+        "poll_s": rules.POLL_S,
+        "hide_after_s": rules.HIDE_AFTER_S,
+        "receipt_window_s": rules.RECEIPT_WINDOW_S,
+        "no_contact_s": rules.NO_CONTACT_S,
+    })
+
+
 ROUTES: List[Route] = [
     Route("GET", "/api/health", _health, "public", True),
     Route("GET", "/sign", _page("sign.html"), "public", True),
@@ -827,6 +837,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
     Route("GET", "/api/doors/{event}/{door}/preview", _door_preview, "operator", False),
+    Route("GET", "/api/policy", _policy, "public", True),
 ]
 
 

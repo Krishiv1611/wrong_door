@@ -25,7 +25,7 @@ from wrongdoor.store import Store, utc_now
 
 CHECK_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0, O, 1, I or L
 CHECK_LENGTH = 4
-SCREEN_KINDS = ("current", "behind", "no_contact", "waiting", "unassigned", "unknown_since_restart")
+SCREEN_KINDS = ("current", "quiet", "behind", "no_contact", "waiting", "unassigned", "unknown_since_restart")
 WALL_EVENT_KINDS = ("simulated-incident", "teaching")
 
 _EPOCH = secrets.token_hex(8)
@@ -233,8 +233,9 @@ def _screen_status(conn: Any, event_id: str, door: str, current_door_rev: int, m
     age = mono - row["issued_mono"]
     if age > rules.NO_CONTACT_S:
         return ScreenStatus("no_contact", row["door_rev"], age)
-    kind = "current" if row["door_rev"] == current_door_rev else "behind"
-    return ScreenStatus(kind, row["door_rev"], age)
+    if row["door_rev"] == current_door_rev:
+        return ScreenStatus("quiet" if age > rules.HIDE_AFTER_S else "current", row["door_rev"], age)
+    return ScreenStatus("behind", row["door_rev"], age)
 
 
 # ---------------------------------------------------------------- volunteers

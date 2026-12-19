@@ -138,6 +138,21 @@ class DeliveryTests(unittest.TestCase):
         self.assertTrue(state.doors["UB5.132"].paper.stale_sheets)
         self.assertFalse(state.closed)
 
+    def test_display_lapses_after_hide_deadline(self):
+        issued = self.issue(100.0)
+        self.assertEqual(self.receipt(issued, 100.5), "counted")
+        at_79 = delivery.incident_state(self.store, self.event, 107.9).doors[B]
+        self.assertEqual(at_79.screen.kind, "current")
+        self.assertTrue(at_79.display)
+        at_81 = delivery.incident_state(self.store, self.event, 108.1).doors[B]
+        self.assertEqual(at_81.screen.kind, "quiet")
+        self.assertFalse(at_81.display)
+        late = self.issue(200.0)
+        self.assertEqual(self.receipt(late, 210.1), "late")
+        at_301 = delivery.incident_state(self.store, self.event, 130.1).doors[B]
+        self.assertEqual(at_301.screen.kind, "no_contact")
+        self.assertFalse(at_301.display)
+
 
 if __name__ == "__main__":
     unittest.main()

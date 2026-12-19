@@ -23,6 +23,22 @@ class RulesTests(unittest.TestCase):
             hits += [f"{path.name}: {p}" for p in LITERALS if re.search(p, text)]
         self.assertEqual(hits, [])
 
+    def test_policy_route_matches_rules(self):
+        from tests.webtest import LiveServer
+
+        live = LiveServer()
+        try:
+            status, body = live.json("GET", "/api/policy")
+            self.assertEqual(status, 200)
+            self.assertEqual(body, {
+                "poll_s": rules.POLL_S,
+                "hide_after_s": rules.HIDE_AFTER_S,
+                "receipt_window_s": rules.RECEIPT_WINDOW_S,
+                "no_contact_s": rules.NO_CONTACT_S,
+            })
+        finally:
+            live.close()
+
 
 if __name__ == "__main__":
     unittest.main()

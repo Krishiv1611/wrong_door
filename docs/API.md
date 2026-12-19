@@ -36,6 +36,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
+| `GET` | `/api/policy` | public | yes | Timing rules shared by the server and every sign client |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen covered or switched off |
 | `POST` | `/api/vol/{event}/sheet` | volunteer | yes | A volunteer reports a sheet up or down, with its code |
 | `GET` | `/api/vol/{event}/tasks` | volunteer | yes | What volunteers need to do at the doors |
