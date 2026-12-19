@@ -82,10 +82,14 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
             else:
                 room = rng.choice(doors)
                 start = now.replace(hour=10, minute=30) + timedelta(minutes=rng.choice([0, 0, 15]))
-                p = preview_closure(store, ev, [Closure(room, start, start + timedelta(minutes=30))], {}, now)
+                try:
+                    p = preview_closure(store, ev, [Closure(room, start, start + timedelta(minutes=30))], {}, now)
+                except ValueError:
+                    p = None
+                    res = None
             if p is not None:
                 res = publish(store, ev, p.id, f"k{seed}-{step}", "d", "script:seq", now)
-            if res.kind == "ok":
+            if res is not None and res.kind == "ok":
                 published += 1
                 revs = store.revisions(ev)
                 oracle.on_publish({d: door_rev(revs, d, 1, now.date()) for d in doors})

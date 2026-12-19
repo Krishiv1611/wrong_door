@@ -63,6 +63,7 @@ function localHHMM(ms) {
   return new Date(ms + offset * 60000).toISOString().slice(11, 16);
 }
 
+// Retry intervals only before /api/policy responds; once loaded, every timing value comes from /api/policy.
 function hideAfterMs() { return (policy ? policy.hide_after_s : 8) * 1000; }
 function pollMs() { return (policy ? policy.poll_s : 2) * 1000; }
 
