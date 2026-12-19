@@ -50,10 +50,8 @@ class SecurityTests(unittest.TestCase):
         text = "\n".join(pages) + "\n".join(self.live.app.log_lines)
         self.assertEqual([s for s in secrets if s in text], [])
 
-    def test_D06_request_fuzz(self):
-        n = 10_000 if os.environ.get("WRONGDOOR_FULL") == "1" else 300
+    def _run_fuzz(self, live, ev, n):
         rng = random.Random(6)
-        ev = self.event
         paths = ["/api/health", f"/api/events/{ev}/preview", f"/api/events/{ev}/publish", f"/api/events/{ev}/state",
                  f"/api/events/{ev}/hold", f"/api/doors/{ev}/UD2.120/card", f"/api/doors/{ev}/UD2.120/receipt",
                  f"/api/vol/{ev}/sheet", f"/api/events/{ev}/sheets", "/find", "/t/x", f"/print/{ev}/S-X-1-01",
@@ -61,7 +59,7 @@ class SecurityTests(unittest.TestCase):
         bodies = [None, {}, {"closures": "x"}, {"closures": [{"room": 1}]}, {"demands": {"x": "y"}},
                   {"preview_id": "nope", "idem_key": 5}, {"advance_minutes": "lots"}, [1, 2], "str", 12,
                   {"closures": [{"room": A, "start": "bad", "end": "worse"}]}, {"door": None}]
-        hdr = self.live.operator_headers()
+        hdr = live.operator_headers()
         statuses = {}
         for i in range(n):
             method = rng.choice(["GET", "POST"])
@@ -69,10 +67,30 @@ class SecurityTests(unittest.TestCase):
             body = rng.choice(bodies)
             headers = hdr if rng.random() < 0.7 else {}
             raw = rng.choice([None, b"{not json", b"\xff\xfe"]) if rng.random() < 0.1 else None
-            status, _, _ = self.live.request(method, path, None if raw else body, headers=headers, raw=raw)
+            try:
+                status, _, _ = live.request(method, path, None if raw else body, headers=headers, raw=raw, timeout=10)
+            except OSError as exc:
+                self.fail(f"fuzz request {i} ({method} {path}) failed: {exc!r}")
             statuses[status] = statuses.get(status, 0) + 1
         self.assertNotIn(500, statuses, statuses)
-        self.assertEqual(check_invariants(self.live.store, ev), [])
+        self.assertEqual(check_invariants(live.store, ev), [])
+
+    def test_D06_request_fuzz(self):
+        n = 10_000 if os.environ.get("WRONGDOOR_FULL") == "1" else 300
+        self._run_fuzz(self.live, self.event, n)
+
+    def test_fuzz_after_load_is_stable(self):
+        from wrongdoor.verify import _load_check
+        sample, now = load_sample()
+        for round_idx in range(3):
+            load_res = _load_check(5.0)
+            self.assertEqual(load_res.details["errors"], 0, f"round {round_idx}: {load_res.first_failure}")
+            live = LiveServer()
+            try:
+                ev = live.store.create_event("simulated-incident", sample, now)
+                self._run_fuzz(live, ev, 1_000)
+            finally:
+                live.close()
 
     def test_D09_no_outbound_connections(self):
         seen = []
