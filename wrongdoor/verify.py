@@ -49,9 +49,10 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "wording": ["tests.test_desk"],
     "sequences": ["tests.test_sequences"],
     "audit": ["tests.test_audit_db"],
+    "sabotage": ["tests.test_mutations"],
 }
 DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "sweep",
-                    "roundtrip", "api_doc", "chain", "audit", "load", "security", "wording"]
+                    "roundtrip", "api_doc", "chain", "audit", "sabotage", "load", "security", "wording"]
 SEPARATE = ("tests.test_verify", "tests.test_claims", "tests.test_soak", "tests.test_sweep",
             "tests.test_release", "tests.test_pages")
 SIMULATED_SECTIONS = ("load", "sequences", "drills", "e17_http", "sweep")
