@@ -38,7 +38,7 @@ SECTION_TESTS: Dict[str, List[str]] = {
              "tests.test_http_integration", "tests.test_manual_changes", "tests.test_formats",
              "tests.test_reimport", "tests.test_static_site", "tests.test_review_fixes", "tests.test_leftovers",
              "tests.test_hardening", "tests.test_repo_hygiene", "tests.test_own_plan", "tests.test_naive_board",
-             "tests.test_what_would_help", "tests.test_readme"],
+             "tests.test_what_would_help", "tests.test_check_plan", "tests.test_baselines", "tests.test_readme"],
     "history": ["tests.test_history", "tests.test_benchmark"],
     "roundtrip": ["tests.test_formats.RoundTripTests"],
     "api_doc": ["tests.test_api_doc"],
@@ -312,16 +312,41 @@ def _sweep(full: bool) -> SectionResult:
     from wrongdoor.sweep import run_sweep
 
     began = time.monotonic()
-    res = run_sweep(load_schedule("A"), date(2025, 2, 1), reps=3 if full else 1, sample=None if full else 10)
+    schedule = load_schedule("A")
+    res = run_sweep(schedule, date(2025, 2, 1), reps=3 if full else 1, sample=None if full else 10,
+                    collect_plans=True)
+    replan, doc = _replan(schedule, res)
     details = {"denominator": res.denominator, "outcomes": res.outcomes, "moves_hist": res.moves_hist,
                "p50_s": res.p50_s, "p95_s": res.p95_s, "max_s": res.max_s, "invalid_plans": res.invalid_plans,
                "nondeterministic": list(res.nondeterministic), "variable_cases": list(res.variable_cases),
                "variable_count": len(res.variable_cases),
+               "replan": replan, "baselines": res.baselines, "_plans_doc": doc,
                "scope": "all cases" if full else "10-case sample",
                "simulated": "closures and demand are simulated on the real schedule"}
-    first = f"{res.invalid_plans} plans failed validate" if res.invalid_plans else None
-    return SectionResult("sweep", res.denominator, res.denominator - res.invalid_plans, res.invalid_plans, 0, 0,
+    bad = res.invalid_plans + (0 if replan.get("ok", True) else 1)
+    first = (f"{res.invalid_plans} plans failed validate" if res.invalid_plans
+             else None if replan.get("ok", True) else "independent re-prover: " + replan.get("first_problem", "failed"))
+    return SectionResult("sweep", res.denominator, res.denominator - bad, bad, 0, 0,
                          time.monotonic() - began, first, 0, details)
+
+
+def _replan(schedule: Any, res: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """P2.2: hand every plan to tools/check_plan.py, which shares no code with the planner."""
+    import importlib.util
+
+    from wrongdoor.sweep import plans_document
+
+    doc = plans_document({"A": schedule}, res.plans)
+    tool = ROOT / "tools" / "check_plan.py"
+    if not tool.is_file():
+        return {"ok": True, "unsupported": "tools/check_plan.py is not in this copy"}, doc
+    spec = importlib.util.spec_from_file_location("wrongdoor_independent_replan", tool)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    code, lines, summary = module.check(doc)
+    if code != 0:
+        summary["first_problem"] = next((ln for ln in lines if ln.startswith(("INVALID", "NOT MINIMAL"))), lines[0])
+    return summary, doc
 
 
 def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, quick: bool = False,
@@ -385,6 +410,13 @@ def print_report(report: VerifyReport, g: GitState) -> None:
             d = s.details
             print(f"    sweep ({d['scope']}): {d['outcomes']}, moves {d['moves_hist']}, "
                   f"p50 {d['p50_s']} s, p95 {d['p95_s']} s, max {d['max_s']} s, invalid plans {d['invalid_plans']}")
+            r, b = d.get("replan") or {}, d.get("baselines") or {}
+            if "valid" in r:
+                print(f"    independent re-prover: valid {r['valid']}/{r['plans']}, minimality re-proved "
+                      f"{r['reproved']}/{r['proven_minimal']} ({r['beyond_bound']} beyond its 3-move bound)")
+            if b:
+                print("    plans found: " + ", ".join(f"{k} {v['plans']}" for k, v in b.items())
+                      + f" (of {d['denominator']} closures)")
         if s.name == "benchmark" and s.details:
             for system, c in s.details["counts"].items():
                 amb = f", ambiguous {c['ambiguous']}" if c.get("ambiguous") else ""
@@ -411,6 +443,11 @@ def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = 
     rec_argv = list(argv) if argv is not None else list(sys.argv)
     tree_changed = (b.commit != g.commit) or (b.dirty != g.dirty)
     for s in report.sections:
+        plans_doc = s.details.pop("_plans_doc", None) if s.details else None
+        if plans_doc is not None:  # the input tools/check_plan.py re-checks: python tools/check_plan.py <file>
+            plans_path = out_dir / "sweep_plans.json"
+            plans_path.write_text(json.dumps(plans_doc, sort_keys=True) + "\n", encoding="utf-8")
+            paths.append(plans_path)
         data = {"section": s.name, "commit": g.commit, "dirty": g.dirty, "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version, "os": f"{platform.system()} {platform.release()}",
                 "date_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
