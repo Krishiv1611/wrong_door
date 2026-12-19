@@ -23,7 +23,7 @@ from wrongdoor.schedule import canonical_room, validate
 REQUIRED = ("date", "start", "end", "room", "title")
 OPTIONAL = ("track", "id", "seats_needed")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$")
 
 
 def _decode(data: bytes, name: str) -> Tuple[Optional[str], Optional[ParseResult]]:
@@ -114,8 +114,10 @@ def parse_csv(data: bytes, rooms_csv: Optional[bytes], utc_offset: Optional[time
         except ValueError:
             reject("date", "That date does not exist.")
             continue
-        start = day.replace(hour=int(times["start"].group(1)), minute=int(times["start"].group(2)), tzinfo=tz)
-        end = day.replace(hour=int(times["end"].group(1)), minute=int(times["end"].group(2)), tzinfo=tz)
+        start = day.replace(hour=int(times["start"].group(1)), minute=int(times["start"].group(2)),
+                            second=int(times["start"].group(3) or 0), tzinfo=tz)
+        end = day.replace(hour=int(times["end"].group(1)), minute=int(times["end"].group(2)),
+                          second=int(times["end"].group(3) or 0), tzinfo=tz)
         if end <= start:
             reject("end", "The end must be after the start.")
             continue

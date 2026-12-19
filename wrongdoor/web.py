@@ -732,9 +732,10 @@ def _import(app: "App", req: Request) -> Response:
         out["needs_accept_partial"] = True
         return json_response(422, out)
     schedule = res.schedule
+    room_errors: List[Any] = []
     if is_xml and rooms:  # seats for a schedule.xml come from the rooms CSV too
         from wrongdoor.formats.csvtemplate import _rooms
-        extra, _ = _rooms(rooms)
+        extra, room_errors = _rooms(rooms)
         merged = dict(schedule.rooms)
         for rid, r in extra.items():
             if rid in merged:
@@ -750,6 +751,8 @@ def _import(app: "App", req: Request) -> Response:
     else:
         ev = app.store.create_event("rehearsal", schedule, first.start - timedelta(minutes=30), name=name)
     out = _summary_json(res)
+    if room_errors:
+        out["errors"].extend({"where": e.where, "message": e.message} for e in room_errors)
     out["summary"]["unknown_seat_rooms"] = sorted(r for r, x in schedule.rooms.items() if x.seats is None)
     out["summary"]["utc_offset"] = _offset_text(first.start) if first else None
     out["event_id"] = ev

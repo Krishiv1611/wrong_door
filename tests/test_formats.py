@@ -53,6 +53,39 @@ class FrabTests(unittest.TestCase):
         self.assertEqual(s.sessions["g-iceberg"].end, t("12:00"))
         self.assertEqual((res.summary.rows_read, res.summary.imported), (3, 3))
 
+    def test_zero_duration_is_rejected(self):
+        zero = FRAB.replace("<duration>00:30</duration>", "<duration>00:00</duration>", 1).encode("utf-8")
+        res = parse_frab(zero)
+        self.assertNotIn("g-go", res.schedule.sessions)
+        self.assertTrue(any("duration" in e.message.lower() for e in res.errors), res.errors)
+        too_long = FRAB.replace("<duration>00:30</duration>", "<duration>24:01</duration>", 1).encode("utf-8")
+        res2 = parse_frab(too_long)
+        self.assertNotIn("g-go", res2.schedule.sessions)
+        self.assertTrue(any("duration" in e.message.lower() for e in res2.errors), res2.errors)
+
+    def test_minutes_over_59_rejected(self):
+        bad_frab = FRAB.replace("<duration>00:30</duration>", "<duration>00:65</duration>", 1).encode("utf-8")
+        res = parse_frab(bad_frab)
+        self.assertNotIn("g-go", res.schedule.sessions)
+        self.assertTrue(res.errors)
+        bad_sec = FRAB.replace("<duration>00:30</duration>", "<duration>00:30:75</duration>", 1).encode("utf-8")
+        self.assertNotIn("g-go", parse_frab(bad_sec).schedule.sessions)
+        bad_csv = csv_bytes([HEADER, "2025-02-01,10:60,11:00,A1,One,,t1,",
+                             "2025-02-01,10:00,11:00:61,A1,Two,,t2,"])
+        cres = parse_csv(bad_csv, None)
+        self.assertEqual(cres.summary.rejected, 2)
+
+    def test_seconds_survive_round_trip(self):
+        secs = FRAB.replace("<duration>00:30</duration>", "<duration>00:30:45</duration>", 1).encode("utf-8")
+        parsed = parse_frab(secs).schedule
+        self.assertEqual((parsed.sessions["g-go"].end - parsed.sessions["g-go"].start).total_seconds(), 30 * 60 + 45)
+        exported = export_frab(parsed, {"title": "Secs"})
+        again = parse_frab(exported).schedule
+        self.assertEqual(again.sessions["g-go"].end, parsed.sessions["g-go"].end)
+        csv_sec = parse_csv(csv_bytes([HEADER, "2025-02-01,10:30:15,11:00:45,A1,Sec talk,,s1,"]), None).schedule
+        self.assertEqual(csv_sec.sessions["s1"].start.second, 15)
+        self.assertEqual(csv_sec.sessions["s1"].end.second, 45)
+
     def test_U01_planner_skips_unknown_seats(self):
         from tests.scenarios import close
         from wrongdoor.repair import repair
@@ -245,6 +278,12 @@ class ImportHttpTests(unittest.TestCase):
         self.assertEqual((sm["rows_read"], sm["imported"], sm["rejected"], sm["blank"]), (3, 1, 1, 1))
         self.assertEqual(sm["ignored_columns"], ["notes"])
         self.assertEqual(res["errors"][0]["where"], "row 4, column start")
+
+    def test_xml_import_reports_rooms_csv_errors(self):
+        rooms = csv_bytes(["room,seats,screen", "UD2.120,notanumber,yes"])
+        status, res = self.upload({"schedule": ("s.xml", FRAB.encode()), "rooms": ("rooms.csv", rooms)})
+        self.assertEqual(status, 200, res)
+        self.assertTrue(any("rooms.csv" in e["where"] for e in res["errors"]), res["errors"])
 
     def test_initial_partial_import_needs_acceptance(self):
         count = len(self.live.store.list_events())

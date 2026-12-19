@@ -73,7 +73,15 @@ def parse_frab(data: bytes) -> ParseResult:
         if dur is None:
             errors.append(ParseError(where, "The <duration> is not HH:MM."))
             continue
-        end = start + timedelta(hours=int(dur.group(1)), minutes=int(dur.group(2)), seconds=int(dur.group(3) or 0))
+        dh, dm, ds = int(dur.group(1)), int(dur.group(2)), int(dur.group(3) or 0)
+        if dm >= 60 or ds >= 60:
+            errors.append(ParseError(where, "The <duration> minutes and seconds must be below 60."))
+            continue
+        delta = timedelta(hours=dh, minutes=dm, seconds=ds)
+        if delta <= timedelta(0) or delta > timedelta(hours=24):
+            errors.append(ParseError(where, "The <duration> must be more than 0 and at most 24 hours."))
+            continue
+        end = start + delta
         room_id, label = canonical_room(raw_room)
         if room_id not in rooms:
             rooms[room_id] = Room(room_id, label, None)
@@ -108,10 +116,14 @@ def export_frab(s: Schedule, meta: Mapping[str, str]) -> bytes:
             name = room_id if room is None or room.label == room_id else f"{room_id} ({room.label})"
             out.append(f'    <room name="{escape(name, {chr(34): "&quot;"})}">')
             for x in talks:
-                mins = int((x.end - x.start).total_seconds() // 60)
+                total_s = int((x.end - x.start).total_seconds())
+                dh, rem = divmod(total_s, 3600)
+                dm, ds = divmod(rem, 60)
+                dur_text = f"{dh:02d}:{dm:02d}:{ds:02d}" if ds else f"{dh:02d}:{dm:02d}"
+                start_text = x.start.strftime("%H:%M:%S") if x.start.second else x.start.strftime("%H:%M")
                 out.append(f'      <event guid="{escape(x.guid, {chr(34): "&quot;"})}">'
-                           f"<date>{x.start.isoformat()}</date><start>{x.start.strftime('%H:%M')}</start>"
-                           f"<duration>{mins // 60:02d}:{mins % 60:02d}</duration><room>{escape(name)}</room>"
+                           f"<date>{x.start.isoformat()}</date><start>{start_text}</start>"
+                           f"<duration>{dur_text}</duration><room>{escape(name)}</room>"
                            f"<title>{escape(x.title)}</title>"
                            + (f"<track>{escape(x.track)}</track>" if x.track else "") + "</event>")
             out.append("    </room>")
