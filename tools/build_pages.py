@@ -8,6 +8,7 @@ import io
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -132,6 +133,38 @@ NO_LIVE = ('<p class="live-cta">The live demo is not in this build. '
            "Run it locally: <code>python -m wrongdoor</code></p>")
 LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")
 LIVE_TOOLS = ("audit_db.py", "check_plan.py", "check_trace.py")  # zero-import tools some desk actions load
+MOMENTS = ("start", "after-publish", "old-sheet-up", "closed")
+
+
+def _snapshot_db(db_path: Path, out_path: Path) -> None:
+    """Copy a live WAL SQLite database into a standalone single-file database."""
+    src = sqlite3.connect(str(db_path))
+    dst = sqlite3.connect(str(out_path))
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def build_moments(out_dir: Path) -> None:
+    """Prebuild sandbox databases at the four named drill moments using drillscript step methods."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        data_dir = Path(tmp) / "data"
+        db = data_dir / "wrongdoor.db"
+        srv = drillscript._Server(data_dir, port=0)
+        try:
+            drill = drillscript._Drill(srv, io.StringIO())
+            _snapshot_db(db, out_dir / "start.db")
+            drill.steps_1_to_4()
+            _snapshot_db(db, out_dir / "after-publish.db")
+            drill.steps_5_and_6()
+            _snapshot_db(db, out_dir / "old-sheet-up.db")
+            drill.steps_7_and_8()
+            _snapshot_db(db, out_dir / "closed.db")
+        finally:
+            srv.stop()
 
 
 def provenance_hashes(root: Path) -> Dict[str, str]:
@@ -164,11 +197,14 @@ def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
     with zipfile.ZipFile(live / "wrongdoor.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for arc, path in live_zip_members(root).items():
             z.write(path, arc)
+    build_moments(live / "moments")
     build = hashlib.sha256()
     for name in LIVE_FILES:
         shutil.copy2(root / "pages_src" / "live" / name, live / name)
         build.update((live / name).read_bytes())
     build.update((live / "wrongdoor.zip").read_bytes())
+    for name in MOMENTS:
+        build.update((live / "moments" / f"{name}.db").read_bytes())
     sw = live / "sw.js"  # a new cache name whenever any packed file changes, so a deploy is never stale
     sw.write_text(sw.read_text(encoding="utf-8").replace("$build", build.hexdigest()[:16]), encoding="utf-8")
     return True

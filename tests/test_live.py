@@ -82,6 +82,51 @@ class LiveBundleTests(unittest.TestCase):
         self.assertIn('import createPyodideModule from "./pyodide/pyodide.asm.mjs"', sw)  # no import() in a SW
         self.assertIn("Live demo · your browser runs the real Wrong Door code · data stays in this browser", sw)
 
+    def test_moments_prebuilt_and_cached(self):
+        hashes = fake_cache(self.cache)
+        with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes):
+            build_pages.build_live(self.out, ROOT, self.cache)
+        live = self.out / "live"
+        from wrongdoor import delivery
+        from wrongdoor.store import Store
+
+        expected = ("start", "after-publish", "old-sheet-up", "closed")
+        self.assertEqual(build_pages.MOMENTS, expected)
+        sw = (live / "sw.js").read_text(encoding="utf-8")
+        for name in expected:
+            db = live / "moments" / f"{name}.db"
+            self.assertTrue(db.is_file(), f"missing moment {name}.db")
+            self.assertIn(f'"{name}"', sw)
+            self.assertIn("moments/", sw)
+            store = Store.open(db)
+            try:
+                ev = next(e["id"] for e in store.list_events() if e["kind"] == "simulated-incident")
+                head = store.head(ev).number
+                inc = delivery.incident_state(store, ev, 0.0)
+                if name == "start":
+                    self.assertEqual(head, 1)
+                elif name == "after-publish":
+                    self.assertEqual(head, 2)
+                    self.assertEqual(inc.doors["UD2.218A"].paper.kind, "none")
+                elif name == "old-sheet-up":
+                    self.assertEqual(head, 3)
+                    self.assertIn("S-UD2.218A-2-01", inc.doors["UD2.218A"].paper.stale_sheets)
+                    self.assertTrue(any("S-UD2.218A-2-01" in a for a in inc.actions), inc.actions)
+                    self.assertFalse(inc.closed)
+                elif name == "closed":
+                    self.assertEqual(head, 3)
+                    self.assertEqual(inc.doors["UD2.218A"].paper.stale_sheets, ())
+                    self.assertEqual(inc.doors["UD2.218A"].paper.posted_sheets, ())
+                    self.assertFalse(any("S-UD2.218A-2-01" in a for a in inc.actions), inc.actions)
+                self.assertTrue(store.get_setting("operator_key"))
+            finally:
+                store.close()
+        self.assertIn("MOMENT_FILES", sw)
+        self.assertIn("__live/moment", sw)
+        boot = (live / "boot.js").read_text(encoding="utf-8")
+        self.assertIn("moment", boot)
+        self.assertIn("__live/moment", boot)
+
 
 class LivePagesBuildTests(unittest.TestCase):
     def test_workflow_fetches_the_recorded_pyodide(self):

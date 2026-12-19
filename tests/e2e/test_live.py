@@ -178,6 +178,25 @@ class LiveDemo(unittest.TestCase):
         self.page.goto(root)
         expect(self.page.locator("#status")).to_contain_text("Ready", timeout=90000)
 
+    def test_deep_link_opens_the_old_sheet_moment(self):
+        """L5: ?moment=old-sheet-up opens the desk at update 3 with S-UD2.218A-2-01 still up."""
+        self.open_desk("?moment=old-sheet-up")
+        expect(self.page.locator("#problem-meta")).to_contain_text("update 3")
+        expect(self.page.locator("#why-open")).to_be_visible()
+        expect(self.page.locator("#todo")).to_contain_text("S-UD2.218A-2-01")
+        expect(self.page.locator("#incident")).to_have_text("Not done yet")
+
+    def test_unknown_moment_falls_back(self):
+        """L5: an unknown ?moment= name falls back to a fresh sandbox with a visible note."""
+        page = self.page
+        page.goto(self.root + "?moment=no-such-moment")
+        expect(page.locator("#status")).to_contain_text("Unknown moment", timeout=90000)
+        expect(page.locator("#status")).to_contain_text("no-such-moment")
+        expect(page.locator("#status")).to_contain_text("fresh")
+        page.locator("#open-desk").click()
+        expect(page.locator("#doors tr")).to_have_count(4, timeout=30000)
+        expect(page.locator("#problem-meta")).to_contain_text("update 1")
+
 
 if __name__ == "__main__":
     unittest.main()

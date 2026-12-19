@@ -7,6 +7,8 @@ import createPyodideModule from "./pyodide/pyodide.asm.mjs"; // static: service 
 const SCOPE = new URL(self.registration.scope);
 const BASE = SCOPE.pathname.replace(/\/$/, ""); // e.g. /wrong_door/live
 const OWN = new Set(["", "index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip"]);
+const MOMENTS = ["start", "after-publish", "old-sheet-up", "closed"];
+const MOMENT_FILES = MOMENTS.map((name) => `moments/${name}.db`);
 const PYODIDE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"];
 const CACHE = "wrongdoor-live-$build"; // tools/build_pages.py puts a hash of the packed code here
 const DB_NAME = "wrongdoor-live";
@@ -54,7 +56,7 @@ async function idbDo(mode, fn) {
   }
 }
 
-async function boot(fresh) {
+async function boot(fresh, preset = null) {
   const py = await loadPyodide({ indexURL: new URL("pyodide/", SCOPE).href, createPyodideModule });
   const zip = await (await fetch(new URL("wrongdoor.zip", SCOPE), { cache: "no-cache" })).arrayBuffer();
   py.unpackArchive(zip, "zip", { extractDir: "/home/pyodide/" });
@@ -62,8 +64,9 @@ async function boot(fresh) {
   py.FS.writeFile("/home/pyodide/wd_live_server.py", glue);
   await py.runPythonAsync('import sys; sys.path.insert(0, "/home/pyodide")');
   const server = py.pyimport("wd_live_server");
-  const saved = fresh ? null : await idbDo("readonly", (s) => s.get(KEY)).catch(() => null);
-  const key = server.start(saved ? new Uint8Array(saved) : null, BASE);
+  const saved = preset ? preset : (fresh ? null : await idbDo("readonly", (s) => s.get(KEY)).catch(() => null));
+  const bytes = saved ? (saved instanceof Uint8Array ? saved : new Uint8Array(saved)) : null;
+  const key = server.start(bytes, BASE);
   if (!saved) { await save(py, server); }
   return { py, server, key };
 }
@@ -113,7 +116,7 @@ function withBanner(bytes) {
   return new TextEncoder().encode(html.slice(0, end) + BANNER + html.slice(end));
 }
 
-async function control(rel) {
+async function control(rel, url) {
   if (rel === "__live/key") {
     const { key } = await live();
     return Response.json({ key, base: BASE });
@@ -124,11 +127,28 @@ async function control(rel) {
     const { key } = await ready;
     return Response.json({ key, base: BASE });
   }
+  if (rel === "__live/moment") {
+    const name = url.searchParams.get("name") || "";
+    if (!MOMENTS.includes(name)) {
+      await idbDo("readwrite", (s) => s.delete(KEY));
+      ready = boot(true).catch((err) => { ready = null; throw err; });
+      const { key } = await ready;
+      return Response.json({ key, base: BASE, moment: null, unknown: name });
+    }
+    const res = await cached(new Request(new URL(`moments/${name}.db`, SCOPE)));
+    if (!res.ok) { throw new Error(`Could not load moment "${name}" (${res.status}).`); }
+    const buf = await res.arrayBuffer();
+    await idbDo("readwrite", (s) => s.put(buf, KEY));
+    ready = boot(false, new Uint8Array(buf)).catch((err) => { ready = null; throw err; });
+    const { key } = await ready;
+    return Response.json({ key, base: BASE, moment: name, unknown: null });
+  }
   return Response.json({ error: "Not found." }, { status: 404 });
 }
 
 self.addEventListener("install", (event) => {
   const files = [...OWN].filter((f) => f !== "sw.js").map((f) => new URL(f, SCOPE).href)
+    .concat(MOMENT_FILES.map((f) => new URL(f, SCOPE).href))
     .concat(PYODIDE.map((f) => new URL(`pyodide/${f}`, SCOPE).href));
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(files)).then(() => self.skipWaiting()));
 });
@@ -144,8 +164,11 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) { return; }
   const rel = url.pathname.slice(SCOPE.pathname.length);
   if (rel === "sw.js") { return; }
-  if (OWN.has(rel) || rel.startsWith("pyodide/")) { event.respondWith(cached(event.request)); return; }
-  const work = rel.startsWith("__live/") ? control(rel) : answer(event.request, rel);
+  if (OWN.has(rel) || rel.startsWith("pyodide/") || rel.startsWith("moments/")) {
+    event.respondWith(cached(event.request));
+    return;
+  }
+  const work = rel.startsWith("__live/") ? control(rel, url) : answer(event.request, rel);
   event.respondWith(work.catch((err) => new Response(
     `Wrong Door's in-browser server failed: ${err && err.message ? err.message : err}`,
     { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } })));

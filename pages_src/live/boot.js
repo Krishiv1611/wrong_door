@@ -24,10 +24,25 @@ async function start() {
   await navigator.serviceWorker.ready;
   await controlled();
   say("Loading Python and Wrong Door (first visit: about 7 MB)…", 2);
-  const { key } = await ask(params.has("reset") ? "__live/reset" : "__live/key");
-  if (params.has("reset")) { history.replaceState(null, "", "./"); }
-  say("Ready. The FOSDEM 2025 sandbox is open in this browser.", 4);
-  $("open-desk").href = `desk#k=${encodeURIComponent(key)}`;
+  let target = "__live/key";
+  if (params.has("reset")) {
+    target = "__live/reset";
+  } else if (params.has("moment")) {
+    target = `__live/moment?name=${encodeURIComponent(params.get("moment"))}`;
+  }
+  const info = await ask(target);
+  if (params.has("reset") || params.has("moment")) {
+    sessionStorage.removeItem("wd-event");
+    history.replaceState(null, "", "./");
+  }
+  if (info.unknown) {
+    say(`Ready. Unknown moment "${info.unknown}" — opened a fresh FOSDEM 2025 sandbox instead.`, 4);
+  } else if (info.moment) {
+    say(`Ready. Opened the "${info.moment}" moment of the FOSDEM 2025 sandbox.`, 4);
+  } else {
+    say("Ready. The FOSDEM 2025 sandbox is open in this browser.", 4);
+  }
+  $("open-desk").href = `desk#k=${encodeURIComponent(info.key)}`;
   $("open-desk").hidden = false;
   $("reset").hidden = false;
 }
