@@ -303,6 +303,18 @@ def _publish(app: "App", req: Request) -> Response:
     return _result(res, app)
 
 
+def _tamper_demo(app: "App", req: Request) -> Response:
+    """Sandbox only: change one byte in a copy of the history and show the independent auditor catching it."""
+    from wrongdoor import tamper
+
+    try:
+        return json_response(200, tamper.tamper_demo(app.store, req.params["event"]))
+    except tamper.NotAllowed as exc:
+        raise HTTPError(409, str(exc))
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+
+
 def _hold(app: "App", req: Request) -> Response:
     """Put a talk on hold: its directions are withdrawn until released."""
     ev, body = req.params["event"], req.json()
@@ -1250,6 +1262,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),
     Route("POST", "/api/events/{event}/publish", _publish, "operator", False),
     Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
+    Route("POST", "/api/events/{event}/tamper-demo", _tamper_demo, "operator", False),
     Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
     Route("GET", "/api/doors/{event}/{door}/preview", _door_preview, "operator", False),

@@ -62,3 +62,7 @@ Close UD2.120 (A) 10:30–11:00 at event time 10:20; Go 340, Spegel 300, Iceberg
 | D · UA2.220 | Apache Iceberg (previously UB5.132) | — |
 
 All four doors have `door_rev = 2`.
+
+## History chain (what `tools/audit_db.py` re-derives on its own)
+
+Every row of `revisions`, `receipts`, `sheet_events` and `screen_states` for an event carries `chain_seq` (1, 2, 3 … across all four tables), `prev_hash` (the previous row's `row_hash`; 64 zeros for the first) and `row_hash = sha256(prev_hash + canonical_json(body))`. `body` is every column except `id`, `chain_seq`, `prev_hash` and `row_hash`; in `revisions`, the later-added columns `file_digest` and `desk_kept` are left out when empty. `canonical_json` sorts keys, uses `,` and `:` without spaces and keeps non-ASCII text as is. `chain_heads` holds the last `chain_seq` and hash per event. The chain has no key: someone who rewrites every row from a point onward is not detected (THREATS.md).

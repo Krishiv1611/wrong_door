@@ -267,3 +267,5 @@ tr.selected-door { background: #edf4ff; }
 
 /* A room whose missing seat count blocks a plan (needs_seats). Text in the panel says which; colour only helps. */
 #rooms-body tr.needs-seats { outline: 3px solid #ffdc52; outline-offset: -3px; }
+
+.tamper-out { white-space: pre-wrap; background: #0d1b2a; color: #e8eef5; padding: 0.75rem; border-radius: 6px; font-size: 0.85rem; }

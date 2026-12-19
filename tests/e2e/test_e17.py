@@ -645,6 +645,19 @@ class BrowserE17(unittest.TestCase):
                                   "Fewest moves (proven) · best seat margin not checked in time",
                                   "Enter missing seats"])
 
+    def test_tamper_demo_names_the_row(self):
+        """P2.1: Tools > Try to break the history shows the independent auditor naming the changed row."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_be_visible(timeout=15000)
+        page.locator("#tools").evaluate("(d) => { d.open = true; }")
+        page.get_by_role("button", name="Try to break the history").click()
+        out = page.locator("#tamper-out")
+        expect(out).to_contain_text("chain_seq", timeout=15000)
+        expect(out).to_contain_text("hash mismatch")
+        expect(out).to_contain_text("your real history was not touched")
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()

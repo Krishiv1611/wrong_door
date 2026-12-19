@@ -154,6 +154,12 @@
       <button type="button" id="rooms-open">Rooms and settings…</button>
       <button type="button" id="reimport-open">Load a newer version…</button>
       <button type="button" id="pair-open">Pair a phone…</button>
+      <button type="button" id="tamper-open" hidden>Try to break the history</button>
+    </div>
+    <div id="tamper" class="panel-form" hidden>
+      <p>A copy of this sandbox's database gets one character changed in its newest history row. Then the
+        independent auditor (<code>tools/audit_db.py</code>, which imports nothing from Wrong Door) checks the copy.</p>
+      <pre id="tamper-out" class="tamper-out"></pre>
     </div>
     <div id="try" class="try" hidden>
       <label for="try-demand">Try it: <span id="try-title"></span> needs</label>

@@ -35,6 +35,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/start-of-day` | operator | no | Create one tracked sheet per door for the start of the day |
 | `GET` | `/api/events/{event}/state` | operator | no | Everything the desk shows: doors, screens, paper, incident, settings |
 | `POST` | `/api/events/{event}/static-site` | operator | no | Write the static attendee website folder |
+| `POST` | `/api/events/{event}/tamper-demo` | operator | no | Sandbox only: change one byte in a copy of the history and show the independent auditor catching it |
 | `POST` | `/api/events/{event}/volunteer-link` | operator | no | A volunteer link with a fresh token |
 | `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else |
 | `POST` | `/api/events/{event}/wall/{door}/pause` | operator | no | Record a rehearsal wall tile pause |

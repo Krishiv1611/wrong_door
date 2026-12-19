@@ -299,6 +299,7 @@ function renderState() {
   $("event-name").textContent = state.name || "Event";
   $("event-mode").textContent = state.mode || "";
   $("go-live").hidden = state.mode !== "rehearsal";
+  $("tamper-open").hidden = state.mode !== "sandbox";  // never offered on a real event's history
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
   $("advance").hidden = !state.replay_now;
@@ -1120,3 +1121,15 @@ refresh().then(loadEvents);
 window.wdSwitchEvent = async (id) => { await loadEvents(); switchTo(id); };
 setInterval(() => { if ($("lost").hidden) refresh(); }, 2000);
 setInterval(health, 2000);
+
+// "Try to break the history": the server changes one byte in a copy and runs the independent auditor on it.
+$("tamper-open").addEventListener("click", async () => {
+  $("tamper").hidden = false;
+  $("tamper-out").textContent = "Changing one character in a copy and running the auditor…";
+  const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/tamper-demo`, {});
+  if (status !== 200) { $("tamper-out").textContent = data.error || `Could not run the demonstration (${status}).`; return; }
+  $("tamper-out").textContent =
+    `Changed ${data.table} row chain_seq ${data.chain_seq}, column ${data.column}: ` +
+    `"${data.before}" -> "${data.after}" (one bit, in a copy; your real history was not touched).\n\n` +
+    `$ python tools/audit_db.py copy.db\n${data.report}\n(exit ${data.exit_code})`;
+});
