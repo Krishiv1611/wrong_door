@@ -113,6 +113,45 @@ class DeskTests(unittest.TestCase):
                                        headers=self.hdr)
         self.assertEqual((status, clock["replay_now"]), (200, "2025-02-01T10:27:00+01:00"))
 
+    def test_no_mark_button_on_desk(self):
+        """T1: no button on the desk starts with 'Mark'; desk sheet form reads as a history report."""
+        html = (STATIC / "desk.html").read_text(encoding="utf-8")
+        buttons = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<button\b[^>]*>(.*?)</button>", html, re.S)]
+        js = (STATIC / "desk.js").read_text(encoding="utf-8")
+        buttons += re.findall(r'Btn\.textContent\s*=\s*(?:[^;"\n]*\?\s*)?"([^"]+)"', js)
+        self.assertFalse([b for b in buttons if b.lower().startswith("mark")], buttons)
+        self.assertIn("Record: sheet taken down", buttons)
+        self.assertIn("Why the desk is recording this without the sheet's code (kept in the history)", html)
+        self.assertIn("without a check code", js)
+
+    def test_desk_sheet_removal_shows_actor_and_reason_in_report(self):
+        """T1: report.html and sheet_history keep actor=desk and reason when recorded without a code."""
+        from wrongdoor import delivery
+
+        _, prev = self.live.json("POST", f"/api/events/{self.event}/preview", {
+            "closures": [{"room": A, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"}],
+            "demands": {},
+        }, headers=self.hdr)
+        st, _ = self.live.json("POST", f"/api/events/{self.event}/publish",
+                               {"preview_id": prev["id"], "idem_key": "t1-r2"}, headers=self.hdr)
+        self.assertEqual(st, 200)
+        st, created = self.live.json("POST", f"/api/events/{self.event}/sheets", {"door": "UD2.218A"}, headers=self.hdr)
+        self.assertEqual(st, 200)
+        sid = created["sheet_id"]
+        st, _ = self.live.json("POST", f"/api/events/{self.event}/sheets/{sid}/events",
+                               {"action": "posted", "reason": "Taped up", "idem_key": "p1"}, headers=self.hdr)
+        self.assertEqual(st, 200)
+        st, _ = self.live.json("POST", f"/api/events/{self.event}/sheets/{sid}/events",
+                               {"action": "removed", "reason": "Lost paper code", "idem_key": "r1",
+                                "expected_version": 1}, headers=self.hdr)
+        self.assertEqual(st, 200)
+        status, body, _ = self.live.request("GET", f"/report/{self.event}", headers=self.hdr)
+        self.assertEqual(status, 200)
+        report_html = body.decode("utf-8")
+        self.assertIn("recorded at the desk without code: Lost paper code (desk,", report_html)
+        hist = delivery.sheet_history(self.live.store, self.event, sid)
+        self.assertEqual((hist[-1]["actor"], hist[-1]["reason"]), ("desk", "Lost paper code"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -213,8 +213,10 @@ class LiveDemo(unittest.TestCase):
         expect(self.row(B)).to_contain_text("Up to date", timeout=30000)
         expect(page.locator("#incident")).to_have_text("Not done yet")
         # Removing the stale sheet from the desk requires a reason and derives closure.
+        expect(page.locator("#desk-sheet-remove button[type='submit']")).to_have_text("Record: sheet taken down")
         page.locator("#desk-sheet-reason").fill("Taken down at the door")
         page.locator("#desk-sheet-remove button[type='submit']").click()
+        expect(page.locator("#ticket-result")).to_contain_text("without a check code")
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
 
 

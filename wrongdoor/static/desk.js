@@ -246,7 +246,7 @@ $("desk-sheet-remove").addEventListener("submit", async (e) => {
   const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/sheets/${encodeURIComponent(sheetId)}/events`, body);
   if (status === 200) {
     $("desk-sheet-reason").value = "";
-    $("ticket-result").textContent = `Recorded removal of ${sheetId} (without check code).`;
+    $("ticket-result").textContent = `Recorded by the desk, without a check code: ${sheetId} taken down.`;
   } else {
     $("ticket-result").textContent = data.error || `Could not record removal (${status}).`;
   }
