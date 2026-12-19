@@ -35,10 +35,11 @@ from wrongdoor.routes_desk import (
 )
 from wrongdoor.routes_public import (
     _door_card, _door_receipt, _health, _page, _page_file, _pair,
-    _policy, _vol_screen, _vol_sheet, _vol_tasks,
+    _policy, _vol_screen, _vol_screen_covered, _vol_sheet, _vol_tasks,
 )
 from wrongdoor.routes_tools import (
-    _create_sheet, _desk_screen_off, _desk_sheet_event, _door_preview, _drill, _drill_new,
+    _create_sheet, _desk_screen_covered, _desk_screen_off, _desk_screen_restored, _desk_sheet_event,
+    _door_preview, _drill, _drill_alt, _drill_new,
     _export_xml, _invariants, _pairing_code, _report, _start_of_day, _static_site,
     _volunteer_link, _wall, _wall_pause, _wall_resume,
 )
@@ -72,6 +73,8 @@ ROUTES: List[Route] = [
     Route("GET", "/print/{event}/{sheet}", _print_sheet, "operator", False),
     Route("POST", "/api/events/{event}/sheets/{sheet}/events", _desk_sheet_event, "operator", False),
     Route("POST", "/api/events/{event}/screen-off", _desk_screen_off, "operator", False),
+    Route("POST", "/api/events/{event}/screen-covered", _desk_screen_covered, "operator", False),
+    Route("POST", "/api/events/{event}/screen-restored", _desk_screen_restored, "operator", False),
     Route("GET", "/report/{event}", _report, "operator", False),
     Route("GET", "/api/events/{event}/drill", _drill, "operator", False),
     Route("GET", "/api/events/{event}/invariants", _invariants, "operator", False),
@@ -87,6 +90,7 @@ ROUTES: List[Route] = [
     Route("GET", "/api/vol/{event}/tasks", _vol_tasks, "volunteer", True),
     Route("POST", "/api/vol/{event}/sheet", _vol_sheet, "volunteer", True),
     Route("POST", "/api/vol/{event}/screen", _vol_screen, "volunteer", True),
+    Route("POST", "/api/vol/{event}/screen-covered", _vol_screen_covered, "volunteer", True),
     Route("GET", "/api/doors/{event}/{door}/card", _door_card, "door", True),
     Route("POST", "/api/doors/{event}/{door}/receipt", _door_receipt, "door", True),
     Route("POST", "/api/events/{event}/preview", _preview, "operator", False),
@@ -107,6 +111,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/wall/{door}/pause", _wall_pause, "operator", False),
     Route("POST", "/api/events/{event}/wall/{door}/resume", _wall_resume, "operator", False),
     Route("POST", "/api/drill/new", _drill_new, "operator", False),
+    Route("POST", "/api/drill/alt", _drill_alt, "operator", False),
 ]
 
 

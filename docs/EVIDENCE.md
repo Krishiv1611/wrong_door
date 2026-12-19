@@ -13,8 +13,17 @@ Evidence is grouped by how it was produced. Every automated number comes from `e
 - **CS01 closure sweep (`evidence/sweep.json`):** 455 room-slot closures on FOSDEM 2025 Saturday (A), simulated closures and 80%-of-room assumed demand, 3 repetitions, every returned plan validated in every repetition, variable cases reported explicitly.
 - **SEQ01 / SEQ02 (`evidence/sequences.json`):** 1,000 seeded 40-step sequences (160,000 simulated freshness door-steps and 40,000 four-door closure steps; not people) against an independent oracle and naive desk baseline (starts unknown).
 - **LD01 load check (`evidence/load.json`):** 50 simulated headless doors on one machine, reporting GET latency, full cycle latency, publish-to-counted latency from the SQLite `receipts` ledger, and missed polls.
-- **E17 HTTP & crash drills (`evidence/e17_http.json`, `evidence/drills.json`):** deterministic HTTP drill and 50 seeded crash runs over 4 fault hooks (`before_commit`, `after_commit_before_response`, `mid_receipt`, `mid_sheet_event`).
-- **Historical benchmark (`evidence/benchmark.json`, `evidence/history.json`):** real FOSDEM 2025 30 Jan → final schedule changes across the 64 committed expected answers, scoring visible text across `current_only`, `timetable_by_id`, `title_exact`, and `wrong_door`.
+- **E17 HTTP & crash drills (`evidence/e17_http.json`, `evidence/drills.json`):** deterministic HTTP drill, 50 seeded crash runs over 4 fault hooks (`before_commit`, `after_commit_before_response`, `mid_receipt`, `mid_sheet_event`), and an overlapping publish-lost-reply + volunteer sheet-post restart reconciliation test (`tests/test_drills.py`).
+- **Deterministic smoke soak (`tools/soak.py --smoke`):** real subprocess server exercising publish, sheet post/removal, forced restart, polling, invariant checks, and oracle agreement with token redaction and strict failure checks (`tests/test_soak.py`). Not a 6-hour soak.
+- **Synthetic history study (`tools/history_study.py`):** 9 controlled scenarios strictly separate from FOSDEM 64 comparing `final_only` (2 direct, 1 fallback, 5 missing, 1 wrong, 0 phantom), `first_and_final` (6 direct, 1 fallback, 2 missing, 0 wrong, 0 phantom), and `full_history` (8 direct, 1 fallback, 0 missing, 0 wrong, 0 phantom).
+- **Two-branch static replay & checker (`tools/build_pages.py`, `tools/check_trace.py`):** records real HTTP states for both recovery orders (`reconnect_first` and `remove_first`) with zero exported secrets; `tools/check_trace.py` (standard library only, zero Wrong Door imports) verifies internal consistency from `observations` alone (`tests/test_check_trace.py`).
+- **Historical benchmark (`evidence/benchmark.json`, `evidence/history.json`):** real FOSDEM 2025 30 Jan → final schedule changes across the 64 committed expected answers, scoring visible text with strict room, day, time, and outcome parsing across `current_only`, `timetable_by_id`, `title_exact`, and `wrong_door` (17 individual redirects, 29 shared track notices, 18 removed talks).
+
+## CI history
+
+- **Run `50503486605` (`efb8a23`, cancelled):** exposed 3 CI-environment/timing defects fixed in `68b35a2` (drill directory outside `tempfile.gettempdir()`, post-hold auto-re-preview clearing `#publish-result`, and `socket.getfqdn()` 35 s stall per server bind on macOS).
+- **Run `50506175060` (`68b35a2`):** all 11 blocking jobs (Ubuntu/Windows/macOS × Python 3.10/3.12/3.14, `verify`, `e2e (chromium)`) plus `e2e (webkit, informational)` passed in 3m15s. `e2e (firefox, informational)` failed during `apt-get update` with HTTP `403 Forbidden` from `packages.microsoft.com` (tests did not execute).
+- Final V3 CI run will be appended here after push.
 
 ## Manual and physical checks (Task E6 — team only)
 
@@ -35,7 +44,8 @@ Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; th
 
 ## Not run yet (no claim is made)
 
-- **SOAK01 (6 hours overnight):** not run. (A 2-minute smoke run ran earlier; the updated `evaluate_soak` harness is ready.)
+- **SOAK01 (6 hours overnight):** not run. Only the deterministic smoke soak (`tools/soak.py --smoke`) ran.
 - **O1 (outside organizer's real schedule):** not run.
+- **Held-out teammate-authored cases (`python -m wrongdoor heldout`):** 0/0 until teammates commit unseen cases in `heldout/`.
 - **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). Scanning a printed sheet with a real phone: not done yet (manual check H6).
-- **CI matrix re-run after Actions pause:** GitHub Actions is paused until the team re-enables it.
+- **GitHub Pages live URL:** static bundle built and verified locally under `/wrong_door/` subpath; not published externally yet.

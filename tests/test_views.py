@@ -100,6 +100,46 @@ class DoorCardTests(unittest.TestCase):
         self.assertEqual(card.grouped, ())
         self.assertEqual(len(card.redirects) + card.more_count, 4)
 
+    def test_five_groups_respect_single_max_lines_budget(self):
+        """V3 S4A: 5 tracks x 3 talks moved at unchanged times must show at most 4 lines and count all 3 hidden."""
+        rooms = {A: Room(A, A, 500), B: Room(B, B, 500)}
+        sess = {}
+        hour = 9
+        for ti in range(5):
+            for k in range(3):
+                g = f"t{ti}-{k}"
+                s = f"{hour + k // 2:02d}:{(k % 2) * 30:02d}"
+                e = f"{hour + k // 2:02d}:{(k % 2) * 30 + 20:02d}"
+                sess[g] = talk(g, B, s, e, 50, track=f"Track{ti}")
+            hour += 2
+        before = Schedule(rooms, sess)
+        after = moved(before, **{g: A for g in sess})
+        card = door_card(revs_of((before, []), (after, [])), B, 1, DAY)
+        self.assertEqual(len(card.grouped) + len(card.redirects), 4, card)
+        self.assertEqual(card.more_count, 3, card)
+
+    def test_urgent_removal_beats_fifth_group(self):
+        rooms = {A: Room(A, A, 500), B: Room(B, B, 500)}
+        sess = {}
+        hour = 9
+        for ti in range(4):
+            for k in range(3):
+                g = f"t{ti}-{k}"
+                s = f"{hour + k // 2:02d}:{(k % 2) * 30:02d}"
+                e = f"{hour + k // 2:02d}:{(k % 2) * 30 + 20:02d}"
+                sess[g] = talk(g, B, s, e, 50, track=f"Track{ti}")
+            hour += 2
+        rem = talk("removed-talk", B, "18:00", "18:20", 50)
+        sess[rem.guid] = rem
+        before = Schedule(rooms, sess)
+        after_sess = {g: replace(x, room=A) for g, x in sess.items() if g != rem.guid}
+        after_sess[rem.guid] = replace(rem, status="removed")
+        after = Schedule(rooms, after_sess)
+        card = door_card(revs_of((before, []), (after, [])), B, 1, DAY)
+        self.assertEqual(len(card.grouped) + len(card.redirects), 4, card)
+        self.assertTrue(any(r.guid == rem.guid and r.state == "not_listed" for r in card.redirects), card)
+        self.assertEqual(card.more_count, 3, card)
+
     def test_card_scoped_to_event_day(self):
         rooms = {"X": Room("X", "X", 100)}
         late = talk("late", "X", "23:00", "23:50", 10)
@@ -262,9 +302,10 @@ class ReportTests(unittest.TestCase):
             publish(store, ev, preview_closure(store, ev, [close(A)], {}, now).id, "r2", "d", "desk", now)
             tk = delivery.create_sheet(store, ev, B, 2, 0.0)
             publish(store, ev, preview_closure(store, ev, [close(B)], {}, now, reopen=[A]).id, "r3", "d", "desk", now)
-            delivery.record_sheet_event(store, ev, tk.sheet_id, "posted", "vol:sam", "p", tk.check_code)
+            delivery.record_sheet_event(store, ev, tk.sheet_id, "posted", "vol:sam", "p", tk.check_code,
+                                        expected_version=0)
             delivery.record_sheet_event(store, ev, tk.sheet_id, "removed", "desk", "r", None,
-                                        desk_reason="verified on video call")
+                                        desk_reason="verified on video call", expected_version=1)
             rep = report(store, ev, 0.0)
             row = next(r for r in rep.rows if r.door == B)
             self.assertEqual([(s, a) for s, a, _ in row.removal], [(tk.sheet_id, "desk")])

@@ -7,13 +7,13 @@
 <link rel="stylesheet" href="pages.css">
 </head>
 <body>
-<header>
+<header class="page-head">
   <h1><span class="mark" aria-hidden="true">↱</span> Wrong Door · Endurance</h1>
-  <p>Code Olympics Winter 2026 · The sign remembers which wrong room you were told to visit.</p>
+  <p>A talk moves from A to B and back to A. What does the person standing at B see?</p>
 </header>
 <main>
   <nav aria-label="Snapshot sections">
-    <a href="replay.html">Door-sign replay</a>
+    <a href="replay.html">Interactive replay</a>
     <a href="demo/site/index.html">Attendee site snapshot</a>
     <a href="demo/report.html">Incident report</a>
     <a href="history/index.html">64-ticket real history</a>
@@ -21,10 +21,12 @@
   </nav>
 
   <section class="card">
-    <h2>Two people at one door</h2>
-    <p>Two attendees walk up to <strong>UD2.218A</strong> holding different versions of the schedule: one expects <strong>The state of Go</strong> (moved there in update 2, now back in <strong>UD2.120</strong>); the other expects <strong>Spegel</strong> (originally there, now in <strong>UB5.132</strong>). Wrong Door keeps both directions on the same sign and keeps the incident open until every screen catches up and every outdated paper sheet is removed.</p>
-    <p>
-      <a class="btn primary" href="https://github.com/Krishiv1611/wrong_door/releases/latest">Download release ZIP</a>
+    <p class="eyebrow">Recorded snapshot · no server</p>
+    <p class="hero-q">Two people walk to the same wrong door with different versions of the schedule. Both need directions, and the organizer needs to know when the old instructions are gone.</p>
+    <p>At <strong>UD2.218A</strong>, one attendee expects <strong>The state of Go</strong> (moved there in update 2, now back in <strong>UD2.120</strong>); the other expects <strong>Spegel</strong> (originally there, now in <strong>UB5.132</strong>). Wrong Door keeps both directions on the same sign and keeps the incident open until every affected screen reports and every outdated paper sheet is reported removed.</p>
+    <p class="controls">
+      <a class="btn primary" href="replay.html">Open interactive replay</a>
+      <a class="btn" href="https://github.com/Krishiv1611/wrong_door/releases">View releases</a>
       <a class="btn" href="https://github.com/Krishiv1611/wrong_door">View repository</a>
     </p>
     <pre>git clone https://github.com/Krishiv1611/wrong_door
@@ -41,7 +43,7 @@ python -m wrongdoor</pre>
           <tr><td>FOSDEM 2025 rooms, talks, times and capacities</td><td><span class="badge ok">Real</span> (CC BY 2.0 BE)</td></tr>
           <tr><td>30 Jan → final FOSDEM 2025 schedule history (64 tickets)</td><td><span class="badge ok">Real</span> (archive.fosdem.org capture vs final)</td></tr>
           <tr><td>Closed room (UD2.120) and per-talk seat demand in the drill</td><td><span class="badge sim">Simulated</span></td></tr>
-          <tr><td>Replay cards on this website</td><td><span class="badge sim">Recorded snapshot · no server</span></td></tr>
+          <tr><td>Interactive replay on this website</td><td><span class="badge sim">Recorded run · no server</span></td></tr>
         </tbody>
       </table>
     </div>
@@ -57,7 +59,7 @@ python -m wrongdoor</pre>
           <tr><td>Now-and-next door sign baseline</td><td><!-- claim:benchmark#details.counts.current_only.correct --><!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing --><!-- /claim --> missing</td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
           <tr><td>FOSDEM Saturday closure sweep (CS01)</td><td><!-- claim:sweep#details.denominator --><!-- /claim --> room-slot closures, <!-- claim:sweep#details.invalid_plans --><!-- /claim --> invalid plans</td><td><a href="evidence/sweep.json">sweep.json</a></td></tr>
           <tr><td>Oracle sequences (SEQ01)</td><td><!-- claim:sequences#details.seq01_agreed --><!-- /claim --> of <!-- claim:sequences#details.seq01_seeds --><!-- /claim --> seeds agree</td><td><a href="evidence/sequences.json">sequences.json</a></td></tr>
-          <tr><td>Crash drills (50 seeded runs)</td><td><!-- claim:drills#counts.passed --><!-- /claim --> of <!-- claim:drills#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/drills.json">drills.json</a></td></tr>
+          <tr><td>Crash drills</td><td><!-- claim:drills#counts.passed --><!-- /claim --> of <!-- claim:drills#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/drills.json">drills.json</a></td></tr>
           <tr><td>Unit and HTTP tests</td><td><!-- claim:unit#counts.passed --><!-- /claim --> of <!-- claim:unit#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/unit.json">unit.json</a></td></tr>
         </tbody>
       </table>

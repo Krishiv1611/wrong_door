@@ -19,7 +19,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { max-width: 100%; overflow-x: hidden; }
-body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+body { margin: 0; font: 16px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid #cb4911; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 button, input, select { font: inherit; min-height: 44px; }
@@ -41,14 +41,14 @@ button.primary:hover { background: #003378; }
 
 /* Signs */
 .sign { background: var(--paper); }
-.sign main { padding: 1.5rem; }
-.sign h1 { font-size: 2.4rem; margin: 0; }
-.sign-meta { color: var(--muted); margin: 0.25rem 0 1rem; }
-.sign-unavailable p { font-size: 1.6rem; font-weight: 700; background: var(--caution); color: var(--ink); padding: 0.4rem 0.6rem; margin: 0.25rem 0; }
-.sign-talk { font-size: 1.5rem; margin: 0.5rem 0 0; }
+.sign main { padding: 1.5rem; max-width: 68rem; margin: 0 auto; }
+.sign h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); margin: 0; color: var(--sign); letter-spacing: -0.01em; }
+.sign-meta { color: var(--muted); margin: 0.25rem 0 1rem; font-weight: 600; }
+.sign-unavailable p { font-size: clamp(1.25rem, 3vw, 1.8rem); font-weight: 800; background: var(--caution); color: var(--ink); padding: 0.55rem 0.8rem; margin: 0.25rem 0; border-radius: 4px; }
+.sign-talk { font-size: clamp(1.2rem, 2.8vw, 1.65rem); margin: 0.5rem 0 0; }
 .sign-previously { margin: 0; color: var(--muted); }
-.sign-directions p { font-size: 1.3rem; font-weight: 600; margin: 0.4rem 0; }
-.sign-stale { background: var(--caution); color: var(--ink); padding: 0.75rem; font-weight: 700; }
+.sign-directions p { font-size: clamp(1.15rem, 2.8vw, 1.55rem); font-weight: 700; margin: 0.5rem 0; padding: 0.55rem 0.8rem; background: var(--sign); color: #fff; border-left: 6px solid var(--caution); border-radius: 4px; }
+.sign-stale { background: var(--caution); color: var(--ink); padding: 0.85rem; font-weight: 800; border-radius: 4px; }
 
 /* Door wall */
 .wall { background: var(--paper); }
@@ -112,9 +112,11 @@ button.primary:hover { background: #003378; }
 /* Desk main layout */
 .desk-main {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.82fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.78fr);
   gap: 1.1rem;
   padding: 0.9rem 1rem;
+  max-width: 1520px;
+  margin: 0 auto;
   align-items: start;
 }
 .desk-main > *, .desk-primary > *, .desk-aside > * { min-width: 0; }
@@ -176,8 +178,11 @@ table.doors th, table.doors td, table.moves-table th, table.moves-table td {
 .paper.done { color: var(--confirmed); font-weight: 600; }
 .covered-ok { color: var(--confirmed); font-weight: 700; }
 .covered-no { color: var(--red); font-weight: 700; }
-.row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.row-actions button { padding: 0.3rem 0.55rem; font-size: 0.9rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.row-actions button { padding: 0.25rem 0.45rem; font-size: 0.84rem; white-space: nowrap; min-height: 44px; }
+@media (min-width: 1200px) {
+  .row-actions { flex-wrap: nowrap; }
+}
 tr.selected-door { background: #edf4ff; }
 
 /* Selected door sign card (right panel) */

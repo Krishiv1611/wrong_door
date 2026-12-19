@@ -28,7 +28,10 @@
     <h2>Report a screen</h2>
     <form id="screen-form">
       <label>Room <select id="screen-door"></select></label>
-      <button type="submit">This screen is covered or switched off</button>
+      <div class="actions">
+        <button type="submit" name="screen_kind" value="covered">This screen is physically covered</button>
+        <button type="submit" name="screen_kind" value="off">This screen is switched off</button>
+      </div>
     </form>
     <p id="screen-result" role="status"></p>
   </section>

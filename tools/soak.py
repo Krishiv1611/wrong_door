@@ -1,11 +1,13 @@
-"""SOAK01: run the real server for hours under a scripted operator, volunteer and simulated doors.
+"""SOAK01: run the real server under a scripted operator, volunteer and simulated doors.
 
     python tools/soak.py --hours 6 --doors 20 --change-every 300 --restart-every 3600 --out evidence/
+    python tools/soak.py --smoke --doors 3 --out evidence/smoke
 
 Every actor here is scripted or simulated, and the output says so. The server is killed and restarted
-on the same port every --restart-every seconds. Every minute it records memory, database size, card
-latency, errors, the invariant check, and whether the desk agrees with an independent oracle about
-the doors this harness drives. Developer tool: never run by the app or the default tests.
+on the same port on schedule (or deterministically in --smoke mode). It records memory, database size,
+card latency, errors, failed writes, planner refusals, state reads, oracle comparisons, invariants,
+and actual elapsed duration. Machine-readable output is written even on failure. Developer tool: never
+run by the app or the default tests.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -34,6 +37,13 @@ from wrongdoor.store import Store  # noqa: E402
 from wrongdoor.verify import git_state  # noqa: E402
 
 OPERATOR, VOLUNTEER = "script:soak-operator", "script:soak-volunteer"
+_TOKEN_RE = re.compile(r"(token=|k=|X-Door-Token[:=]\s*|X-Volunteer-Token[:=]\s*|X-Operator-Key[:=]\s*)[^&\s'\"]+",
+                       re.IGNORECASE)
+
+
+def redact(text: str) -> str:
+    """Never write tokens or desk keys into soak logs or artifacts."""
+    return _TOKEN_RE.sub(r"\1<redacted>", str(text))
 
 
 def build_event(data_dir: Path, doors: int) -> tuple:
@@ -56,64 +66,29 @@ def build_event(data_dir: Path, doors: int) -> tuple:
 
 
 class Server:
-    def __init__(self, data_dir: Path, port: int = 0):
+    def __init__(self, data_dir: Path, port: int = 0, startup_timeout: float = 30.0):
         data_dir.mkdir(parents=True, exist_ok=True)
         args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir), "--port", str(port)]
         self.stderr_path = data_dir / f"soak-stderr-{time.monotonic_ns()}.log"
         self._err = open(self.stderr_path, "w", encoding="utf-8")
-        self.proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=self._err, text=True,
-                                     encoding="utf-8")
-        line = self.proc.stdout.readline()
-        m = re.search(r"127\.0\.0\.1:(\d+)/desk#k=(\S+)", line)
-        if not m:
-            err = self.stderr()
+        try:
+            self.proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=self._err,
+                                         text=True, encoding="utf-8")
+            line = self.proc.stdout.readline()
+            m = re.search(r"127\.0\.0\.1:(\d+)/desk#k=(\S+)", line)
+            if not m:
+                err = redact(self.stderr())
+                raise RuntimeError(f"server did not start: {redact(line)!r} {err}")
+            self.port, self.key = int(m.group(1)), m.group(2)
+            self.wait_healthy(startup_timeout)
+        except BaseException:
             self.kill()
-            raise RuntimeError(f"server did not start: {line!r} {err}")
-        self.port, self.key = int(m.group(1)), m.group(2)
+            raise
 
     def stderr(self) -> str:
-        if not self._err.closed:
+        if hasattr(self, "_err") and not self._err.closed:
             self._err.flush()
         return self.stderr_path.read_text(encoding="utf-8", errors="replace") if self.stderr_path.exists() else ""
-
-    def call(self, method: str, path: str, body=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
-        hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json",
-                "X-Operator-Key": self.key, "Origin": f"http://127.0.0.1:{self.port}"}
-        conn.request(method, path, json.dumps(body) if body is not None else None, hdrs)
-        resp = conn.getresponse()
-        raw = resp.read()
-        conn.close()
-        return resp.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
-
-    def call_volunteer(self, path: str, token: str, body: dict):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
-        hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json", "X-Volunteer-Token": token}
-        conn.request("POST", path, json.dumps(body), hdrs)
-        resp = conn.getresponse()
-        raw = resp.read()
-        conn.close()
-        return resp.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else {})
-
-
-def evaluate_soak(report: dict) -> list[str]:
-    """Fail on lost revisions, any unexplained error, invariant/oracle failures, or zero claimed activity."""
-    failures: list[str] = []
-    if report.get("lost_publications", 0):
-        failures.append(f"lost publications: {report['lost_publications']}")
-    total_errors = sum(s.get("errors", 0) for s in report.get("samples", []))
-    if total_errors:
-        failures.append(f"unexplained request errors: {total_errors}")
-    if any(not s.get("invariants_ok", True) for s in report.get("samples", [])):
-        failures.append("invariant check failed")
-    disagreements = sum(s.get("oracle_disagreements", 0) for s in report.get("samples", []))
-    if disagreements:
-        failures.append(f"oracle disagreements: {disagreements}")
-    if report.get("publications", 0) == 0:
-        failures.append("zero publications recorded")
-    if report.get("volunteer_events", 0) == 0:
-        failures.append("zero volunteer events recorded")
-    return failures
 
     def healthy(self) -> bool:
         try:
@@ -121,17 +96,103 @@ def evaluate_soak(report: dict) -> list[str]:
         except OSError:
             return False
 
+    def wait_healthy(self, timeout: float = 30.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"server exited during startup ({self.proc.returncode}): {redact(self.stderr())}")
+            if self.healthy():
+                return
+            time.sleep(0.05)
+        raise RuntimeError(f"server failed to become healthy within {timeout:.1f}s: {redact(self.stderr())}")
+
     def kill(self) -> None:
-        if self.proc.poll() is None:
-            self.proc.kill()
-            self.proc.wait(timeout=30)
-        if not self.proc.stdout.closed:
-            self.proc.stdout.close()
-        if not self._err.closed:
-            self._err.close()
+        proc = getattr(self, "proc", None)
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=30)
+            if proc.stdout is not None and not proc.stdout.closed:
+                proc.stdout.close()
+        err = getattr(self, "_err", None)
+        if err is not None and not err.closed:
+            err.close()
+
+    def call(self, method: str, path: str, body: Any = None) -> Tuple[int, Any]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        try:
+            hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json",
+                    "X-Operator-Key": self.key, "Origin": f"http://127.0.0.1:{self.port}"}
+            conn.request(method, path, json.dumps(body) if body is not None else None, hdrs)
+            resp = conn.getresponse()
+            raw = resp.read()
+            return resp.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
+        finally:
+            conn.close()
+
+    def call_volunteer(self, path: str, token: str, body: Optional[dict] = None,
+                       method: str = "POST") -> Tuple[int, Dict[str, Any]]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        try:
+            hdrs = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json",
+                    "X-Volunteer-Token": token}
+            data = json.dumps(body) if (body is not None and method != "GET") else None
+            conn.request(method, path, data, hdrs)
+            resp = conn.getresponse()
+            raw = resp.read()
+            return resp.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else {})
+        finally:
+            conn.close()
 
 
-def rss_mb(pid: int):
+def evaluate_soak(report: dict) -> list[str]:
+    """Fail on absent data, skipped restarts/comparisons, lost revisions, errors, or oracle/invariant mismatch."""
+    failures: list[str] = []
+    samples = report.get("samples") or []
+    if not samples:
+        failures.append("zero samples recorded")
+    if report.get("lost_publications", 0):
+        failures.append(f"lost publications: {report['lost_publications']}")
+    total_polls = sum(s.get("polls", 0) for s in samples)
+    if total_polls == 0:
+        failures.append("zero completed polls recorded")
+    expected_doors = report.get("doors", 0)
+    doors_seen = set(report.get("doors_seen") or [])
+    if expected_doors > 0 and len(doors_seen) < expected_doors:
+        failures.append(f"missing participating doors: saw {len(doors_seen)} of {expected_doors}")
+    failed_state = report.get("failed_state_reads", sum(s.get("failed_state_reads", 0) for s in samples))
+    state_reads = report.get("state_reads", sum(s.get("state_reads", 0) for s in samples))
+    if failed_state:
+        failures.append(f"state read failures: {failed_state}")
+    if state_reads == 0:
+        failures.append("zero state reads recorded")
+    comparisons = report.get("comparisons", sum(s.get("comparisons", 0) for s in samples))
+    if comparisons == 0:
+        failures.append("zero oracle comparisons recorded")
+    expected_restarts = report.get("expected_restarts", 0)
+    observed_restarts = len(report.get("restarts") or [])
+    if expected_restarts > 0 and observed_restarts < expected_restarts:
+        failures.append(f"skipped restarts: observed {observed_restarts} of {expected_restarts}")
+    total_errors = sum(s.get("errors", 0) for s in samples)
+    if total_errors:
+        failures.append(f"unexplained request errors: {total_errors}")
+    if report.get("failed_writes", 0):
+        failures.append(f"failed writes: {report['failed_writes']}")
+    if samples and any(not s.get("invariants_ok", False) for s in samples):
+        failures.append("invariant check failed")
+    disagreements = sum(s.get("oracle_disagreements", 0) for s in samples)
+    if disagreements:
+        failures.append(f"oracle disagreements: {disagreements}")
+    if report.get("publications", 0) == 0:
+        failures.append("zero publications recorded")
+    if report.get("volunteer_events", 0) == 0:
+        failures.append("zero volunteer events recorded")
+    if report.get("runner_error"):
+        failures.append(f"runner error: {redact(report['runner_error'])}")
+    return failures
+
+
+def rss_mb(pid: int) -> Optional[float]:
     status = Path(f"/proc/{pid}/status")
     if not status.exists():
         return None
@@ -139,10 +200,302 @@ def rss_mb(pid: int):
     return round(int(m.group(1)) / 1024, 1) if m else None
 
 
+class SoakRunner:
+    """Drives one server instance through polling, publishing, volunteer actions, restarts and sampling."""
+
+    def __init__(self, data_dir: Path, ev: str, bindings: dict, day: datetime, doors_count: int, seed: int,
+                 sample_every: float, mode: str, expected_restarts: int):
+        self.data_dir = data_dir
+        self.ev = ev
+        self.day = day
+        self.doors_count = doors_count
+        self.rng = random.Random(seed)
+        self.sample_every = sample_every
+        self.mode = mode
+        self.expected_restarts = expected_restarts
+        self.server = Server(data_dir)
+        self.port = self.server.port
+        status, link = self.server.call("POST", f"/api/events/{ev}/volunteer-link", {})
+        if status != 200:
+            raise RuntimeError(f"volunteer-link failed: {status}")
+        self.vol_token = link["url"].split("token=")[1]
+        self.doors = {d: HeadlessDoor(f"http://127.0.0.1:{self.port}", ev, d, tok, b)
+                      for d, (b, tok) in bindings.items()}
+        self.oracle = Oracle({d: True for d in self.doors}, epoch="unknown")
+        for d, (b, _) in bindings.items():
+            self.oracle.on_rebind(d, b)
+        self.actors = sorted({OPERATOR, VOLUNTEER} | {c.actor for c in self.doors.values()})
+        self.samples: List[Dict[str, Any]] = []
+        self.restarts: List[Dict[str, Any]] = []
+        self.latencies: List[float] = []
+        self.errors: List[str] = []
+        self.doors_seen: set = set()
+        self.doors_polled_sample: set = set()
+        self.sheets: List[Tuple[str, str]] = []
+        self.paused_until: Dict[str, float] = {}
+        self.publications = 0
+        self.volunteer_events = 0
+        self.last_published = 1
+        self.lost = 0
+        self.state_reads = 0
+        self.failed_state_reads = 0
+        self.comparisons = 0
+        self.sample_state_reads = 0
+        self.sample_failed_state = 0
+        self.sample_comparisons = 0
+        self.failed_writes = 0
+        self.planner_refusals = 0
+        self.missed_samples = 0
+        self.disagreements_sample = 0
+        self.first_failure: Optional[str] = None
+        self.seen_epoch: Optional[str] = None
+        self.t0 = time.monotonic()
+
+    def _note_error(self, msg: str) -> None:
+        clean = redact(msg)
+        if self.first_failure is None:
+            self.first_failure = clean
+        self.errors.append(clean)
+
+    def poll_round(self) -> None:
+        now = time.monotonic()
+        for d, client in self.doors.items():
+            if self.paused_until.get(d, 0) > now:
+                continue
+            try:
+                req_start = time.monotonic()
+                base = f"/api/doors/{self.ev}/{d}"
+                status, card = client._call("GET", f"{base}/card?binding={client.binding}&token={client.token}")
+                if status != 200:
+                    raise RuntimeError(f"card {status}")
+                if card["epoch"] != self.seen_epoch:
+                    self.seen_epoch = card["epoch"]
+                    self.oracle.on_restart(self.seen_epoch)
+                self.oracle.on_issue(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"],
+                                     time.monotonic())
+                receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
+                receipt["binding"] = client.binding
+                st, _ = client._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": client.token})
+                if st not in (200, 204):
+                    raise RuntimeError(f"receipt {st}")
+                self.oracle.on_receipt(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"], True,
+                                       time.monotonic())
+                self.latencies.append(time.monotonic() - req_start)
+                self.doors_seen.add(d)
+                self.doors_polled_sample.add(d)
+            except Exception as exc:  # noqa: BLE001 - counted and reported, never hidden
+                self._note_error(f"{d}: {exc}")
+        self.compare_state()
+
+    def compare_state(self) -> None:
+        self.state_reads += 1
+        self.sample_state_reads += 1
+        try:
+            status, state = self.server.call("GET", f"/api/events/{self.ev}/state")
+        except Exception as exc:  # noqa: BLE001 - counted explicitly
+            self.failed_state_reads += 1
+            self.sample_failed_state += 1
+            self._note_error(f"state GET failed: {exc}")
+            return
+        if status != 200:
+            self.failed_state_reads += 1
+            self.sample_failed_state += 1
+            self._note_error(f"state GET returned {status}")
+            return
+        self.oracle.on_publish({x["door"]: x["update"] for x in state["doors"] if x["door"] in self.doors})
+        check_now = time.monotonic()
+        for x in state["doors"]:
+            d = x["door"]
+            if d in self.doors:
+                self.comparisons += 1
+                self.sample_comparisons += 1
+                if x["screen"]["kind"] != self.oracle.state(d, check_now):
+                    self.disagreements_sample += 1
+                    if self.first_failure is None:
+                        self.first_failure = (f"oracle disagreement at {d}: desk={x['screen']['kind']} "
+                                              f"oracle={self.oracle.state(d, check_now)}")
+
+    def do_restart(self) -> None:
+        self.server.kill()
+        down = time.monotonic()
+        self.server = Server(self.data_dir, self.port)
+        rec = {"t": round(time.monotonic() - self.t0, 1), "down_s": round(time.monotonic() - down, 2)}
+        self.restarts.append(rec)
+        status, state = self.server.call("GET", f"/api/events/{self.ev}/state")
+        self.state_reads += 1
+        self.sample_state_reads += 1
+        if status != 200:
+            self.failed_state_reads += 1
+            self.sample_failed_state += 1
+            self._note_error(f"post-restart state GET returned {status}")
+            return
+        if state["head"] < self.last_published:
+            self.lost += 1
+            self._note_error(f"lost publication after restart: head={state['head']} < {self.last_published}")
+
+    def do_publish(self, deterministic: bool = False) -> None:
+        room = sorted(self.doors)[0] if deterministic else self.rng.choice(sorted(self.doors))
+        slot = self.day + timedelta(minutes=45 * (2 if deterministic else self.rng.randrange(2, 9)))
+        end = slot + timedelta(minutes=40)
+        body = {"closures": [{"room": room, "start": slot.isoformat(), "end": end.isoformat()}]}
+        status, prev = self.server.call("POST", f"/api/events/{self.ev}/preview", body)
+        if status != 200:
+            self.failed_writes += 1
+            self._note_error(f"preview failed: {status}")
+            return
+        if prev["outcome"]["kind"] not in ("plan_minimal", "plan_unproven"):
+            self.planner_refusals += 1
+            return
+        idem = f"soak-{self.publications}-{time.monotonic_ns()}"
+        status, res = self.server.call("POST", f"/api/events/{self.ev}/publish",
+                                       {"preview_id": prev["id"], "idem_key": idem, "actor": OPERATOR})
+        if status != 200 or res.get("kind") not in ("ok", "duplicate"):
+            self.failed_writes += 1
+            self._note_error(f"publish failed: {status} {res}")
+            return
+        if res["kind"] == "ok":
+            self.publications += 1
+            self.last_published = res["revision"]
+        status, sheet = self.server.call("POST", f"/api/events/{self.ev}/sheets", {"door": room})
+        if status != 200:
+            self.failed_writes += 1
+            self._note_error(f"sheet create failed: {status}")
+            return
+        raw_page = self.server.call("GET", sheet["url"])[1]
+        page = raw_page.decode("utf-8") if isinstance(raw_page, bytes) else str(raw_page)
+        code = page.split('class="sheet-code">')[1].split("<")[0]
+        self.sheets.append((sheet["sheet_id"], code))
+
+    def do_volunteer_round(self) -> None:
+        if not self.sheets:
+            return
+        sid, code = self.sheets.pop(0)
+        for action in ("posted", "removed"):
+            payload = {"sheet_id": sid, "action": action, "code": code, "actor": VOLUNTEER,
+                       "idem_key": f"{sid}:{action}"}
+            st, tasks = self.server.call_volunteer(f"/api/vol/{self.ev}/tasks", self.vol_token, None, method="GET")
+            if st == 200 and isinstance(tasks, dict):
+                obs = (tasks.get("sheet_versions") or {}).get(sid)
+                if obs is not None:
+                    payload["expected_version"] = obs
+            st, body = self.server.call_volunteer(f"/api/vol/{self.ev}/sheet", self.vol_token, payload)
+            if st == 200 and body.get("verdict") in ("recorded", "duplicate"):
+                self.volunteer_events += 1
+            else:
+                self.failed_writes += 1
+                self._note_error(f"volunteer {sid} {action}: {st} {body}")
+
+    def take_sample(self) -> None:
+        ms = sorted(x * 1000 for x in self.latencies)
+        inv_ok = False
+        try:
+            st, inv = self.server.call("GET", f"/api/events/{self.ev}/invariants")
+            inv_ok = (st == 200 and not inv.get("errors"))
+            if not inv_ok:
+                self._note_error(f"invariants failed: {st} {inv}")
+        except Exception as exc:  # noqa: BLE001
+            self._note_error(f"invariants GET failed: {exc}")
+        self.samples.append({
+            "t": round(time.monotonic() - self.t0, 1),
+            "rss_mb": rss_mb(self.server.proc.pid),
+            "db_mb": round((self.data_dir / "wrongdoor.db").stat().st_size / 2**20, 3),
+            "p50_ms": round(statistics.median(ms), 2) if ms else None,
+            "p95_ms": round(ms[int(0.95 * (len(ms) - 1))], 2) if ms else None,
+            "polls": len(ms), "errors": len(self.errors), "invariants_ok": inv_ok,
+            "oracle_disagreements": self.disagreements_sample,
+            "state_reads": self.sample_state_reads,
+            "failed_state_reads": self.sample_failed_state,
+            "comparisons": self.sample_comparisons,
+            "doors_polled": sorted(self.doors_polled_sample),
+        })
+        self.latencies.clear()
+        self.errors.clear()
+        self.doors_polled_sample.clear()
+        self.disagreements_sample = 0
+        self.sample_state_reads = 0
+        self.sample_failed_state = 0
+        self.sample_comparisons = 0
+        print(f"[soak] {self.samples[-1]}", flush=True)
+
+    def build_report(self, requested_duration: float, runner_error: Optional[str] = None) -> Dict[str, Any]:
+        g = git_state()
+        return {
+            "mode": self.mode, "commit": g.commit, "dirty": g.dirty,
+            "started_utc": self.started.isoformat(timespec="seconds"),
+            "hours": round(requested_duration / 3600, 4),
+            "elapsed_s": round(time.monotonic() - self.t0, 2),
+            "doors": self.doors_count, "doors_seen": sorted(self.doors_seen),
+            "expected_restarts": self.expected_restarts, "samples": self.samples,
+            "restarts": self.restarts, "planned_outages": self.restarts,
+            "publications": self.publications, "volunteer_events": self.volunteer_events,
+            "lost_publications": self.lost, "state_reads": self.state_reads,
+            "failed_state_reads": self.failed_state_reads, "comparisons": self.comparisons,
+            "failed_writes": self.failed_writes, "planner_refusals": self.planner_refusals,
+            "missed_samples": self.missed_samples, "first_failure": self.first_failure,
+            "runner_error": redact(runner_error) if runner_error else None,
+            "actors": self.actors,
+            "rss_note": "rss_mb is read from /proc on Linux; it is null on other systems",
+            "simulated": "scripted operator and volunteer, simulated doors, one machine, serial polling",
+        }
+
+    def run_smoke(self) -> None:
+        self.started = datetime.now(timezone.utc)
+        self.poll_round()
+        self.do_publish(deterministic=True)
+        self.poll_round()
+        self.do_volunteer_round()
+        self.take_sample()
+        self.do_restart()
+        self.poll_round()
+        self.take_sample()
+
+    def run_long(self, duration: float, change_every: float, restart_every: float) -> None:
+        self.started = datetime.now(timezone.utc)
+        next_change = self.t0 + change_every
+        next_restart = self.t0 + restart_every
+        next_sample = self.t0 + self.sample_every
+        next_pause = self.t0 + 600
+        while time.monotonic() - self.t0 < duration:
+            now = time.monotonic()
+            if now >= next_restart:
+                self.do_restart()
+                next_restart += restart_every
+            if now >= next_change:
+                self.do_publish(deterministic=False)
+                next_change += change_every
+            if self.sheets and self.rng.random() < 0.05:
+                self.do_volunteer_round()
+            if now >= next_pause:
+                self.paused_until[self.rng.choice(sorted(self.doors))] = now + self.rng.uniform(30, 90)
+                next_pause += 600
+            self.poll_round()
+            if time.monotonic() >= next_sample:
+                if time.monotonic() - next_sample > self.sample_every:
+                    self.missed_samples += 1
+                self.take_sample()
+                next_sample += self.sample_every
+            time.sleep(2)
+        if self.sheets:
+            self.do_volunteer_round()
+        self.take_sample()
+
+
+def _output_path(out_arg: str, mode: str, commit: Optional[str]) -> Path:
+    base = Path(out_arg)
+    if mode == "smoke" and out_arg == "evidence":
+        base = base / "smoke"
+    base.mkdir(parents=True, exist_ok=True)
+    short = (commit or "unknown")[:7]
+    prefix = "soak-smoke" if mode == "smoke" else "soak"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return base / f"{prefix}-{short}-{stamp}.json"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--hours", type=float, default=None)
     ap.add_argument("--minutes", type=float, default=None)
+    ap.add_argument("--smoke", action="store_true", help="deterministic short smoke run with forced restart")
     ap.add_argument("--doors", type=int, default=20)
     ap.add_argument("--change-every", type=float, default=300)
     ap.add_argument("--restart-every", type=float, default=3600)
@@ -150,152 +503,35 @@ def main() -> int:
     ap.add_argument("--out", default="evidence")
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
-    duration = (a.minutes or 0) * 60 + (a.hours or 0) * 3600 or 6 * 3600
-    rng = random.Random(a.seed)
-    g = git_state()
-    started = datetime.now(timezone.utc)
-    tmp = tempfile.TemporaryDirectory()
-    data_dir = Path(tmp.name) / "data"
-    ev, bindings, day = build_event(data_dir, a.doors)
-    server = Server(data_dir)
-    port = server.port
-    vol_token = server.call("POST", f"/api/events/{ev}/volunteer-link", {})[1]["url"].split("token=")[1]
-    doors = {d: HeadlessDoor(f"http://127.0.0.1:{port}", ev, d, tok, b) for d, (b, tok) in bindings.items()}
-    oracle = Oracle({d: True for d in doors}, epoch="unknown")
-    for d, (b, _) in bindings.items():
-        oracle.on_rebind(d, b)
-    actors = sorted({OPERATOR, VOLUNTEER} | {c.actor for c in doors.values()})
-    samples, restarts, planned_outages, latencies, errors = [], [], [], [], []
-    publications, volunteer_events, last_published, lost = 0, 0, 1, 0
-    paused_until = {}
-    sheets = []
-    t0 = time.monotonic()
-    next_change, next_restart = t0 + a.change_every, t0 + a.restart_every
-    next_sample, next_pause = t0 + a.sample_every, t0 + 600
-    disagreements_this_minute = 0
-    seen_epoch = None
-
-    def poll_round():
-        nonlocal disagreements_this_minute, seen_epoch
-        now = time.monotonic()
-        for d, client in doors.items():
-            if paused_until.get(d, 0) > now:
-                continue
-            try:
-                req_start = time.monotonic()
-                base = f"/api/doors/{ev}/{d}"
-                status, card = client._call("GET", f"{base}/card?binding={client.binding}&token={client.token}")
-                if status != 200:
-                    raise RuntimeError(f"card {status}")
-                if card["epoch"] != seen_epoch:
-                    seen_epoch = card["epoch"]
-                    oracle.on_restart(seen_epoch)
-                mono = time.monotonic()
-                oracle.on_issue(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"], mono)
-                receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
-                receipt["binding"] = client.binding
-                st, _ = client._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": client.token})
-                if st != 204:
-                    raise RuntimeError(f"receipt {st}")
-                oracle.on_receipt(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"], True,
-                                  time.monotonic())
-                latencies.append(time.monotonic() - req_start)
-            except Exception as exc:  # noqa: BLE001 - counted and reported, never hidden
-                errors.append(f"{d}: {exc}")
-        # The desk and the oracle must agree on every door, including paused clients.
-        status, state = server.call("GET", f"/api/events/{ev}/state")
-        if status == 200:
-            oracle.on_publish({x["door"]: x["update"] for x in state["doors"] if x["door"] in doors})
-            check_now = time.monotonic()
-            for x in state["doors"]:
-                d = x["door"]
-                if d in doors:
-                    if x["screen"]["kind"] != oracle.state(d, check_now):
-                        disagreements_this_minute += 1
-
-    def take_sample():
-        nonlocal disagreements_this_minute
-        ms = sorted(x * 1000 for x in latencies)
-        inv = server.call("GET", f"/api/events/{ev}/invariants")[1]
-        samples.append({
-            "t": round(time.monotonic() - t0, 1), "rss_mb": rss_mb(server.proc.pid),
-            "db_mb": round((data_dir / "wrongdoor.db").stat().st_size / 2**20, 3),
-            "p50_ms": round(statistics.median(ms), 2) if ms else None,
-            "p95_ms": round(ms[int(0.95 * (len(ms) - 1))], 2) if ms else None,
-            "polls": len(ms), "errors": len(errors), "invariants_ok": not inv["errors"],
-            "oracle_disagreements": disagreements_this_minute})
-        latencies.clear()
-        errors.clear()
-        disagreements_this_minute = 0
-        print(f"[soak] {samples[-1]}", flush=True)
-
-    while time.monotonic() - t0 < duration:
-        now = time.monotonic()
-        if now >= next_restart:
-            server.kill()
-            down = time.monotonic()
-            server = Server(data_dir, port)
-            while not server.healthy():
-                time.sleep(0.05)
-            rec = {"t": round(time.monotonic() - t0, 1), "down_s": round(time.monotonic() - down, 2)}
-            restarts.append(rec)
-            planned_outages.append(rec)
-            head = server.call("GET", f"/api/events/{ev}/state")[1]["head"]
-            if head < last_published:
-                lost += 1
-            next_restart += a.restart_every
-        if now >= next_change:
-            room = rng.choice(sorted(doors))
-            slot = day + timedelta(minutes=45 * rng.randrange(2, 9))
-            end = slot + timedelta(minutes=40)
-            body = {"closures": [{"room": room, "start": slot.isoformat(), "end": end.isoformat()}]}
-            status, prev = server.call("POST", f"/api/events/{ev}/preview", body)
-            if status == 200 and prev["outcome"]["kind"] in ("plan_minimal", "plan_unproven"):
-                status, res = server.call("POST", f"/api/events/{ev}/publish",
-                                          {"preview_id": prev["id"], "idem_key": f"soak-{publications}-{now}",
-                                           "actor": OPERATOR})
-                if status == 200 and res["kind"] == "ok":
-                    publications += 1
-                    last_published = res["revision"]
-                    status, sheet = server.call("POST", f"/api/events/{ev}/sheets", {"door": room})
-                    if status == 200:
-                        page = server.call("GET", sheet["url"])[1].decode("utf-8")
-                        code = page.split('class="sheet-code">')[1].split("<")[0]
-                        sheets.append((sheet["sheet_id"], code))
-            next_change += a.change_every
-        if sheets and rng.random() < 0.05:
-            sid, code = sheets.pop(0)
-            for action in ("posted", "removed"):  # through the volunteer route, with the code on the sheet
-                st, body = server.call_volunteer(f"/api/vol/{ev}/sheet", vol_token,
-                                                 {"sheet_id": sid, "action": action, "code": code,
-                                                  "actor": VOLUNTEER, "idem_key": f"{sid}:{action}"})
-                if st == 200 and body.get("verdict") in ("recorded", "duplicate"):
-                    volunteer_events += 1
-                else:
-                    errors.append(f"volunteer {sid} {action}: {st} {body}")
-        if now >= next_pause:
-            paused_until[rng.choice(sorted(doors))] = now + rng.uniform(30, 90)
-            next_pause += 600
-        poll_round()
-        if time.monotonic() >= next_sample:
-            take_sample()
-            next_sample += a.sample_every
-        time.sleep(2)
-    take_sample()  # always end with a sample of the final state
-    server.kill()
-    out = Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
-    report = {"commit": g.commit, "dirty": g.dirty, "started_utc": started.isoformat(timespec="seconds"),
-              "hours": round(duration / 3600, 3), "doors": len(doors), "samples": samples,
-              "restarts": restarts, "planned_outages": planned_outages,
-              "publications": publications, "volunteer_events": volunteer_events,
-              "lost_publications": lost, "actors": actors,
-              "rss_note": "rss_mb is read from /proc on Linux; it is null on other systems",
-              "simulated": "scripted operator and volunteer, simulated doors, one machine"}
-    path = out / f"soak-{(g.commit or 'unknown')[:7]}.json"
+    mode = "smoke" if a.smoke else "long"
+    duration = 0.0 if a.smoke else ((a.minutes or 0) * 60 + (a.hours or 0) * 3600 or 6 * 3600)
+    expected_restarts = 1 if a.smoke else int(duration // a.restart_every) if a.restart_every > 0 else 0
+    runner: Optional[SoakRunner] = None
+    runner_error: Optional[str] = None
+    report: Dict[str, Any] = {}
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        data_dir = Path(tmp) / "data"
+        try:
+            ev, bindings, day = build_event(data_dir, a.doors)
+            runner = SoakRunner(data_dir, ev, bindings, day, a.doors, a.seed, a.sample_every, mode,
+                                expected_restarts)
+            if a.smoke:
+                runner.run_smoke()
+            else:
+                runner.run_long(duration, a.change_every, a.restart_every)
+        except Exception as exc:  # noqa: BLE001 - still save artifact before exiting nonzero
+            runner_error = f"{type(exc).__name__}: {redact(exc)}"
+        finally:
+            if runner is not None:
+                report = runner.build_report(duration, runner_error)
+                runner.server.kill()
+            else:
+                g = git_state()
+                report = {"mode": mode, "commit": g.commit, "dirty": g.dirty, "doors": a.doors,
+                          "samples": [], "restarts": [], "runner_error": runner_error}
+    path = _output_path(a.out, mode, report.get("commit"))
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {path}")
-    tmp.cleanup()
     failures = evaluate_soak(report)
     for msg in failures:
         print(f"SOAK FAIL: {msg}", file=sys.stderr)

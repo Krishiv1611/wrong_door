@@ -33,6 +33,13 @@ def _history_html(footer: str) -> str:
     revs = [j, a]
     spec = json.loads((history.DATA / "expected_answers.json").read_text(encoding="utf-8"))
     rows_html: List[str] = []
+    # Also note honest split of benchmark answers.
+    wd = res.counts["wrong_door"]
+    summary_line = (
+        f"Across 64 changed FOSDEM tickets, {wd['individual_direct']} get individual directions, "
+        f"{wd['grouped_direct']} share a track notice, and {wd['not_listed_direct']} report that the talk is "
+        "no longer on the schedule."
+    )
     for row, item in zip(res.rows, spec["rows"]):
         arrive = datetime.fromisoformat(item["arrive_at"])
         day = datetime.fromisoformat(item["old_start"]).date()
@@ -64,8 +71,8 @@ def _history_html(footer: str) -> str:
         '<header><h1><span class="mark" aria-hidden="true">↱</span> 64-ticket real history</h1>'
         f'<p>{html.escape(history.HISTORY_SOURCE)}</p></header>'
         '<main><nav><a href="../index.html">Back to overview</a>'
-        '<a href="../replay.html">Door-sign replay</a></nav>'
-        '<section class="card"><div class="table-wrap"><table>'
+        '<a href="../replay.html">Interactive replay</a></nav>'
+        f'<section class="card"><p>{html.escape(summary_line)}</p><div class="table-wrap"><table>'
         '<thead><tr><th>Talk</th><th>Old ticket</th><th>Visible sign line</th><th>System verdicts</th></tr></thead>'
         f'<tbody>{"".join(rows_html)}</tbody></table></div></section></main>'
         f'<footer>{footer}</footer></body></html>\n'
@@ -131,9 +138,10 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
     commit_label = (g.commit or "unknown")[:10]
     footer = _footer(commit_label, built_at)
 
-    # 1. Run the deterministic E17 drill and capture real frames, report, static site, and secret values to scan.
+    # 1. Run both recovery orders from fresh temp stores to capture truthful, sanitized traces + static site.
     frames: List[Dict[str, Any]] = []
     drill_secrets: List[str] = []
+    trace = drillscript.run_trace_pair(io.StringIO(), commit=commit_label)
     with tempfile.TemporaryDirectory() as tmp:
         data_dir = Path(tmp) / "data"
         buf = io.StringIO()
@@ -160,11 +168,24 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
             for r in conn.execute("SELECT check_code FROM sheets").fetchall():
                 drill_secrets.append(r["check_code"])
 
-    # 2. Replay frames & static assets.
+    # Enrich each preview frame with published vs last counted reported revision from the real HTTP trace.
+    rc_steps = {s["step"]: s for s in trace["branches"]["reconnect_first"]["steps"]}
+    for f in frames:
+        snap = rc_steps.get(f["step"])
+        if snap:
+            f["published_rev"] = snap["published_rev"]
+            ds = snap["doors"].get(f["door"], {})
+            f["reported_rev"] = ds.get("reported_rev")
+            f["screen_kind"] = ds.get("screen_kind")
+
+    # 2. Replay frames, full dual-branch trace & static assets (pure sign-render.js only; no polling).
     (out / "replay").mkdir(parents=True, exist_ok=True)
     replay_json = json.dumps(frames, ensure_ascii=False)
+    trace_json = json.dumps(trace, ensure_ascii=False)
     (out / "replay" / "e17.json").write_text(replay_json, encoding="utf-8")
+    (out / "replay" / "trace.json").write_text(trace_json, encoding="utf-8")
     (out / "static").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(root / "wrongdoor" / "static" / "sign-render.js", out / "static" / "sign-render.js")
     shutil.copy2(root / "wrongdoor" / "static" / "sign.js", out / "static" / "sign.js")
     shutil.copy2(root / "wrongdoor" / "static" / "styles.css", out / "static" / "styles.css")
     shutil.copy2(root / "pages_src" / "pages.css", out / "pages.css")
@@ -192,9 +213,9 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
     (out / "index.html").write_text(idx_html, encoding="utf-8")
 
     rep_tpl = (root / "pages_src" / "replay.html").read_text(encoding="utf-8")
-    safe_replay_json = replay_json.replace("</", "<\\/")
+    safe_trace_json = trace_json.replace("</", "<\\/")
     (out / "replay.html").write_text(
-        rep_tpl.replace("$footer", footer).replace("$replay_json", safe_replay_json),
+        rep_tpl.replace("$footer", footer).replace("$trace_json", safe_trace_json),
         encoding="utf-8",
     )
 

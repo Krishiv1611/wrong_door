@@ -161,15 +161,25 @@ function ensureDoorRow(door) {
   printBtn.addEventListener("click", () => printSheet(door));
   const offBtn = document.createElement("button");
   offBtn.type = "button";
-  offBtn.textContent = "Screen covered/off";
+  offBtn.textContent = "Screen off";
   offBtn.addEventListener("click", async () => {
     const res = await api("POST", `/api/events/${encodeURIComponent(eventId)}/screen-off`, { door });
     if (res.status !== 200) { showError(res.data.error || "Could not record screen off."); }
     refresh();
   });
-  act.append(printBtn, offBtn);
+  const coverBtn = document.createElement("button");
+  coverBtn.type = "button";
+  coverBtn.textContent = "Screen covered";
+  coverBtn.addEventListener("click", async () => {
+    const isCovered = coverBtn.dataset.covered === "1";
+    const endpoint = isCovered ? "screen-restored" : "screen-covered";
+    const res = await api("POST", `/api/events/${encodeURIComponent(eventId)}/${endpoint}`, { door });
+    if (res.status !== 200) { showError(res.data.error || "Could not update screen cover state."); }
+    refresh();
+  });
+  act.append(printBtn, offBtn, coverBtn);
   tr.append(room, here, screen, paper, covered, act);
-  const entry = { tr, selectBtn, here, screen, paper, covered, printBtn, offBtn };
+  const entry = { tr, selectBtn, here, screen, paper, covered, printBtn, offBtn, coverBtn };
   doorRows.set(door, entry);
   return entry;
 }
@@ -307,7 +317,14 @@ function renderState() {
   $("advance").hidden = !state.replay_now;
   chooseSelectedDoor();
 
-  const sorted = [...state.doors].sort((a, b) => doorPriority(a) - doorPriority(b) || (a.door < b.door ? -1 : 1));
+  const pinDrill = Boolean(window.wdDrillActive) && state.doors.some((d) => d.door === "UD2.218A");
+  const sorted = [...state.doors].sort((a, b) => {
+    if (pinDrill) {
+      if (a.door === "UD2.218A") { return -1; }
+      if (b.door === "UD2.218A") { return 1; }
+    }
+    return doorPriority(a) - doorPriority(b) || (a.door < b.door ? -1 : 1);
+  });
   const tbody = $("doors");
   const liveSet = new Set(sorted.map((d) => d.door));
   for (const [door, entry] of doorRows) {
@@ -324,7 +341,10 @@ function renderState() {
     if (d.has_screen === false) {
       entry.screen.className = "screen wait";
       entry.screen.textContent = "No screen (paper only)";
+      entry.coverBtn.hidden = true;
+      entry.offBtn.hidden = true;
     } else {
+      entry.offBtn.hidden = false;
       const [cls, words] = screenWords(d.screen);
       // Plain words for which update the door needs and which one its screen last showed.
       let txt = d.reported_rev === null || d.reported_rev === undefined
@@ -334,10 +354,18 @@ function renderState() {
       if (d.screen.age_s !== null && d.screen.age_s !== undefined && d.screen.kind !== "quiet") {
         txt += ` · ${Math.max(0, Math.round(d.screen.age_s))}s`;
       }
-      if (d.screen_off_confirmed) { txt += " · covered/off"; }
+      if (d.screen_covered) {
+        txt = "Screen covered · current paper required";
+      } else {
+        if (d.needs_post_restore_receipt) { txt += " · cover removed, waiting for fresh report"; }
+        if (d.screen_off_confirmed) { txt += " · switched off"; }
+      }
       if (d.screen.source === "wall") { txt += " · desk wall tile"; }
-      entry.screen.className = `screen ${cls}`;
+      entry.screen.className = `screen ${d.screen_covered ? "bad" : cls}`;
       entry.screen.textContent = txt;
+      entry.coverBtn.hidden = false;
+      entry.coverBtn.dataset.covered = d.screen_covered ? "1" : "0";
+      entry.coverBtn.textContent = d.screen_covered ? "Cover removed" : "Screen covered";
     }
     if (d.paper.stale.length) {
       entry.paper.className = "paper stale";
@@ -369,7 +397,10 @@ function renderState() {
     }
   }
   if (!sameOrder) {
+    const focused = document.activeElement;
+    const keepFocus = focused && tbody.contains(focused);
     tbody.replaceChildren(...orderedNodes);
+    if (keepFocus) { focused.focus({ preventScroll: true }); }
   }
 
   const last = state.history[state.history.length - 1];
@@ -893,6 +924,7 @@ function switchTo(id) {
   $("lose-room").replaceChildren();
   $("try-title").textContent = "";
   if ([...$("event-switch").options].some((o) => o.value === id)) { $("event-switch").value = id; }
+  if (typeof window.wdRefreshDrill === "function") { window.wdRefreshDrill(); }
   refresh();
 }
 $("event-switch").addEventListener("change", () => switchTo($("event-switch").value));
@@ -1079,7 +1111,10 @@ async function refresh() {
     const { status, data } = await api("GET", "/api/events");
     if (status !== 200 || !isCurrent(token)) return;
     eventId = data.events && data.events[0] && data.events[0].id;
-    if (eventId) { sessionStorage.setItem("wd-event", eventId); }
+    if (eventId) {
+      sessionStorage.setItem("wd-event", eventId);
+      if (typeof window.wdRefreshDrill === "function") { window.wdRefreshDrill(); }
+    }
     if (!eventId) { $("happening").textContent = "No event yet."; return; }
   }
   const prevHead = state ? state.head : null;
@@ -1128,6 +1163,7 @@ async function health() {
 
 refresh().then(loadEvents);
 window.wdSwitchEvent = async (id) => { await loadEvents(); switchTo(id); };
+window.wdRerenderDesk = () => { if (state) { renderState(); } };
 setInterval(() => { if ($("lost").hidden) refresh(); }, 2000);
 setInterval(health, 2000);
 
@@ -1218,8 +1254,8 @@ function renderNaive() {
 }
 $("naive-toggle").addEventListener("change", renderNaive);
 
-// "Simulate a power cut" (sandbox only): the server reopens its database and starts a new epoch, as after a
-// restart. The restart banner then says what survived; screens count again only after they report again.
+// "Simulate a power cut" (sandbox only): advances this sandbox event's simulated generation only.
+// Other events and the shared store stay untouched; crash drills test real process restarts.
 $("power-cut").addEventListener("click", async () => {
   const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/power-cut`, {});
   $("publish-result").textContent = status === 200 ? data.note : (data.error || `Could not simulate (${status}).`);

@@ -56,6 +56,8 @@ class Oracle:
         self.sheets: Dict[str, Tuple[str, int, Optional[str]]] = {}
         self.up: Set[str] = set()
         self.off_seq: Dict[str, int] = {}
+        self.phys_covered: Set[str] = set()
+        self.restore_seq: Dict[str, int] = {}
 
     # ---------------------------------------------------------------- events
 
@@ -104,6 +106,8 @@ class Oracle:
         self.counted_epochs[door].add(epoch)
         if door in self.off_seq and issued_seq > self.off_seq[door]:
             del self.off_seq[door]
+        if door in self.restore_seq and issued_seq > self.restore_seq[door]:
+            del self.restore_seq[door]
         return True
 
     def on_sheet(self, sheet_id: str, door: str, door_rev: int, action: str, code_ok: bool,
@@ -120,6 +124,17 @@ class Oracle:
     def on_screen_off(self, door: str) -> None:
         self._seq += 1
         self.off_seq[door] = self._seq
+
+    def on_screen_covered(self, door: str) -> None:
+        self._seq += 1
+        self.phys_covered.add(door)
+        self.restore_seq.pop(door, None)
+
+    def on_screen_restored(self, door: str) -> None:
+        if door in self.phys_covered:
+            self._seq += 1
+            self.phys_covered.discard(door)
+            self.restore_seq[door] = self._seq
 
     # ---------------------------------------------------------------- derived
 
@@ -150,8 +165,10 @@ class Oracle:
     def covered(self, door: str, mono: float) -> bool:
         bkind = self.binding_kind.get(door)
         trusted = bkind == "device" or (bkind == "wall" and self.event_kind in WALL_KINDS)
-        off = door in self.off_seq
-        display = self.has_screen[door] and trusted and not off and self.state(door, mono) == "current"
+        off = door in self.off_seq or door in self.phys_covered
+        awaiting_restore = door in self.restore_seq
+        display = (self.has_screen[door] and trusted and not off and not awaiting_restore
+                   and self.state(door, mono) == "current")
         current_sheet = any(
             self.sheets[s][0] == door and self.sheets[s][1] == self.door_rev[door]
             and (self.sheets[s][2] is None or self.sheets[s][2] == self.day)

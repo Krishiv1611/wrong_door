@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Sequence, TYPE_CHECKING
 
 from wrongdoor import delivery, drill, rules, site, templates, views
-from wrongdoor.httpbase import HTTPError, Request, Response, _sheet_result, html_response, json_response, path_url
+from wrongdoor.httpbase import (
+    HTTPError, Request, Response, _parse_expected_version, _sheet_result, html_response, json_response, path_url,
+)
 from wrongdoor.routes_public import _record_drill_sheet
 from wrongdoor.templates import esc
 
@@ -29,7 +31,7 @@ def _create_sheet(app: "App", req: Request) -> Response:
     door_rev = views.door_rev(revs, door, 1, day=today)
     ticket = delivery.create_sheet(app.store, ev, door, door_rev, time.monotonic(), day=today)
     if door == drill.DRILL_B and drill.has_step(app.store, ev, "publish"):
-        drill.record(app.store, ev, "print", f"Sheet {ticket.sheet_id} printed.")
+        drill.record(app.store, ev, "print", f"Sheet {ticket.sheet_id} issued (not yet posted).")
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": path_url("print", ev, ticket.sheet_id)})
 
 
@@ -90,20 +92,42 @@ def _desk_sheet_event(app: "App", req: Request) -> Response:
     """The desk records a sheet up or down without its code, with a reason."""
     ev, sheet_id, body = req.params["event"], req.params["sheet"], req.json()
     action = str(body.get("action"))
+    exp_ver = _parse_expected_version(body.get("expected_version"))
     verdict = delivery.record_sheet_event(app.store, ev, sheet_id, action, "desk",
-                                          str(body.get("idem_key") or ""), None, str(body.get("reason") or ""))
+                                          str(body.get("idem_key") or ""), None, str(body.get("reason") or ""),
+                                          expected_version=exp_ver)
     _record_drill_sheet(app, ev, sheet_id, action, verdict)
-    return _sheet_result(app, ev, verdict, sheet_id)
+    return _sheet_result(app, ev, verdict, sheet_id, action)
 
 
 def _desk_screen_off(app: "App", req: Request) -> Response:
-    """The desk records a screen covered or switched off."""
+    """The desk records a screen switched off."""
     ev, body = req.params["event"], req.json()
     door = str(body.get("door") or "")
     if door not in app.store.head(ev).snapshot.rooms:
         raise HTTPError(400, f"Unknown room {door!r}.")
     delivery.confirm_screen_off(app.store, ev, door, "desk")
     return json_response(200, {"ok": True})
+
+
+def _desk_screen_covered(app: "App", req: Request) -> Response:
+    """The desk confirms a screen is physically covered (persists until explicitly restored)."""
+    ev, body = req.params["event"], req.json()
+    door = str(body.get("door") or "")
+    if door not in app.store.head(ev).snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    verdict = delivery.confirm_screen_covered(app.store, ev, door, str(body.get("actor") or "desk")[:80])
+    return json_response(200, {"ok": True, "verdict": verdict})
+
+
+def _desk_screen_restored(app: "App", req: Request) -> Response:
+    """The desk confirms a physical cover was removed; a fresh report is still required before trusting display."""
+    ev, body = req.params["event"], req.json()
+    door = str(body.get("door") or "")
+    if door not in app.store.head(ev).snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    verdict = delivery.confirm_screen_restored(app.store, ev, door, str(body.get("actor") or "desk")[:80])
+    return json_response(200, {"ok": True, "verdict": verdict})
 
 
 def _ul(items: Sequence[str]) -> str:
@@ -164,7 +188,9 @@ def _drill(app: "App", req: Request) -> Response:
     inc = delivery.incident_state(app.store, ev, time.monotonic())
     stale = [sid for d in inc.doors.values() for sid in d.paper.stale_sheets]
     return json_response(200, {
-        "eligible": True, "done": prog.done, "next_step": prog.next_step,
+        "eligible": True, "done": prog.done, "verified_closed": prog.verified_closed,
+        "resume_requested": prog.resume_requested, "early_resume": prog.early_resume,
+        "next_step": prog.next_step,
         "steps": [{"step": s.step, "key": s.key, "text": s.text, "ok": s.ok, "why": s.why, "at": s.at}
                   for s in prog.steps],
         "health": {"closed": inc.closed, "stale_sheets": stale},
@@ -174,6 +200,12 @@ def _drill(app: "App", req: Request) -> Response:
 def _drill_new(app: "App", req: Request) -> Response:
     """Start a fresh sandbox exercise event without clearing existing data."""
     ev = drill.new_exercise(app.store)
+    return json_response(200, {"event_id": ev})
+
+
+def _drill_alt(app: "App", req: Request) -> Response:
+    """Start a fresh sandbox exercise using unrelated room IDs (HALL-1..HALL-4)."""
+    ev = drill.new_alt_exercise(app.store)
     return json_response(200, {"event_id": ev})
 
 
@@ -193,7 +225,7 @@ def _wall_toggle(app: "App", req: Request, paused: bool) -> Response:
         if paused:
             drill.record(app.store, ev, "pause", f"{door} paused.")
         elif drill.has_step(app.store, ev, "second_change"):
-            drill.record(app.store, ev, "resume", f"{door} resumed.")
+            drill.mark_resume_requested(app.store, ev)
     return json_response(200, {"door": door, "paused": paused})
 
 

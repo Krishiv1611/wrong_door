@@ -128,8 +128,10 @@ class TamperTests(unittest.TestCase):
                 "binding": b, "epoch": issued.epoch, "serve_seq": issued.serve_seq, "door_rev": issued.door_rev,
                 "fingerprint": issued.fingerprint}, 10.1 + i)
         t = delivery.create_sheet(self.store, self.event, "UD2.218A", 1, 0.0)
-        delivery.record_sheet_event(self.store, self.event, t.sheet_id, "posted", "vol", "p", t.check_code)
-        delivery.record_sheet_event(self.store, self.event, t.sheet_id, "removed", "vol", "r", t.check_code)
+        delivery.record_sheet_event(self.store, self.event, t.sheet_id, "posted", "vol", "p", t.check_code,
+                                    expected_version=0)
+        delivery.record_sheet_event(self.store, self.event, t.sheet_id, "removed", "vol", "r", t.check_code,
+                                    expected_version=1)
         delivery.confirm_screen_off(self.store, self.event, "UD2.218A", "vol")
 
     def tearDown(self):

@@ -129,8 +129,9 @@ class _Run:
         if not printed:
             raise CaseError(f"step {n}: no sheet has been printed for {door}")
         ticket = printed[0] if s.get("which") == "first" else printed[-1]
+        ver = delivery.sheet_versions(self.store, self.ev).get(ticket.sheet_id, 0)
         verdict = delivery.record_sheet_event(self.store, self.ev, ticket.sheet_id, action, "case",
-                                              f"case-{n}", s.get("code", ticket.check_code))
+                                              f"case-{n}", s.get("code", ticket.check_code), expected_version=ver)
         if verdict not in ("recorded", "duplicate") and not s.get("expect_rejected"):
             raise CaseError(f"step {n}: sheet {action} was {verdict}")
 

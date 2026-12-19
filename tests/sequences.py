@@ -162,7 +162,9 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
             ticket, d, rev, sheet_day = rng.choice(tickets)
             action = "removed" if kind == "remove" or (kind == "wrong_code" and rng.random() < 0.5) else "posted"
             code = ticket.check_code if kind != "wrong_code" else "ZZZZ"
-            delivery.record_sheet_event(store, ev, ticket.sheet_id, action, "script:vol", f"s{seed}-{step}", code)
+            ver = delivery.sheet_versions(store, ev).get(ticket.sheet_id, 0)
+            delivery.record_sheet_event(store, ev, ticket.sheet_id, action, "script:vol", f"s{seed}-{step}", code,
+                                        expected_version=ver)
             oracle.on_sheet(ticket.sheet_id, d, rev, action, kind != "wrong_code", day=sheet_day)
         elif kind == "screen_off":
             d = rng.choice(doors)

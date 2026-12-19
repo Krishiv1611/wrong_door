@@ -54,7 +54,7 @@ def _measure(live: LiveServer, ev: str, door: str, binding: str, token: str, sam
         st, _, _ = live.request("POST", f"/api/doors/{ev}/{door}/receipt", body,
                                 headers={"X-Door-Token": token})
         rcpt_ms.append((time.perf_counter() - t0) * 1000)
-        assert st == 204, st
+        assert st in (200, 204), st
     return {
         "state_bytes": state_bytes,
         "state_p50_ms": round(statistics.median(state_ms), 2),

@@ -1018,12 +1018,27 @@ class BrowserE17(unittest.TestCase):
             page.on("request", lambda req: api_hits.append(req.url) if "/api/" in req.url else None)
             page.goto(f"http://127.0.0.1:{port}/replay.html")
             expect(page.locator("#door")).to_contain_text("UD2.218A", timeout=5000)
-            expect(page.locator("#directions")).to_contain_text("The state of Go", timeout=5000)
+            # Step 6 shows last counted report (Update 1), honestly distinct from published Update 3.
+            expect(page.locator("#st-pub")).to_contain_text("Update 3")
+            expect(page.locator("#st-rep")).to_contain_text("Update 1")
+            expect(page.locator("#meta")).to_contain_text("Update 1")
+            expect(page.locator("#ticket-answer")).to_contain_text("UD2.120")
+            # Reconnecting shows both directions on UD2.218A while staying open for stale paper.
+            page.get_by_role("button", name="7. reconnect first").click()
+            expect(page.locator("#meta")).to_contain_text("Update 3")
+            expect(page.locator("#directions")).to_contain_text("The state of Go")
             expect(page.locator("#directions")).to_contain_text("UD2.120")
             expect(page.locator("#directions")).to_contain_text("Spegel")
             expect(page.locator("#directions")).to_contain_text("UB5.132")
-            page.get_by_role("button", name="Step 3").click()
-            expect(page.locator("#meta")).to_contain_text("Update 2")
+            expect(page.locator("#st-closed")).to_contain_text("Open")
+            # Step 3 shows published Update 2 vs last counted report Update 1.
+            page.get_by_role("button", name="3. others report").click()
+            expect(page.locator("#st-pub")).to_contain_text("Update 2")
+            expect(page.locator("#meta")).to_contain_text("Update 1")
+            expect(page.locator("#st-rep")).to_contain_text("Update 1")
+            # Step 8 closes once both screen and paper are resolved.
+            page.get_by_role("button", name="8. remove sheet").click()
+            expect(page.locator("#st-closed")).to_contain_text("Closed")
             self.assertEqual(api_hits, [])
         finally:
             httpd.shutdown()

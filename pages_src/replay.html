@@ -3,75 +3,277 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign replay · Wrong Door</title>
+<title>Interactive replay · Wrong Door</title>
 <link rel="stylesheet" href="pages.css">
 </head>
 <body>
-<header>
-  <h1><span class="mark" aria-hidden="true">↱</span> Door-sign replay</h1>
-  <p>Replay of recorded cards · no server</p>
+<header class="page-head">
+  <h1><span class="mark" aria-hidden="true">↱</span> A talk moves A → B → A. What does B see?</h1>
+  <p><span class="badge sim">Interactive replay · recorded run · no server</span> Real HTTP outputs captured from Wrong Door; run the full editable sandbox locally with <span class="mono">python -m wrongdoor</span>.</p>
 </header>
 <main>
-  <nav><a href="index.html">Back to overview</a><a href="demo/report.html">Incident report</a></nav>
-  <section class="card">
-    <p><span class="badge sim">Replay of recorded cards · no server</span> Step through the exact cards captured from the deterministic HTTP E17 drill.</p>
-    <div class="controls" role="group" aria-label="Drill steps" id="steps"></div>
-    <div class="controls">
+  <nav aria-label="Replay navigation">
+    <a href="index.html">Overview</a>
+    <a href="demo/report.html">Incident report</a>
+    <a href="history/index.html">64-ticket real history</a>
+    <a href="replay/trace.json" download="wrong-door-trace.json">Download sanitized trace</a>
+  </nav>
+
+  <section class="card" aria-labelledby="compare-h">
+    <p class="eyebrow">Step 1 · First 10 seconds</p>
+    <h2 id="compare-h">Pick one of two old tickets at door UD2.218A</h2>
+    <div class="ticket-row" role="group" aria-label="Old tickets">
+      <button type="button" class="ticket" data-ticket="go" aria-pressed="true">
+        <strong>The state of Go (from update 2)</strong>
+        <small>Ticket sent you to UD2.218A · 10:30</small>
+      </button>
+      <button type="button" class="ticket" data-ticket="spegel" aria-pressed="false">
+        <strong>Spegel (from update 1)</strong>
+        <small>Ticket sent you to UD2.218A · 10:30</small>
+      </button>
+    </div>
+    <p id="ticket-answer" class="callout-warn" role="status"></p>
+    <div class="controls" role="group" aria-label="Schedule history comparison">
+      <button type="button" id="view-full" aria-pressed="true">All published updates [1, 2, 3]</button>
+      <button type="button" id="view-end" aria-pressed="false">First and final schedules [1, 3]</button>
+    </div>
+    <p id="compare-note" class="eyebrow"></p>
+    <details>
+      <summary>Why did both people come here?</summary>
+      <ul id="placements-list"></ul>
+      <p>Controlled example of what retaining the middle revision adds. An attendee holding a full talk ID could still search the final schedule.</p>
+    </details>
+  </section>
+
+  <section class="card" aria-labelledby="replay-h">
+    <p class="eyebrow">Step 2 · Published vs reported · Both recovery orders</p>
+    <h2 id="replay-h">Can we close this door?</h2>
+    <div class="controls" role="group" aria-label="Recovery order">
+      <button type="button" id="branch-reconnect" aria-pressed="true">Reconnect door first</button>
+      <button type="button" id="branch-remove" aria-pressed="false">Remove old paper first</button>
+      <button type="button" id="btn-back">Back</button>
+      <button type="button" id="btn-next">Next step</button>
+      <button type="button" id="btn-reset">Reset</button>
       <label for="door-sel">Door <select id="door-sel"></select></label>
     </div>
-    <div class="sign-box" id="replay-sign">
-      <header><h1 id="door">—</h1><p id="meta"></p></header>
-      <div id="unavailable" class="sign-banner" hidden></div>
-      <div class="sign-body">
-        <div id="now"></div>
-        <div id="directions"></div>
-        <p id="stale" hidden></p>
+    <div class="controls" role="group" aria-label="Recorded steps" id="steps"></div>
+
+    <div class="replay-grid">
+      <div>
+        <div class="sign-box" id="replay-sign" aria-live="polite">
+          <header><h2 id="door">UD2.218A</h2><p id="meta"></p></header>
+          <div id="unavailable" class="sign-banner" hidden></div>
+          <div class="sign-body">
+            <div id="now"></div>
+            <div id="directions"></div>
+            <p id="stale" hidden></p>
+          </div>
+        </div>
+        <p id="card-source" class="eyebrow" style="margin-top:0.5rem"></p>
+      </div>
+
+      <div>
+        <div class="status-strip">
+          <div class="stat"><span>Published</span><strong id="st-pub">—</strong></div>
+          <div class="stat"><span>Last counted report</span><strong id="st-rep">—</strong></div>
+          <div class="stat"><span>Stale paper</span><strong id="st-paper">—</strong></div>
+          <div class="stat"><span>Incident</span><strong id="st-closed">—</strong></div>
+        </div>
+        <p id="step-action"></p>
+        <div id="reasons-box" class="callout-warn" hidden>
+          <strong>Why still open</strong>
+          <ul id="reasons-list"></ul>
+        </div>
+        <div id="naive-box" class="callout-warn" hidden></div>
+        <div id="predict-box" class="card" hidden>
+          <p class="eyebrow">What would you fix first?</p>
+          <p>Both actions are valid; neither closes the incident on its own.</p>
+          <div class="controls">
+            <button type="button" id="pick-reconnect">Reconnect UD2.218A first</button>
+            <button type="button" id="pick-remove">Remove S-UD2.218A-2-01 first</button>
+          </div>
+        </div>
+        <div class="controls">
+          <button type="button" id="btn-restart">Jump to restart while closed</button>
+        </div>
       </div>
     </div>
   </section>
+
+  <section class="card" aria-labelledby="inspect-h">
+    <h2 id="inspect-h">Inspect this decision</h2>
+    <p>Every state above came from a real HTTP run with no server-side tokens or check codes exported. Re-check internal consistency yourself with the standard-library-only checker:</p>
+    <pre>python tools/check_trace.py replay/trace.json</pre>
+    <p>This checks internal consistency of the recorded scenario (not authenticity, physical paper reality, or live databases). For live databases use <span class="mono">python tools/audit_db.py wrongdoor.db</span>.</p>
+    <p><strong>Run the full editable sandbox locally:</strong> <span class="mono">git clone https://github.com/Krishiv1611/wrong_door &amp;&amp; cd wrong_door &amp;&amp; python -m wrongdoor</span></p>
+  </section>
+
+  <noscript>
+    <section class="card">
+      <h2>Static fallback (JavaScript disabled)</h2>
+      <p>At UD2.218A, with all published updates [1, 2, 3], the sign shows both <strong>The state of Go → UD2.120 · 10:30</strong> and <strong>Spegel → UB5.132 · 10:30</strong>. Comparing only first and final schedules [1, 3] drops The state of Go. Download <a href="replay/trace.json">replay/trace.json</a> to inspect every recorded state.</p>
+    </section>
+  </noscript>
 </main>
 <footer>$footer</footer>
-<script id="replay-data" type="application/json">$replay_json</script>
+<script id="trace-data" type="application/json">$trace_json</script>
 <script type="module">
-import { renderRecordedCard } from "./static/sign.js";
+import { renderCardInto, parseMs } from "./static/sign-render.js";
 
-let frames = [];
+const el = (id) => document.getElementById(id);
+let trace = null;
 try {
-  const res = await fetch("./replay/e17.json");
-  if (res.ok) { frames = await res.json(); }
-} catch (err) {
-  frames = [];
-}
-if (!frames.length) {
-  frames = JSON.parse(document.getElementById("replay-data").textContent || "[]");
+  const res = await fetch("./replay/trace.json");
+  if (res.ok) { trace = await res.json(); }
+} catch (err) { trace = null; }
+if (!trace) {
+  trace = JSON.parse(el("trace-data").textContent || "{}");
 }
 
-const steps = [...new Set(frames.map((f) => f.step))].sort((a, b) => a - b);
-const doors = [...new Set(frames.map((f) => f.door))].sort();
-let curStep = steps[steps.length - 1] || 1;
-let curDoor = doors.includes("UD2.218A") ? "UD2.218A" : (doors[0] || "");
-
-const sel = document.getElementById("door-sel");
-sel.replaceChildren(...doors.map((d) => new Option(d, d)));
-sel.value = curDoor;
-
-const bar = document.getElementById("steps");
-function draw() {
-  for (const btn of bar.querySelectorAll("button")) {
-    btn.setAttribute("aria-pressed", String(Number(btn.dataset.step) === curStep));
+const state = { branch: "reconnect_first", stepIdx: 5, door: "UD2.218A", view: "full", ticket: "go" };
+function loadHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("branch") && trace.branches[p.get("branch")]) { state.branch = p.get("branch"); }
+  if (p.get("door")) { state.door = p.get("door"); }
+  if (p.get("view") === "end" || p.get("view") === "full") { state.view = p.get("view"); }
+  if (p.get("ticket") === "go" || p.get("ticket") === "spegel") { state.ticket = p.get("ticket"); }
+  const steps = trace.branches[state.branch].steps;
+  if (p.get("step") !== null) {
+    const idx = steps.findIndex((s) => String(s.step) === p.get("step"));
+    if (idx >= 0) { state.stepIdx = idx; }
   }
-  const f = frames.find((x) => x.step === curStep && x.door === curDoor);
-  if (f) { renderRecordedCard(f); }
 }
-for (const s of steps) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.dataset.step = String(s);
-  btn.textContent = `Step ${s}`;
-  btn.addEventListener("click", () => { curStep = s; draw(); });
-  bar.append(btn);
+function saveHash() {
+  const stepNum = trace.branches[state.branch].steps[state.stepIdx].step;
+  const p = new URLSearchParams({ branch: state.branch, step: String(stepNum), door: state.door,
+                                  view: state.view, ticket: state.ticket });
+  history.replaceState(null, "", `#${p}`);
 }
-sel.addEventListener("change", () => { curDoor = sel.value; draw(); });
+
+const doorNames = Object.keys(trace.branches.reconnect_first.steps[0].doors).sort();
+el("door-sel").replaceChildren(...doorNames.map((d) => new Option(d, d)));
+
+function renderComparison() {
+  const cmp = trace.comparison;
+  el("view-full").setAttribute("aria-pressed", String(state.view === "full"));
+  el("view-end").setAttribute("aria-pressed", String(state.view === "end"));
+  for (const btn of document.querySelectorAll(".ticket")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.ticket === state.ticket));
+  }
+  const activeCard = state.view === "full" ? cmp.full_history : cmp.endpoints_only;
+  const found = (activeCard.redirects || []).find((r) =>
+    state.ticket === "go" ? r.title.includes("Go") : r.title.includes("Spegel"));
+  el("ticket-answer").textContent = found
+    ? `At UD2.218A this view says: Go to ${found.to_room} · ${found.to_start.slice(11, 16)}.`
+    : "Missing: this view has no record that The state of Go ever visited UD2.218A.";
+  el("compare-note").textContent = state.view === "full"
+    ? "Showing all published updates [1, 2, 3]: both old tickets get directions."
+    : "Showing first and final schedules [1, 3] only: the middle stop at UD2.218A disappears.";
+  el("placements-list").replaceChildren(...cmp.placements_go.map((p) => {
+    const li = document.createElement("li");
+    li.textContent = `Update ${p.rev}: ${p.room} (${p.reason})`;
+    return li;
+  }));
+}
+
+function renderStepButtons(steps) {
+  el("steps").replaceChildren(...steps.map((s, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = s.step === 9 ? "Restart" : (s.step === 10 ? "Recovered" : `${s.step}. ${s.key.replaceAll("_", " ")}`);
+    btn.setAttribute("aria-pressed", String(idx === state.stepIdx));
+    btn.addEventListener("click", () => { state.stepIdx = idx; draw(); });
+    return btn;
+  }));
+}
+
+function draw() {
+  renderComparison();
+  const branch = trace.branches[state.branch];
+  const steps = branch.steps;
+  if (state.stepIdx >= steps.length) { state.stepIdx = steps.length - 1; }
+  const snap = steps[state.stepIdx];
+  if (!snap.doors[state.door]) { state.door = doorNames[0]; }
+  el("door-sel").value = state.door;
+  el("branch-reconnect").setAttribute("aria-pressed", String(state.branch === "reconnect_first"));
+  el("branch-remove").setAttribute("aria-pressed", String(state.branch === "remove_first"));
+  renderStepButtons(steps);
+
+  const ds = snap.doors[state.door];
+  const card = state.stepIdx === 5 && state.door === "UD2.218A" && state.view === "end"
+    ? { card: trace.comparison.endpoints_only, event_time: snap.event_time }
+    : (ds.last_counted_card || ds.desk_preview_card);
+  const noReport = ds.reported_rev === null;
+  if (card) {
+    renderCardInto(document, card, { nowMs: parseMs(snap.event_time), stale: snap.key === "restart",
+      staleText: "Server restarted · no fresh report yet (unknown since restart)" });
+    el("directions").classList.remove("changed-flash");
+    void el("directions").offsetWidth;
+    el("directions").classList.add("changed-flash");
+  }
+  el("card-source").textContent = noReport
+    ? `No counted report since restart · Showing the desk preview for update ${ds.required_rev}.`
+    : (ds.reported_rev === ds.required_rev
+      ? `Last counted report: update ${ds.reported_rev} (matches required update ${ds.required_rev}).`
+      : `Published ${snap.published_rev} · Showing last counted report (update ${ds.reported_rev}; required update ${ds.required_rev}).`);
+
+  el("st-pub").textContent = `Update ${snap.published_rev}`;
+  const kindText = ds.screen_kind.replaceAll("_", " ");
+  el("st-rep").textContent = noReport
+    ? `No report (${kindText})`
+    : `Update ${ds.reported_rev} (${kindText})`;
+  el("st-paper").textContent = ds.paper_stale.length ? ds.paper_stale.join(", ") : "None";
+  el("st-closed").textContent = snap.published_rev === 1 && snap.closed
+    ? "No change published yet"
+    : (snap.closed ? "● Closed (verified)" : "○ Open");
+  el("step-action").textContent = snap.action;
+  el("reasons-box").hidden = !snap.reasons.length;
+  el("reasons-list").replaceChildren(...snap.reasons.map((r) => {
+    const li = document.createElement("li"); li.textContent = r; return li;
+  }));
+  el("naive-box").hidden = !snap.naive_discrepancy;
+  el("naive-box").textContent = snap.naive_discrepancy;
+  el("predict-box").hidden = snap.key !== "post_old_sheet";
+  el("btn-back").disabled = state.stepIdx === 0;
+  el("btn-next").disabled = state.stepIdx === steps.length - 1;
+  saveHash();
+}
+
+for (const btn of document.querySelectorAll(".ticket")) {
+  btn.addEventListener("click", () => { state.ticket = btn.dataset.ticket; draw(); });
+}
+el("view-full").addEventListener("click", () => { state.view = "full"; draw(); });
+el("view-end").addEventListener("click", () => { state.view = "end"; draw(); });
+el("branch-reconnect").addEventListener("click", () => { state.branch = "reconnect_first"; draw(); });
+el("branch-remove").addEventListener("click", () => { state.branch = "remove_first"; draw(); });
+el("pick-reconnect").addEventListener("click", () => { state.branch = "reconnect_first"; state.stepIdx = 6; draw(); });
+el("pick-remove").addEventListener("click", () => { state.branch = "remove_first"; state.stepIdx = 6; draw(); });
+el("btn-back").addEventListener("click", () => { if (state.stepIdx > 0) { state.stepIdx -= 1; draw(); } });
+el("btn-next").addEventListener("click", () => {
+  const max = trace.branches[state.branch].steps.length - 1;
+  if (state.stepIdx < max) { state.stepIdx += 1; draw(); }
+});
+el("btn-reset").addEventListener("click", () => {
+  state.branch = "reconnect_first"; state.stepIdx = 0; state.door = "UD2.218A"; state.view = "full"; draw();
+});
+el("btn-restart").addEventListener("click", () => {
+  const idx = trace.branches[state.branch].steps.findIndex((s) => s.key === "restart");
+  if (idx >= 0) { state.stepIdx = idx; draw(); }
+});
+el("door-sel").addEventListener("change", () => { state.door = el("door-sel").value; draw(); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey) { return; }
+  const tag = (ev.target && ev.target.tagName) || "";
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON") { return; }
+  const max = trace.branches[state.branch].steps.length - 1;
+  if (ev.key === "ArrowLeft" && state.stepIdx > 0) {
+    ev.preventDefault(); state.stepIdx -= 1; draw();
+  } else if (ev.key === "ArrowRight" && state.stepIdx < max) {
+    ev.preventDefault(); state.stepIdx += 1; draw();
+  }
+});
+
+loadHash();
 draw();
 </script>
 </body>

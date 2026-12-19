@@ -1,0 +1,20 @@
+{
+  "replay_now": "2025-05-10T09:50:00+02:00",
+  "rooms": [
+    {"id": "HALL-1", "label": "North Hall", "seats": 220, "has_screen": true, "tags": []},
+    {"id": "HALL-2", "label": "South Hall", "seats": 200, "has_screen": true, "tags": []},
+    {"id": "HALL-3", "label": "East Studio", "seats": 160, "has_screen": true, "tags": []},
+    {"id": "HALL-4", "label": "West Annex", "seats": 140, "has_screen": true, "tags": []}
+  ],
+  "sessions": [
+    {"guid": "alt-keynote", "title": "Opening Keynote", "room": "HALL-1",
+     "start": "2025-05-10T10:00:00+02:00", "end": "2025-05-10T10:40:00+02:00",
+     "demand": 190, "demand_kind": "given", "track": "Main", "needs": [], "status": "scheduled"},
+    {"guid": "alt-storage", "title": "Storage Under Crash", "room": "HALL-2",
+     "start": "2025-05-10T10:00:00+02:00", "end": "2025-05-10T10:40:00+02:00",
+     "demand": 155, "demand_kind": "given", "track": "Systems", "needs": [], "status": "scheduled"},
+    {"guid": "alt-web", "title": "Offline Field Guides", "room": "HALL-3",
+     "start": "2025-05-10T10:00:00+02:00", "end": "2025-05-10T10:40:00+02:00",
+     "demand": 130, "demand_kind": "given", "track": "Web", "needs": [], "status": "scheduled"}
+  ]
+}

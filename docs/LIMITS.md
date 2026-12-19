@@ -20,7 +20,11 @@ Wall tiles bind doors **only** in `simulated-incident` and `teaching` sandbox ev
 
 One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` or default to the laptop's offset). Daylight-saving transitions in the middle of a single event are not handled.
 
-## Known minor limitations
+## Known limitations
 
+- **Physical sensors:** Wrong Door tracks operator/volunteer declarations for a physically covered screen (`covered` / `restored`) and posted/removed paper sheets. It has no hardware sensor confirming that a screen is unobstructed, that a person looked at a sign, or that a paper sheet is actually taped to a door.
+- **Sheet observation ordering:** Delayed or reordered volunteer reports are guarded by per-sheet observation versions (`expected_version`) derived from recorded sheet events plus idempotency keys. Request arrival order is simulated in tests rather than tested on real venue Wi-Fi packet loss.
+- **Event-scoped simulated power cut:** The desk's **Simulate a power cut** button uses an event-scoped simulated epoch (`{event_id}:sim_epoch`) so sandbox exercises do not invalidate live or rehearsal events. Real process crash/kill recovery is tested separately via `python -m wrongdoor drill` and `tools/soak.py --smoke`.
+- **Trace checker scope:** `tools/check_trace.py` checks internal consistency of a recorded sanitized trace from its `observations` array alone; it does not prove cryptographic authenticity or live database integrity (use `tools/audit_db.py` for SQLite databases).
 - **M1:** The desk's lost-contact banner displays the browser's wall clock time rather than the server's clock.
 - **M6:** Under `--lan`, the HTTP `Host` allowlist is computed once at startup from the detected LAN IP; if the laptop's DHCP address changes mid-event, restart Wrong Door.

@@ -28,6 +28,7 @@ STATIC_DIR = resources.files("wrongdoor") / "static"  # works from a folder or f
 STATIC_FILES: Dict[str, str] = {
     "/static/desk.js": "desk.js",
     "/static/sign.js": "sign.js",
+    "/static/sign-render.js": "sign-render.js",
     "/static/styles.css": "styles.css",
     "/static/volunteer.js": "volunteer.js",
     "/static/drill.js": "drill.js",
@@ -224,21 +225,48 @@ SHEET_MESSAGES = {
     "rejected:reason_required": "Say why you are recording this without the sheet's code.",
     "rejected:unknown_sheet": "There is no sheet {sheet}. Check the ID printed at the top.",
     "rejected:action": "A sheet can only be posted or removed.",
+    "rejected:stale_version": "This sheet was reported up again. Check the door before confirming removal.",
+    "rejected:idem_conflict": "That retry key was already used for a different action on {sheet}.",
 }
 
 
-def _sheet_result(app: "App", ev: str, verdict: str, sheet_id: str) -> Response:
-    if verdict.startswith("rejected"):
-        return json_response(422, {"verdict": verdict, "error": SHEET_MESSAGES[verdict].format(sheet=sheet_id)})
+def _parse_expected_version(raw: Any) -> Optional[int]:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise HTTPError(400, "expected_version must be a whole number of at least 0.")
+    return raw
+
+
+def _sheet_result(app: "App", ev: str, verdict: str, sheet_id: str, action: str = "") -> Response:
     stale = False
+    version = 0
+    current_action: Optional[str] = None
     with app.store.snapshot() as conn:
         row = conn.execute("SELECT sheet_id, door FROM sheets WHERE event_id=? AND sheet_id=? COLLATE NOCASE",
                            (ev, sheet_id.strip())).fetchone()
         if row is not None:
+            sid = row["sheet_id"]
+            version = delivery.sheet_versions(app.store, ev, conn=conn).get(sid, 0)
+            last = conn.execute(
+                "SELECT action FROM sheet_events WHERE event_id=? AND sheet_id=? AND verdict='recorded' "
+                "ORDER BY chain_seq DESC LIMIT 1", (ev, sid)).fetchone()
+            current_action = last["action"] if last else None
             inc = delivery.incident_state(app.store, ev, time.monotonic(), conn=conn)
             ds = inc.doors.get(row["door"])
-            stale = ds is not None and row["sheet_id"] in ds.paper.stale_sheets
-    return json_response(200, {"verdict": verdict, "stale": stale})
+            stale = ds is not None and sid in ds.paper.stale_sheets
+    if verdict in ("rejected:stale_version", "rejected:idem_conflict"):
+        msg = SHEET_MESSAGES[verdict].format(sheet=sheet_id)
+        if verdict == "rejected:stale_version" and action == "posted":
+            msg = "This sheet changed while you were reporting it. Refresh and check the door before reporting again."
+        return json_response(409, {"verdict": verdict, "error": msg, "version": version,
+                                   "current_action": current_action, "stale": stale,
+                                   "reconcile_needed": action == "posted" and verdict == "rejected:stale_version"})
+    if verdict.startswith("rejected"):
+        return json_response(422, {"verdict": verdict, "error": SHEET_MESSAGES[verdict].format(sheet=sheet_id),
+                                   "version": version, "current_action": current_action})
+    return json_response(200, {"verdict": verdict, "stale": stale, "version": version,
+                               "current_action": current_action})
 
 
 def _require_volunteer(app: "App", req: Request) -> str:

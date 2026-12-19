@@ -42,7 +42,7 @@ class HeadlessDoor:
         receipt["binding"] = self.binding
         status, _ = self._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": self.token})
         cycle_s = time.perf_counter() - start
-        if status != 204:
+        if status not in (200, 204):
             raise RuntimeError(f"{self.door}: receipt returned {status}")
         self.last_door_rev = card["door_rev"]
         return get_s, cycle_s, card["door_rev"]

@@ -9,8 +9,8 @@ from typing import Callable, TYPE_CHECKING
 
 from wrongdoor import __version__, delivery, drill, rules, views
 from wrongdoor.httpbase import (
-    CONTENT_TYPES, HTTPError, Request, Response, STATIC_DIR, _require_door, _require_volunteer, _sheet_result,
-    json_response,
+    CONTENT_TYPES, HTTPError, Request, Response, STATIC_DIR, _parse_expected_version, _require_door,
+    _require_volunteer, _sheet_result, json_response,
 )
 
 if TYPE_CHECKING:  # annotation only; web.py imports this module
@@ -35,17 +35,21 @@ def _door_card(app: "App", req: Request) -> Response:
     return json_response(200, {
         "card": views.card_to_dict(card), "fingerprint": fp, "door_rev": issued.door_rev, "epoch": issued.epoch,
         "serve_seq": issued.serve_seq, "event_time": now.isoformat(),
+        "more_url": f"/door/{ev}/{door}",
     })
 
 
 def _door_receipt(app: "App", req: Request) -> Response:
-    """The sign reports which card it rendered."""
+    """The sign reports which card it rendered; returns the actual server verdict."""
     ev, door = req.params["event"], req.params["door"]
     body = req.json()
     _require_door(app, req, str(body.get("binding", "")), req.headers.get("x-door-token", ""))
     app.count(f"receipt:{body.get('binding')}")
-    delivery.accept_receipt(app.store, ev, door, body, time.monotonic())
-    return Response(204)
+    mono = time.monotonic()
+    verdict = delivery.accept_receipt(app.store, ev, door, body, mono)
+    if verdict == "counted":
+        drill.on_counted_receipt(app.store, ev, door, mono)
+    return json_response(200, {"verdict": verdict, "door_rev": body.get("door_rev"), "epoch": body.get("epoch")})
 
 
 def _page_file(name: str) -> Callable[["App", Request], Response]:
@@ -75,14 +79,16 @@ def _pair(app: "App", req: Request) -> Response:
 
 
 def _vol_tasks(app: "App", req: Request) -> Response:
-    """What volunteers need to do at the doors."""
+    """What volunteers need to do at the doors, plus current sheet observation versions."""
     ev = _require_volunteer(app, req)
     with app.store.snapshot() as conn:
         incident = delivery.incident_state(app.store, ev, time.monotonic(), conn=conn)
+        versions = delivery.sheet_versions(app.store, ev, conn=conn)
     doors = [{"door": d, "paper": {"posted": list(s.paper.posted_sheets), "stale": list(s.paper.stale_sheets)},
               "screen_needs_cover": s.affected and not s.covered and not s.display}
              for d, s in sorted(incident.doors.items())]
-    return json_response(200, {"tasks": list(incident.actions), "doors": doors, "closed": incident.closed})
+    return json_response(200, {"tasks": list(incident.actions), "doors": doors, "closed": incident.closed,
+                               "sheet_versions": versions})
 
 
 def _record_drill_sheet(app: "App", ev: str, sheet_id: str, action: str, verdict: str) -> None:
@@ -91,33 +97,43 @@ def _record_drill_sheet(app: "App", ev: str, sheet_id: str, action: str, verdict
     with app.store.read() as conn:
         row = conn.execute("SELECT sheet_id, door, door_rev FROM sheets WHERE event_id=? AND sheet_id=? COLLATE NOCASE",
                            (ev, sheet_id.strip())).fetchone()
-    if row is None or row["door"] != drill.DRILL_B or row["door_rev"] != 2:
+    if row is None or row["door"] != drill.DRILL_B:
+        return
+    expected_pub = drill.get_meta(app.store, ev, "publish_rev")
+    if row["door_rev"] != (int(expected_pub) if expected_pub else 2):
         return
     if action == "posted":
         if (drill.is_paused(app.store, ev, drill.DRILL_B)
+                and drill.get_meta(app.store, ev, "resume_requested") != "1"
                 and not drill.has_step(app.store, ev, "resume")
                 and drill.has_step(app.store, ev, "second_change")):
+            drill.set_meta(app.store, ev, "posted_sheet", row["sheet_id"])
             drill.record(app.store, ev, "post_old_sheet", f"Old sheet {row['sheet_id']} posted before resume.")
     elif action == "removed":
-        if drill.has_step(app.store, ev, "post_old_sheet") and drill.has_step(app.store, ev, "resume"):
+        posted_id = drill.get_meta(app.store, ev, "posted_sheet")
+        if (drill.has_step(app.store, ev, "post_old_sheet")
+                and (posted_id is None or posted_id == row["sheet_id"])):
             drill.record(app.store, ev, "remove_old_sheet", f"Old sheet {row['sheet_id']} removed.")
+            drill.maybe_complete(app.store, ev)
 
 
 def _vol_sheet(app: "App", req: Request) -> Response:
-    """A volunteer reports a sheet up or down, with its code."""
+    """A volunteer reports a sheet up or down, with its code and observed version."""
     ev = _require_volunteer(app, req)
     body = req.json()
     sheet_id = str(body.get("sheet_id") or "").strip()
     action = str(body.get("action"))
     actor = str(body.get("actor") or "volunteer")[:80]
+    exp_ver = _parse_expected_version(body.get("expected_version"))
     verdict = delivery.record_sheet_event(app.store, ev, sheet_id, action, actor,
-                                          str(body.get("idem_key") or ""), str(body.get("code") or ""))
+                                          str(body.get("idem_key") or ""), str(body.get("code") or ""),
+                                          expected_version=exp_ver)
     _record_drill_sheet(app, ev, sheet_id, action, verdict)
-    return _sheet_result(app, ev, verdict, sheet_id)
+    return _sheet_result(app, ev, verdict, sheet_id, action)
 
 
 def _vol_screen(app: "App", req: Request) -> Response:
-    """A volunteer reports a screen covered or switched off."""
+    """A volunteer reports a screen switched off."""
     ev = _require_volunteer(app, req)
     body = req.json()
     door = str(body.get("door") or "")
@@ -125,6 +141,17 @@ def _vol_screen(app: "App", req: Request) -> Response:
         raise HTTPError(400, f"Unknown room {door!r}.")
     delivery.confirm_screen_off(app.store, ev, door, str(body.get("actor") or "volunteer")[:80])
     return json_response(200, {"ok": True})
+
+
+def _vol_screen_covered(app: "App", req: Request) -> Response:
+    """A volunteer reports a screen physically covered (persists until operator confirms restoration)."""
+    ev = _require_volunteer(app, req)
+    body = req.json()
+    door = str(body.get("door") or "")
+    if door not in app.store.head(ev).snapshot.rooms:
+        raise HTTPError(400, f"Unknown room {door!r}.")
+    verdict = delivery.confirm_screen_covered(app.store, ev, door, str(body.get("actor") or "volunteer")[:80])
+    return json_response(200, {"ok": True, "verdict": verdict})
 
 
 def _policy(app: "App", req: Request) -> Response:

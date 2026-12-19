@@ -129,8 +129,8 @@ class A2WallRehearsalOnlyTests(unittest.TestCase):
                 _, card = live.json("GET", f"/api/doors/{ev}/{door_id}/card?binding={b_id}&token={tok}")
                 body = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
                 body["binding"] = b_id
-                self.assertEqual(live.request("POST", f"/api/doors/{ev}/{door_id}/receipt", body,
-                                              headers={"X-Door-Token": tok})[0], 204)
+                self.assertIn(live.request("POST", f"/api/doors/{ev}/{door_id}/receipt", body,
+                                           headers={"X-Door-Token": tok})[0], (200, 204))
             inc_dev = delivery.incident_state(live.store, ev, time.monotonic())
             self.assertTrue(inc_dev.doors[B].display)
             # With screen off + current paper fallback, covered is True.

@@ -42,7 +42,7 @@ SABOTAGES = [
     ("receipt window ignored", lambda: setting("RECEIPT_WINDOW_S", 10 ** 9),
      ["tests.test_delivery.DeliveryTests.test_late_receipt_not_counted"]),
     ("server restart ignored", lambda: rewritten(
-        delivery, "_verdict", 'if r.get("epoch") != current_epoch():', "if False:"),
+        delivery, "_verdict", 'if r.get("epoch") != effective_epoch(conn, event_id):', "if False:"),
      ["tests.test_delivery.DeliveryTests.test_epoch_change_unknown"]),
     ("re-paired door's old binding still counts", lambda: rewritten(
         delivery, "_verdict", 'if not binding or active is None or active["id"] != binding:', "if not binding:"),
@@ -69,8 +69,9 @@ SABOTAGES = [
         'trusted_source = source in ("device", "wall")'),
      ["tests.test_review_fixes.A2WallRehearsalOnlyTests.test_old_wall_row_has_no_authority"]),
     ("a screen marked off still covers its door", lambda: rewritten(
-        delivery, "incident_state", "display = has_screen and trusted_source and not off and fresh_current_report",
-        "display = has_screen and trusted_source and fresh_current_report"),
+        delivery, "incident_state",
+        "display = (has_screen and trusted_source and not off_or_covered",
+        "display = (has_screen and trusted_source"),
      ["tests.test_delivery.DeliveryTests.test_off_screen_stops_covering_immediately"]),
     ("yesterday's sheet counts as current", lambda: rewritten(
         delivery, "_paper", "return d is not None and today is not None and d != today.isoformat()", "return False"),

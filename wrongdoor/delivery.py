@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -24,8 +23,9 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from wrongdoor import rules
 from wrongdoor.store import Store, utc_now
 
-CHECK_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0, O, 1, I or L
-CHECK_LENGTH = 4
+from wrongdoor.sheets import (  # noqa: F401
+    CHECK_ALPHABET, CHECK_LENGTH, create_sheet, create_start_of_day_sheets, sheet_history,
+)
 SCREEN_KINDS = ("current", "quiet", "behind", "no_contact", "waiting", "unassigned", "unknown_since_restart")
 WALL_EVENT_KINDS = ("simulated-incident", "teaching")
 
@@ -47,6 +47,32 @@ def reset_epoch() -> str:
     _EPOCH = secrets.token_hex(8)
     _STARTED_AT = utc_now()
     return _EPOCH
+
+
+def _sim_epoch(conn: Any, event_id: str) -> Optional[str]:
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (f"{event_id}:sim_epoch",)).fetchone()
+    return row["value"] if row else None
+
+
+def effective_epoch(conn: Any, event_id: str) -> str:
+    """Process epoch composed with any sandbox-only simulated outage generation for this event."""
+    sim = _sim_epoch(conn, event_id)
+    return f"{_EPOCH}:{sim}" if sim else _EPOCH
+
+
+def simulate_power_cut(store: Store, event_id: str) -> str:
+    """Advance one sandbox event's simulated generation without touching other events or the shared store."""
+    gen = secrets.token_hex(4)
+    at = utc_now()
+    with store.transaction() as conn:
+        row = conn.execute("SELECT kind FROM events WHERE id=?", (event_id,)).fetchone()
+        if row is None:
+            raise KeyError(event_id)
+        if row["kind"] not in WALL_EVENT_KINDS:
+            raise PermissionError("A simulated power cut runs only in a sandbox event, never on a real event.")
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (f"{event_id}:sim_epoch", gen))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (f"{event_id}:sim_restart_at", at))
+    return f"{_EPOCH}:{gen}"
 
 
 def _hash_token(token: str) -> str:
@@ -75,32 +101,7 @@ class SheetTicket:
     check_code: str
 
 
-def create_sheet(store: Store, event_id: str, door: str, door_rev: int, mono: float,
-                 day: Optional[date] = None) -> SheetTicket:
-    """Register a printed sheet for ``day`` (default: the event's day now). Printing alone never changes paper
-    status (E08). A sheet is for one day: on any other day it is stale (I8)."""
-    code = "".join(secrets.choice(CHECK_ALPHABET) for _ in range(CHECK_LENGTH))
-    day = day or store.event_time(event_id).date()
-    with store.transaction() as conn:
-        nn = conn.execute("SELECT COUNT(*) FROM sheets WHERE event_id=? AND door=? AND door_rev=?",
-                          (event_id, door, door_rev)).fetchone()[0] + 1
-        sheet_id = f"S-{door}-{door_rev}-{nn:02d}"
-        conn.execute("INSERT INTO sheets (sheet_id, event_id, door, door_rev, nn, check_code, created_at, day)"
-                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     (sheet_id, event_id, door, door_rev, nn, code, utc_now(), day.isoformat()))
-    return SheetTicket(sheet_id, code)
-
-
-def create_start_of_day_sheets(store: Store, event_id: str, day: Optional[date] = None) -> Tuple[SheetTicket, ...]:
-    """One tracked sheet per door for its current update and ``day`` (default: the event's day now), so the
-    morning's paper goes stale correctly later instead of being untracked print."""
-    from wrongdoor import views
-
-    revs = store.revisions(event_id)
-    day = day or store.event_time(event_id).date()
-    revs_by_door = views.door_revs(revs, 1, day=day)
-    return tuple(create_sheet(store, event_id, door, revs_by_door[door], 0.0, day)
-                 for door in sorted(revs[-1].snapshot.rooms))
+# Sheet issuance helpers moved to wrongdoor.sheets and re-exported above.
 
 
 # ---------------------------------------------------------------- bindings
@@ -164,9 +165,9 @@ def binding_kinds(store: Store, event_id: str, conn: Optional[Any] = None) -> Di
 def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: Any, fingerprint: str,
                mono: float, day: Optional[date] = None) -> IssuedCard:
     """Record that ``card`` was served to ``binding_id`` now for ``day`` (default: event's day now)."""
-    epoch = current_epoch()
     card_day = (day or store.event_time(event_id).date()).isoformat()
     with store.transaction() as conn:
+        epoch = effective_epoch(conn, event_id)
         last = conn.execute("SELECT MAX(serve_seq) AS m FROM issued_cards WHERE binding_id=? AND epoch=?",
                             (binding_id, epoch)).fetchone()["m"]
         head_row = conn.execute("SELECT seq FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
@@ -185,7 +186,7 @@ def _verdict(conn: Any, event_id: str, door: str, r: Dict[str, Any], mono: float
                           (event_id, door)).fetchone()
     if not binding or active is None or active["id"] != binding:
         return "rejected:binding"
-    if r.get("epoch") != current_epoch():
+    if r.get("epoch") != effective_epoch(conn, event_id):
         return "rejected:epoch"
     issued = conn.execute(
         "SELECT * FROM issued_cards WHERE binding_id=? AND epoch=? AND serve_seq=? AND event_id=? AND door=?",
@@ -237,7 +238,7 @@ def _screen_status(conn: Any, event_id: str, door: str, current_door_rev: int, m
     if active is None:
         return ScreenStatus("unassigned", None, None)
     binding = active["id"]
-    epoch = current_epoch()
+    epoch = effective_epoch(conn, event_id)
     if today is not None:
         row = conn.execute(
             "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
@@ -302,65 +303,113 @@ def _sheet_state(conn: Any, event_id: str, sheet_id: str) -> Optional[str]:
     return row["action"] if row else None
 
 
-def record_sheet_event(store: Store, event_id: str, sheet_id: str, action: str, actor: str, idem_key: str,
-                       check_code: Optional[str], desk_reason: Optional[str] = None) -> str:
-    """Record a sheet being posted or removed. Returns recorded, duplicate, or rejected:<why>.
+def _sheet_version(conn: Any, event_id: str, sheet_id: str) -> int:
+    return int(conn.execute("SELECT COUNT(*) FROM sheet_events WHERE event_id=? AND sheet_id=? AND verdict='recorded'",
+                            (event_id, sheet_id)).fetchone()[0])
 
-    A report counts only with the code printed on the sheet (K4), so a mis-tap on the wrong
-    row, or someone who never held the sheet, cannot close an incident. The desk may record
-    without the code only with a reason, and the event is marked as such.
+
+def sheet_versions(store: Store, event_id: str, conn: Optional[Any] = None) -> Dict[str, int]:
+    """Current observation version per sheet (count of recorded events; independent of head and clock)."""
+    def query(c: Any) -> Dict[str, int]:
+        rows = c.execute(
+            "SELECT s.sheet_id, COUNT(e.id) AS v FROM sheets s "
+            "LEFT JOIN sheet_events e ON e.event_id=s.event_id AND e.sheet_id=s.sheet_id AND e.verdict='recorded' "
+            "WHERE s.event_id=? GROUP BY s.sheet_id", (event_id,)).fetchall()
+        return {r["sheet_id"]: int(r["v"]) for r in rows}
+    if conn is not None:
+        return query(conn)
+    with store.read() as c:
+        return query(c)
+
+
+def _append_sheet_event(store: Store, conn: Any, event_id: str, sheet_id: str, action: str, actor: str,
+                        idem_key: str, verdict: str, check_code: Optional[str], desk_reason: Optional[str]) -> None:
+    store.chain_append(conn, event_id, "sheet_events", {
+        "event_id": event_id, "sheet_id": sheet_id, "action": action, "actor": actor,
+        "idem_key": idem_key, "verdict": verdict, "via_desk": int(check_code is None),
+        "desk_reason": desk_reason if check_code is None else None, "at": utc_now(),
+    })
+    store.fault("mid_sheet_event")
+
+
+def record_sheet_event(store: Store, event_id: str, sheet_id: str, action: str, actor: str, idem_key: str,
+                       check_code: Optional[str], desk_reason: Optional[str] = None,
+                       expected_version: Optional[int] = None) -> str:
+    """Record a sheet being posted or removed (recorded, duplicate, or rejected:<why>).
+
+    Requires the sheet's check code (or a desk reason). Checks idempotency keys before observation
+    versions so retries never mutate state and conflicting key reuse returns rejected:idem_conflict.
     """
     if action not in ("posted", "removed"):
         return "rejected:action"
     with store.transaction() as conn:
-        # Volunteers type the ID in any case (I3); stored IDs keep the room's own spelling.
         sheet = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=? COLLATE NOCASE",
                              (event_id, sheet_id.strip())).fetchone()
         if sheet is not None:
             sheet_id = sheet["sheet_id"]
         if sheet is None:
             verdict = "rejected:unknown_sheet"
-        elif idem_key and conn.execute(
-                "SELECT 1 FROM sheet_events WHERE event_id=? AND sheet_id=? AND idem_key=? AND verdict='recorded'",
-                (event_id, sheet_id, idem_key)).fetchone():
-            return "duplicate"
-        elif check_code is None and not (desk_reason or "").strip():
-            verdict = "rejected:reason_required"
-        elif check_code is not None and _normalise_code(check_code) != sheet["check_code"]:
-            verdict = "rejected:code"
-        elif _sheet_state(conn, event_id, sheet_id) == action:
-            return "duplicate"
         else:
-            verdict = "recorded"
-        store.chain_append(conn, event_id, "sheet_events", {
-            "event_id": event_id, "sheet_id": sheet_id, "action": action, "actor": actor,
-            "idem_key": idem_key, "verdict": verdict, "via_desk": int(check_code is None),
-            "desk_reason": desk_reason if check_code is None else None, "at": utc_now(),
-        })
-        store.fault("mid_sheet_event")
+            prior = conn.execute(
+                "SELECT action FROM sheet_events WHERE event_id=? AND sheet_id=? AND idem_key=? AND verdict='recorded'",
+                (event_id, sheet_id, idem_key)).fetchone() if idem_key else None
+            if prior is not None:
+                if prior["action"] == action:
+                    return "duplicate"
+                _append_sheet_event(store, conn, event_id, sheet_id, action, actor, idem_key,
+                                    "rejected:idem_conflict", check_code, desk_reason)
+                return "rejected:idem_conflict"
+            cur_ver = _sheet_version(conn, event_id, sheet_id)
+            if check_code is None and not (desk_reason or "").strip():
+                verdict = "rejected:reason_required"
+            elif check_code is not None and _normalise_code(check_code) != sheet["check_code"]:
+                verdict = "rejected:code"
+            elif expected_version is not None and expected_version != cur_ver:
+                verdict = "rejected:stale_version"
+            elif expected_version is None and cur_ver > 0 and action == "removed":
+                verdict = "rejected:stale_version"
+            elif _sheet_state(conn, event_id, sheet_id) == action:
+                return "duplicate"
+            else:
+                verdict = "recorded"
+        _append_sheet_event(store, conn, event_id, sheet_id, action, actor, idem_key, verdict, check_code, desk_reason)
     return verdict
 
 
-def sheet_history(store: Store, event_id: str, sheet_id: str) -> List[Dict[str, Any]]:
-    with store.read() as conn:
-        rows = conn.execute("SELECT * FROM sheet_events WHERE event_id=? AND sheet_id=? ORDER BY chain_seq",
-                            (event_id, sheet_id)).fetchall()
-    out = []
-    for r in rows:
-        label = r["action"]
-        if r["verdict"] != "recorded":
-            label += f" · refused ({r['verdict'].split(':', 1)[-1]})"
-        elif r["via_desk"]:
-            label += " · marked at the desk without the code"
-        out.append({"label": label, "actor": r["actor"], "at": r["at"], "reason": r["desk_reason"]})
-    return out
+# sheet_history moved to wrongdoor.sheets and re-exported above.
 
 
 def confirm_screen_off(store: Store, event_id: str, door: str, actor: str) -> None:
-    """A person says this door's screen is covered or switched off. Holds until the screen reports again."""
+    """A person says this door's screen is switched off. Clears on a card issued at or after this row."""
     with store.transaction() as conn:
         store.chain_append(conn, event_id, "screen_states", {
             "event_id": event_id, "door": door, "state": "off", "actor": actor, "at": utc_now()})
+
+
+def confirm_screen_covered(store: Store, event_id: str, door: str, actor: str) -> str:
+    """A person says this door's screen is physically covered. Persists across polling, restarts and rebinds."""
+    with store.transaction() as conn:
+        last = conn.execute(
+            "SELECT state FROM screen_states WHERE event_id=? AND door=? AND state IN ('covered', 'restored') "
+            "ORDER BY chain_seq DESC LIMIT 1", (event_id, door)).fetchone()
+        if last is not None and last["state"] == "covered":
+            return "duplicate"
+        store.chain_append(conn, event_id, "screen_states", {
+            "event_id": event_id, "door": door, "state": "covered", "actor": actor, "at": utc_now()})
+        return "recorded"
+
+
+def confirm_screen_restored(store: Store, event_id: str, door: str, actor: str) -> str:
+    """A person confirms a physical cover was removed. A fresh post-restore receipt is still required."""
+    with store.transaction() as conn:
+        last = conn.execute(
+            "SELECT state FROM screen_states WHERE event_id=? AND door=? AND state IN ('covered', 'restored') "
+            "ORDER BY chain_seq DESC LIMIT 1", (event_id, door)).fetchone()
+        if last is None or last["state"] != "covered":
+            return "duplicate"
+        store.chain_append(conn, event_id, "screen_states", {
+            "event_id": event_id, "door": door, "state": "restored", "actor": actor, "at": utc_now()})
+        return "recorded"
 
 
 # ---------------------------------------------------------------- derived incident state
@@ -386,6 +435,8 @@ class DoorState:
     source: Optional[str] = None
     required_rev: int = 1
     reported_rev: Optional[int] = None
+    screen_covered: bool = False
+    needs_post_restore_receipt: bool = False
 
 
 @dataclass(frozen=True)
@@ -410,19 +461,35 @@ def _paper(conn: Any, event_id: str, door: str, door_rev: int, today: Optional[d
     return PaperStatus(kind, tuple(sid for sid, _, _ in posted), stale)
 
 
+def _has_receipt_since(conn: Any, event_id: str, door: str, since_seq: int) -> bool:
+    seen = conn.execute(
+        "SELECT MAX(r.chain_seq) AS s FROM receipts r JOIN issued_cards i "
+        "ON i.binding_id=r.binding_id AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq "
+        "WHERE r.event_id=? AND r.door=? AND r.verdict='counted' AND r.chain_seq>? "
+        "AND i.issued_chain_seq IS NOT NULL AND i.issued_chain_seq>=?",
+        (event_id, door, since_seq, since_seq)).fetchone()["s"]
+    return seen is not None
+
+
 def _screen_off(conn: Any, event_id: str, door: str) -> bool:
     off = conn.execute("SELECT MAX(chain_seq) AS s FROM screen_states WHERE event_id=? AND door=? AND state='off'",
                        (event_id, door)).fetchone()["s"]
     if off is None:
         return False
     # Only a receipt for a card issued AFTER the off confirmation can clear it (A1).
-    seen = conn.execute(
-        "SELECT MAX(r.chain_seq) AS s FROM receipts r JOIN issued_cards i "
-        "ON i.binding_id=r.binding_id AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq "
-        "WHERE r.event_id=? AND r.door=? AND r.verdict='counted' AND r.chain_seq>? "
-        "AND i.issued_chain_seq IS NOT NULL AND i.issued_chain_seq>=?",
-        (event_id, door, off, off)).fetchone()["s"]
-    return seen is None
+    return not _has_receipt_since(conn, event_id, door, off)
+
+
+def _screen_cover_state(conn: Any, event_id: str, door: str) -> Tuple[bool, bool]:
+    """Return (physically_covered, needs_post_restore_receipt). Never cleared automatically while covered."""
+    row = conn.execute(
+        "SELECT chain_seq, state FROM screen_states WHERE event_id=? AND door=? AND state IN ('covered', 'restored') "
+        "ORDER BY chain_seq DESC LIMIT 1", (event_id, door)).fetchone()
+    if row is None:
+        return False, False
+    if row["state"] == "covered":
+        return True, False
+    return False, not _has_receipt_since(conn, event_id, door, row["chain_seq"])
 
 
 def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int = 1,
@@ -445,25 +512,32 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
             screen = _screen_status(c, event_id, door, rev, mono, today)
             paper = _paper(c, event_id, door, rev, today)
             off = _screen_off(c, event_id, door)
+            phys_covered, needs_restore_receipt = _screen_cover_state(c, event_id, door)
+            off_or_covered = off or phys_covered
             has_screen = head.snapshot.rooms[door].has_screen
             source = kinds.get(door)
             trusted_source = source == "device" or (source == "wall" and event_kind in WALL_EVENT_KINDS)
             fresh_current_report = screen.kind == "current"
             current_sheet = paper.kind == "current" or (
                 paper.kind == "stale_present" and len(paper.posted_sheets) > len(paper.stale_sheets))
-            display = has_screen and trusted_source and not off and fresh_current_report
-            paper_ok = current_sheet and (off or not has_screen)
+            display = (has_screen and trusted_source and not off_or_covered
+                       and not needs_restore_receipt and fresh_current_report)
+            paper_ok = current_sheet and (off_or_covered or not has_screen)
             covered = display or paper_ok
             affected = rev > baseline_rev
-            doors[door] = DoorState(screen, paper, off, covered, affected, rev, display, paper_ok, source, rev,
-                                    screen.last_door_rev)
+            doors[door] = DoorState(screen, paper, off_or_covered, covered, affected, rev, display, paper_ok, source,
+                                    rev, screen.last_door_rev, phys_covered, needs_restore_receipt)
             for sid in paper.stale_sheets:
                 actions.append(f"Remove old sheet {sid} at {door}")
             if affected and not covered:
-                if has_screen and not off and not display:
+                if phys_covered and not paper_ok:
+                    actions.append(f"{door}: screen covered · current paper required (update {rev})")
+                elif needs_restore_receipt and not display:
+                    actions.append(f"{door}: cover removed · waiting for a fresh screen report for update {rev}")
+                elif has_screen and not off_or_covered and not display:
                     actions.append(f"{door}: the screen hasn't shown update {rev}. Cover it or switch it off, "
                                    "and post a current sheet")
-                elif (not has_screen or off) and not paper_ok:
+                elif (not has_screen or off_or_covered) and not paper_ok:
                     actions.append(f"{door}: post a sheet for update {rev}")
         any_stale = any(d.paper.stale_sheets for d in doors.values())
         closed = all(d.covered for d in doors.values() if d.affected) and not any_stale
@@ -479,11 +553,14 @@ def restart_facts(store: Store, event_id: str, incident: IncidentState, head_num
                   conn: Optional[Any] = None) -> Optional[Dict[str, Any]]:
     """Summary of what survived a server restart for the current epoch (D6)."""
     def run(c: Any) -> Optional[Dict[str, Any]]:
+        epoch = effective_epoch(c, event_id)
         earlier = c.execute(
             "SELECT 1 FROM receipts WHERE event_id=? AND epoch<>? LIMIT 1",
-            (event_id, current_epoch())).fetchone()
+            (event_id, epoch)).fetchone()
         if earlier is None:
             return None
+        sim_at_row = c.execute("SELECT value FROM settings WHERE key=?", (f"{event_id}:sim_restart_at",)).fetchone()
+        at = max(started_at(), sim_at_row["value"]) if sim_at_row else started_at()
         row = c.execute("SELECT seq FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
         history_rows = int(row["seq"]) if row else 0
         sheets_up = sorted({sid for d in incident.doors.values() for sid in d.paper.posted_sheets})
@@ -491,7 +568,7 @@ def restart_facts(store: Store, event_id: str, incident: IncidentState, head_num
         needs_fresh = sorted(door for door, d in incident.doors.items()
                              if d.screen.kind == "unknown_since_restart")
         return {
-            "at": started_at(),
+            "at": at,
             "kept": {
                 "updates": head_number,
                 "sheets_up": sheets_up,
@@ -507,60 +584,6 @@ def restart_facts(store: Store, event_id: str, incident: IncidentState, head_num
         return run(c)
 
 
-# ---------------------------------------------------------------- LAN pairing (phones and tablets)
+# ---------------------------------------------------------------- LAN pairing (moved to wrongdoor.pairing)
 
-
-def create_pairing_code(store: Store, event_id: str, role: str, door: Optional[str],
-                        mono: Optional[float] = None) -> str:
-    """A single-use 6-digit code, valid PAIR_CODE_TTL_S. Only its hash is stored."""
-    import time as _time
-
-    if role not in ("door", "volunteer") or (role == "door" and not door):
-        raise ValueError("role must be 'door' (with a door) or 'volunteer'")
-    now = _time.time() if mono is None else mono  # wall-clock seconds: a stored value must mean the same later
-    for _ in range(8):  # a 6-digit code can collide with a stored one; draw again (A4)
-        code = f"{secrets.randbelow(10 ** 6):06d}"
-        try:
-            with store.transaction() as conn:
-                conn.execute("INSERT INTO pairing_codes (code_hash, event_id, role, door, created_mono, epoch)"
-                             " VALUES (?, ?, ?, ?, ?, ?)",
-                             (_hash_token(code), event_id, role, door, now, current_epoch()))
-            return code
-        except sqlite3.IntegrityError:
-            continue
-    raise RuntimeError("Could not draw an unused pairing code; try again.")
-
-
-def redeem_pairing_code(store: Store, code: str, client_ip: str, mono: float) -> Optional[Tuple[str, str]]:
-    """Exchange a code for (link, token): a door link with a fresh binding, or a volunteer link.
-
-    Throttled per client (PAIR_FAILS_PER_MIN wrong guesses a minute) and burned globally: each wrong
-    guess counts against every active code, so spreading guesses across clients does not help (K8).
-    """
-    with store.transaction() as conn:
-        recent = conn.execute("SELECT COUNT(*) FROM pairing_failures WHERE client_ip=? AND mono>?",
-                              (client_ip, mono - 60)).fetchone()[0]
-        if recent >= rules.PAIR_FAILS_PER_MIN:
-            return None
-        active = conn.execute(
-            "SELECT * FROM pairing_codes WHERE used=0 AND failures<? AND created_mono<=? AND created_mono>?"
-            " AND epoch=?",  # a code dies with the server process that issued it (A4)
-            (rules.PAIR_BURN_AFTER, mono, mono - rules.PAIR_CODE_TTL_S, current_epoch())).fetchall()
-        given = _hash_token(code.strip()) if isinstance(code, str) else ""
-        match = None
-        for row in active:  # compare every candidate in constant time
-            if hmac.compare_digest(row["code_hash"], given):
-                match = row
-        if match is None:
-            conn.execute("INSERT INTO pairing_failures (client_ip, mono) VALUES (?, ?)", (client_ip, mono))
-            conn.execute("UPDATE pairing_codes SET failures=failures+1 WHERE used=0")
-            return None
-        conn.execute("UPDATE pairing_codes SET used=1 WHERE code_hash=?", (match["code_hash"],))
-        event_id, role, door = match["event_id"], match["role"], match["door"]
-    from urllib.parse import urlencode
-
-    if role == "volunteer":
-        token = create_volunteer_token(store, event_id)
-        return "/volunteer#" + urlencode({"event": event_id, "token": token}), token
-    binding, token = bind_door(store, event_id, door)
-    return "/sign#" + urlencode({"event": event_id, "door": door, "binding": binding, "token": token}), token
+from wrongdoor.pairing import create_pairing_code, redeem_pairing_code  # noqa: E402, F401

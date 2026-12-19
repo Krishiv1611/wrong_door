@@ -183,7 +183,8 @@ class Drills(unittest.TestCase):
         self.assertEqual(again.call("GET", f"/api/events/{ev}/state", operator=True)[1]["head"], 1)
 
     def test_E07_after_commit(self):
-        crashing = self.start(fault="after_commit_before_response")
+        crashing = Server(self.data, fault="after_commit_before_response")
+        self.servers.append(crashing)
         ev = event_id(crashing)
         pid = preview_r01(crashing, ev)
         with self.assertRaises(OSError):
@@ -198,7 +199,7 @@ class Drills(unittest.TestCase):
         first = self.start()
         ev, port = event_id(first), first.port
         doors = {d["door"]: d for d in first.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
-        self.assertEqual(set(report_all(first, ev, doors).values()), {204})
+        self.assertTrue(set(report_all(first, ev, doors).values()).issubset({200, 204}))
         self.assertEqual(set(screens(first, ev).values()), {"current"})
         first.stop()
         crashing = self.start(fault="mid_receipt")
@@ -371,9 +372,10 @@ class DurableDrillTests(unittest.TestCase):
         vol_url = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
         vtok = vol_url.split("token=")[1]
         # Post old sheet BEFORE resume
-        st, _ = srv.call("POST", f"/api/vol/{ev}/sheet",
-                         {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam", "idem_key": "p1"},
-                         headers={"X-Volunteer-Token": vtok})
+        st, posted = srv.call("POST", f"/api/vol/{ev}/sheet",
+                              {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam",
+                               "idem_key": "p1"},
+                              headers={"X-Volunteer-Token": vtok})
         self.assertEqual(st, 200)
         # Resume B and report
         st, _ = srv.call("POST", f"/api/events/{ev}/wall/{B}/resume", {}, operator=True)
@@ -381,7 +383,8 @@ class DurableDrillTests(unittest.TestCase):
         report_all(srv, ev, doors)
         # Remove old sheet
         st, _ = srv.call("POST", f"/api/vol/{ev}/sheet",
-                         {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam", "idem_key": "r1"},
+                         {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam",
+                          "idem_key": "r1", "expected_version": posted["version"]},
                          headers={"X-Volunteer-Token": vtok})
         self.assertEqual(st, 200)
         # Poll twice after done
@@ -434,9 +437,10 @@ class DurableDrillTests(unittest.TestCase):
         sheet_id, code = self._run_to_sheet(srv, ev, doors)
         vol_url = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
         vtok = vol_url.split("token=")[1]
-        st, _ = srv.call("POST", f"/api/vol/{ev}/sheet",
-                         {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam", "idem_key": "p1"},
-                         headers={"X-Volunteer-Token": vtok})
+        st, posted = srv.call("POST", f"/api/vol/{ev}/sheet",
+                              {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam",
+                               "idem_key": "p1"},
+                              headers={"X-Volunteer-Token": vtok})
         self.assertEqual(st, 200)
         srv.stop()
         again = self.start()
@@ -457,12 +461,131 @@ class DurableDrillTests(unittest.TestCase):
         self.assertFalse(state2["closed"])
         # Removing old sheet with its code closes
         st, _ = again.call("POST", f"/api/vol/{ev}/sheet",
-                           {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam", "idem_key": "r1"},
+                           {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam",
+                            "idem_key": "r1", "expected_version": posted["version"]},
                            headers={"X-Volunteer-Token": vtok})
         self.assertEqual(st, 200)
         report_all(again, ev, doors)
         state3 = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
         self.assertTrue(state3["closed"])
+
+    def test_resume_without_fresh_receipt_does_not_complete_drill(self):
+        """V3 S3: clicking resume + removing paper without a fresh B receipt must keep drill done=false."""
+        srv = self.start()
+        ev = event_id(srv)
+        doors = {d["door"]: d for d in srv.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        sheet_id, code = self._run_to_sheet(srv, ev, doors)
+        vol_url = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
+        vtok = vol_url.split("token=")[1]
+        st, posted = srv.call("POST", f"/api/vol/{ev}/sheet",
+                              {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam",
+                               "idem_key": "p-s3"},
+                              headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st, 200)
+        # Resume requested, NO fresh receipt sent for UD2.218A.
+        srv.call("POST", f"/api/events/{ev}/wall/{B}/resume", {}, operator=True)
+        rem = {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam", "idem_key": "r-s3"}
+        if "version" in posted:
+            rem["expected_version"] = posted["version"]
+        st, _ = srv.call("POST", f"/api/vol/{ev}/sheet", rem, headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st, 200)
+        st, drill = srv.call("GET", f"/api/events/{ev}/drill", operator=True)
+        self.assertEqual(st, 200)
+        self.assertFalse(drill["health"]["closed"])
+        self.assertFalse(drill["done"], drill)
+        # Now send the fresh receipt for B -> drill completes only after actual closure.
+        report_all(srv, ev, doors)
+        st, drill2 = srv.call("GET", f"/api/events/{ev}/drill", operator=True)
+        self.assertEqual(st, 200)
+        self.assertTrue(drill2["health"]["closed"])
+        self.assertTrue(drill2["done"], drill2)
+
+    def test_overlap_publish_and_sheet_lost_reply_reconciles_after_restart(self):
+        """V3 S8: simultaneous publish (after_commit kill) + posted sheet reconcile exactly once after restart."""
+        import threading
+
+        first = self.start()
+        ev = event_id(first)
+        doors = {d["door"]: d for d in first.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        vol_url = first.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
+        vtok = vol_url.split("token=")[1]
+        pid = preview_r01(first, ev)
+        # Issue a rev-1 sheet before closing A.
+        _, s1 = first.call("POST", f"/api/events/{ev}/sheets", {"door": B}, operator=True)
+        _, page = first.call("GET", s1["url"], operator=True)
+        code = page.decode("utf-8").split('class="sheet-code">')[1].split("<")[0]
+        first.stop()
+
+        crashing = Server(self.data, fault="after_commit_before_response")
+        self.servers.append(crashing)
+        sheet_done = []
+
+        def post_sheet():
+            try:
+                sheet_done.append(crashing.call(
+                    "POST", f"/api/vol/{ev}/sheet",
+                    {"sheet_id": s1["sheet_id"], "code": code, "action": "posted", "actor": "Sam",
+                     "idem_key": "ov-p1", "expected_version": 0},
+                    headers={"X-Volunteer-Token": vtok}))
+            except OSError:
+                sheet_done.append(("oserror", None))
+
+        t = threading.Thread(target=post_sheet)
+        t.start()
+        with self.assertRaises(OSError):
+            crashing.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "ov-pub"},
+                          operator=True)
+        t.join(timeout=10)
+        self.assertTrue(crashing.died())
+
+        again = self.start()
+        # Retry publish with same key -> duplicate rev 2 (never duplicated!).
+        st, pub = again.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "ov-pub"},
+                             operator=True)
+        self.assertEqual((st, pub["kind"], pub["revision"]), (200, "duplicate", 2))
+        # Retry sheet posting with same key + original expected_version=0 -> recorded or duplicate, never twice.
+        st_sh, sh = again.call(
+            "POST", f"/api/vol/{ev}/sheet",
+            {"sheet_id": s1["sheet_id"], "code": code, "action": "posted", "actor": "Sam",
+             "idem_key": "ov-p1", "expected_version": 0},
+            headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st_sh, 200)
+        self.assertIn(sh["verdict"], ("recorded", "duplicate"))
+        # Stale rev-1 sheet persists after restart and blocks closure even if every screen reports update 2.
+        report_all(again, ev, doors)
+        state = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
+        self.assertFalse(state["closed"])
+        facts = db_facts(self.data, ev)
+        self.assertEqual((facts["head"], facts["problems"], facts["dupes"]), (2, [], 0))
+
+    def test_alt_venue_aba_without_fosdem_room_ids(self):
+        """V3: alternative editable fixture works end-to-end without UD2.120 or UD2.218A."""
+        srv = self.start()
+        st, alt = srv.call("POST", "/api/drill/alt", {}, operator=True)
+        self.assertEqual(st, 200)
+        ev = alt["event_id"]
+        # First try moving Keynote directly onto occupied HALL-2 -> refused (overlap).
+        bad = srv.call("POST", f"/api/events/{ev}/preview",
+                       {"changes": [{"kind": "move", "guid": "alt-keynote", "to_room": "HALL-2"}]}, operator=True)[1]
+        self.assertEqual(bad["outcome"]["kind"], "impossible", bad)
+        self.assertTrue(any("overlap" in line for line in bad["outcome"]["explanation"]), bad)
+        # Swap Keynote (HALL-1) and Storage (HALL-2) in rev 2; preview leaves zero redirects on HALL-2.
+        c2 = {"changes": [{"kind": "swap", "guid": "alt-keynote", "swap_with": "alt-storage"}]}
+        p2 = srv.call("POST", f"/api/events/{ev}/preview", c2, operator=True)[1]
+        pv_b = srv.call("GET", f"/api/doors/{ev}/HALL-2/preview", operator=True)[1]["card"]
+        self.assertEqual(pv_b["redirects"], [])
+        st2, r2 = srv.call("POST", f"/api/events/{ev}/publish", {"preview_id": p2["id"], "idem_key": "a2"},
+                           operator=True)
+        self.assertEqual((st2, r2["revision"]), (200, 2))
+        # Swap back in rev 3 -> HALL-2 must still redirect Keynote back to HALL-1!
+        c3 = {"changes": [{"kind": "swap", "guid": "alt-keynote", "swap_with": "alt-storage"}]}
+        p3 = srv.call("POST", f"/api/events/{ev}/preview", c3, operator=True)[1]
+        st3, r3 = srv.call("POST", f"/api/events/{ev}/publish", {"preview_id": p3["id"], "idem_key": "a3"},
+                           operator=True)
+        self.assertEqual((st3, r3["revision"]), (200, 3))
+        b_card = srv.call("GET", f"/api/doors/{ev}/HALL-2/preview", operator=True)[1]["card"]
+        self.assertTrue(any(r["guid"] == "alt-keynote" and r["to_room"] == "HALL-1" for r in b_card["redirects"]),
+                        b_card)
 
 
 if __name__ == "__main__":

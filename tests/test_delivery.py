@@ -224,9 +224,10 @@ class SheetLifecycleTests(unittest.TestCase):
                                      self.mono)
 
     def post(self, ticket, action="posted", key=None, code="__right__"):
+        ver = delivery.sheet_versions(self.store, self.event).get(ticket.sheet_id, 0)
         return delivery.record_sheet_event(self.store, self.event, ticket.sheet_id, action, "vol:sam",
                                            key or f"{ticket.sheet_id}:{action}:{self.mono}",
-                                           ticket.check_code if code == "__right__" else code)
+                                           ticket.check_code if code == "__right__" else code, expected_version=ver)
 
     def test_E08_print_does_nothing(self):
         self.sheet()
@@ -329,7 +330,7 @@ class SheetLifecycleTests(unittest.TestCase):
         no_reason = delivery.record_sheet_event(self.store, self.event, old.sheet_id, "removed", "desk", "d1", None)
         self.assertEqual(no_reason, "rejected:reason_required")
         ok = delivery.record_sheet_event(self.store, self.event, old.sheet_id, "removed", "desk", "d2", None,
-                                         desk_reason="volunteer phoned it in")
+                                         desk_reason="volunteer phoned it in", expected_version=1)
         self.assertEqual(ok, "recorded")
         labels = [h["label"] for h in delivery.sheet_history(self.store, self.event, old.sheet_id)]
         self.assertIn("removed · marked at the desk without the code", labels)
@@ -415,7 +416,8 @@ class DrillTests(unittest.TestCase):
         vtok = vol_url.split("token=")[1]
         self.live.json("POST", f"/api/vol/{self.event}/sheet",
                        {"sheet_id": sheet["sheet_id"], "code": code, "action": "removed",
-                        "actor": "vol:sam", "idem_key": "r"},
+                        "actor": "vol:sam", "idem_key": "r",
+                        "expected_version": delivery.sheet_versions(self.live.store, self.event)[sheet["sheet_id"]]},
                        headers={"X-Volunteer-Token": vtok})
         self.assertTrue(self.checks()[8].ok)
         status, body = self.live.json("GET", f"/api/events/{self.event}/drill", headers=self.hdr)
@@ -479,3 +481,173 @@ class NoScreenAndStartOfDayTests(unittest.TestCase):
         self.assertEqual(st.doors[B].paper.stale_sheets, ("S-UD2.218A-1-01",))
         self.assertIn("Remove old sheet S-UD2.218A-1-01 at UD2.218A", st.actions)
         self.assertEqual(st.doors["UA2.220"].paper.kind, "current")  # untouched doors keep a current sheet
+
+
+class PhysicalScreenCoverTests(unittest.TestCase):
+    """V3 S1: a physically covered screen stays covered even if it keeps polling."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.open(Path(self.tmp.name) / "wd.db", durable=False)
+        sample, now = load_sample()
+        self.now = now
+        self.event = self.store.create_event("simulated-incident", sample, now)
+        self.bindings = {r: delivery.bind_door(self.store, self.event, r)[0]
+                         for r in ("UA2.220", "UB5.132", "UD2.120", B)}
+        self.mono = 100.0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def issue(self, door, binding=None):
+        from wrongdoor import views
+        revs = self.store.revisions(self.event)
+        card = views.door_card(revs, door, 1, self.now.date(), now=self.now)
+        b = binding or self.bindings[door]
+        return delivery.issue_card(self.store, self.event, door, b, card, views.card_fingerprint(card),
+                                   self.mono, day=self.now.date())
+
+    def accept(self, door, issued, binding=None):
+        b = binding or self.bindings[door]
+        return delivery.accept_receipt(self.store, self.event, door, {
+            "binding": b, "epoch": issued.epoch, "serve_seq": issued.serve_seq,
+            "door_rev": issued.door_rev, "fingerprint": issued.fingerprint}, self.mono)
+
+    def report_all(self, skip=()):
+        for d in sorted(self.bindings):
+            if d in skip:
+                continue
+            self.accept(d, self.issue(d))
+
+    def make_affected(self):
+        from dataclasses import replace
+        from tests.scenarios import A, close
+        head = self.store.head(self.event)
+        go = "10fe3dac-5ae0-526e-b23a-e5fac70816ee"
+        s = replace(head.snapshot, sessions={**head.snapshot.sessions,
+                                             go: replace(head.snapshot.sessions[go], room=B)})
+        with self.store.transaction() as conn:
+            self.store.append_revision(conn, self.event, s, (close(A),), 1, "test", "close A", "desk", "k-s1", "d")
+
+    def state(self):
+        return delivery.incident_state(self.store, self.event, self.mono)
+
+    def test_polling_receipt_does_not_clear_physical_cover(self):
+        self.make_affected()
+        self.report_all()
+        self.assertTrue(self.state().doors[B].covered)
+        self.assertEqual(delivery.confirm_screen_covered(self.store, self.event, B, "desk"), "recorded")
+        # Duplicate cover confirmation is idempotent.
+        self.assertEqual(delivery.confirm_screen_covered(self.store, self.event, B, "desk"), "duplicate")
+        # Polling continues behind the physical cover!
+        self.mono += 1.0
+        self.report_all()
+        st = self.state()
+        ds = st.doors[B]
+        self.assertTrue(ds.screen_covered)
+        self.assertFalse(ds.display)
+        self.assertFalse(ds.covered)
+        self.assertFalse(st.closed)
+        self.assertTrue(any("Screen covered" in a or "screen covered" in a for a in st.actions), st.actions)
+
+    def test_cover_persists_across_restart_and_rebind_until_restored(self):
+        self.make_affected()
+        self.report_all()
+        delivery.confirm_screen_covered(self.store, self.event, B, "vol:sam")
+        # Valid current paper covers a physically covered door; stale paper still blocks closure.
+        old_sheet = delivery.create_sheet(self.store, self.event, B, 1, self.mono, day=self.now.date())
+        delivery.record_sheet_event(self.store, self.event, old_sheet.sheet_id, "posted", "vol", "p-old",
+                                    old_sheet.check_code)
+        cur_sheet = delivery.create_sheet(self.store, self.event, B, 2, self.mono, day=self.now.date())
+        delivery.record_sheet_event(self.store, self.event, cur_sheet.sheet_id, "posted", "vol", "p-cur",
+                                    cur_sheet.check_code)
+        st = self.state()
+        self.assertTrue(st.doors[B].paper_ok)
+        self.assertFalse(st.closed)  # stale old sheet blocks closure
+        # Restart (new epoch) and rebind do NOT clear physical cover.
+        delivery.reset_epoch()
+        new_binding = delivery.bind_door(self.store, self.event, B)[0]
+        self.bindings[B] = new_binding
+        self.report_all()
+        self.assertTrue(self.state().doors[B].screen_covered)
+        # Pre-restore card issued now; then restore; delayed receipt from before restore must NOT restore display.
+        pre_restore_card = self.issue(B)
+        self.assertEqual(delivery.confirm_screen_restored(self.store, self.event, B, "desk"), "recorded")
+        self.assertEqual(delivery.confirm_screen_restored(self.store, self.event, B, "desk"), "duplicate")
+        self.assertFalse(self.state().doors[B].screen_covered)
+        self.assertFalse(self.state().doors[B].display)
+        self.assertEqual(self.accept(B, pre_restore_card), "counted")
+        self.assertFalse(self.state().doors[B].display)
+        # Fresh card issued AFTER restoration restores display.
+        self.accept(B, self.issue(B))
+        self.assertTrue(self.state().doors[B].display)
+        # Remove the stale sheet -> incident closes.
+        ver = delivery.sheet_versions(self.store, self.event)[old_sheet.sheet_id]
+        delivery.record_sheet_event(self.store, self.event, old_sheet.sheet_id, "removed", "vol", "r-old",
+                                    old_sheet.check_code, expected_version=ver)
+        self.assertTrue(self.state().closed)
+
+
+class SheetObservationVersionTests(unittest.TestCase):
+    """V3 S3A: a delayed older removal must never clear a newer posting of the same sheet."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store.open(Path(self.tmp.name) / "wd.db", durable=False)
+        sample, now = load_sample()
+        self.now = now
+        self.event = self.store.create_event("simulated-incident", sample, now)
+        self.sheet = delivery.create_sheet(self.store, self.event, B, 1, 0.0, day=now.date())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_delayed_removal_cannot_undo_repost(self):
+        # First posting (version 0 -> 1).
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "posted", "A", "p1",
+                                        self.sheet.check_code, expected_version=0),
+            "recorded")
+        # Both clients observed version 1. Client B removes (1 -> 2), someone reposts (2 -> 3).
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "removed", "B", "rB",
+                                        self.sheet.check_code, expected_version=1),
+            "recorded")
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "posted", "C", "p2",
+                                        self.sheet.check_code, expected_version=2),
+            "recorded")
+        # Client A's delayed removal (still carrying expected_version=1) must be rejected.
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "removed", "A", "rA",
+                                        self.sheet.check_code, expected_version=1),
+            "rejected:stale_version")
+        st = delivery.incident_state(self.store, self.event, 0.0)
+        self.assertEqual(st.doors[B].paper.posted_sheets, (self.sheet.sheet_id,))
+        # Missing version on an already-observed sheet must also be refused for removal.
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "removed", "A", "rMissing",
+                                        self.sheet.check_code),
+            "rejected:stale_version")
+        # Re-checking version 3 allows genuine removal.
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "removed", "A", "rFresh",
+                                        self.sheet.check_code, expected_version=3),
+            "recorded")
+        self.assertEqual(delivery.incident_state(self.store, self.event, 0.0).doors[B].paper.posted_sheets, ())
+
+    def test_idem_key_checked_before_version_and_conflict_refused(self):
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "posted", "A", "k1",
+                                        self.sheet.check_code, expected_version=0),
+            "recorded")
+        # Same key + same action is duplicate even with old expected_version=0.
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "posted", "A", "k1",
+                                        self.sheet.check_code, expected_version=0),
+            "duplicate")
+        # Same key + different action is rejected as conflict.
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "removed", "A", "k1",
+                                        self.sheet.check_code, expected_version=1),
+            "rejected:idem_conflict")

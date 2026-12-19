@@ -36,7 +36,9 @@ desk ── preview ──► repair (planner) ──┤ publish: one transactio
 | A published schedule never double-books a room, uses a closed room, lacks seats (unless confirmed) or a required tag | `schedule.validate`, `publish.publish` | `tests/test_schedule.py`, `tests/test_sweep.py`, `tools/check_plan.py` |
 | A plan called "fewest moves (proven)" has no smaller plan | `repair._repair` (iterative deepening) | `tests/test_repair_differential.py` (independent brute force), `tools/check_plan.py` |
 | Someone holding any earlier schedule is told where their talk went | `views._build` (published history) | `tests/test_views.py`, `tests/test_benchmark.py` (64 real FOSDEM tickets) |
-| A door counts as covered only by a trusted, switched-on screen showing the current card, or a current posted sheet | `delivery.incident_state` | `tests/test_delivery.py`, `tests/test_sequences.py` (independent oracle) |
+| A door counts as covered only by a trusted, switched-on, uncovered screen showing the current card, or a current posted sheet | `delivery.incident_state` | `tests/test_delivery.py`, `tests/test_sequences.py` (independent oracle) |
+| Delayed/reordered sheet reports never silently overwrite newer state | `delivery.record_sheet_event` (`expected_version`) | `tests/test_delivery.py`, `tests/test_drills.py` |
+| Crowded doors respect one 4-line redirect budget across groups and individual lines | `views._apply_line_budget` | `tests/test_views.py` |
 | An incident closes only when every affected door is covered and no old sheet is up anywhere | `delivery.incident_state` | `tests/test_e17_http.py`, `tests/test_mutations.py` |
 | History cannot be edited or deleted unnoticed | `store.chain_append` | `tests/test_store.py`, `tests/test_audit_db.py` |
 
@@ -50,11 +52,14 @@ desk ── preview ──► repair (planner) ──┤ publish: one transactio
 | `repair.py`, `baselines.py` | The planner; two simple planners for comparison only |
 | `publish.py`, `reimport.py`, `eventsetup.py` | Previews and publishing; newer schedule files; rooms and settings |
 | `views.py`, `site.py` | What doors, sheets and attendee pages say; the static website |
-| `delivery.py`, `drill.py`, `naive.py`, `tamper.py` | Coverage and closure; the guided drill; the naive-board comparison; the tamper demonstration |
+| `delivery.py`, `pairing.py`, `sheets.py`, `drill.py`, `naive.py`, `tamper.py` | Coverage, physical cover persistence, sheet observation versions, and closure; LAN pairing; sheet creation/history; the guided drill; naive-board comparison; tamper demo |
 | `store.py` | SQLite, revisions, the hash chain, additive migrations |
 | `web.py`, `httpbase.py`, `routes_*.py` | The HTTP server, shared request handling, and the route handlers by audience |
 | `formats/` | `schedule.xml` and the CSV template, both ways |
-| `verify.py`, `sweep.py`, `benchmark.py`, `history.py`, `heldout.py`, `loadgen.py`, `drillscript.py` | The scorecard and the evidence behind every number in the README |
+| `fixtures/` | Alternate editable 4-room venue (`alt_4room.json`) separate from FOSDEM room IDs |
+| `verify.py`, `sweep.py`, `benchmark.py`, `history.py`, `heldout.py`, `loadgen.py`, `drillscript.py` | The scorecard, recorded two-branch trace capture, and evidence behind every number in the README |
+| `static/sign-render.js` | Pure DOM renderer shared by live `/sign` and the static offline replay (zero timers, listeners, or fetches) |
+| `tools/check_trace.py`, `tools/history_study.py`, `tools/soak.py` | Zero-import trace consistency checker, controlled 9-scenario history study, and deterministic smoke/long soak harness |
 
 ## Main decisions
 

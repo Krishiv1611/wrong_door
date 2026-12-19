@@ -9,16 +9,26 @@ learn where their talk went, scored against expected answers committed before th
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from wrongdoor.history import DATA, load_history
 from wrongdoor.store import Revision
-from wrongdoor.views import answer_text, attendee_lookup, classify, door_card, redirect_text
+from wrongdoor.views import answer_text, attendee_lookup, classify, day_label, door_card, redirect_text
 
 SYSTEMS = ("current_only", "timetable_by_id", "title_exact", "wrong_door")
 OUTCOMES = ("correct", "wrong", "missing", "needs_review", "ambiguous")
+_WHEN_RE = r"(?:(?P<day>[A-Z][a-z]{2}\s+\d{1,2}\s+[A-Z][a-z]{2})\s+)?(?P<time>\d{2}:\d{2})"
+_DEST_PATTERNS = (
+    re.compile(rf"\?\s+Go to (?P<room>\S+)\s+·\s+{_WHEN_RE}$"),
+    re.compile(rf"\s+started at {_WHEN_RE}\s+in\s+(?P<room>\S+)$"),
+    re.compile(rf"\s+has ended · it was held in (?P<room>\S+)\s+at\s+{_WHEN_RE}$"),
+    re.compile(rf"→\s+(?P<room>\S+)\s+·\s+{_WHEN_RE}$"),
+    re.compile(rf":\s+(?P<room>\S+)\s+·\s+{_WHEN_RE}$"),
+    re.compile(rf"(?:now in|in)\s+(?P<room>\S+)\s+at\s+{_WHEN_RE}$"),
+)
 
 
 @dataclass(frozen=True)
@@ -44,13 +54,37 @@ def _matches(expected: Dict, room, start, state: str) -> bool:
             and start is not None and start == datetime.fromisoformat(expected["start"]))
 
 
-def score_line_text(expected: Dict, text: str) -> str:
-    """Score the visible line text a person actually reads on a sign or lookup page (E1)."""
+def score_line_text(expected: Dict, text: str, ticket_day: Optional[date] = None) -> str:
+    """Score exact destination room, local time, day label and outcome from rendered text (V3 S4)."""
     if expected["state"] == "not_listed":
-        return "correct" if "no longer on the schedule" in text else "wrong"
-    room = expected["room"]
-    hhmm = datetime.fromisoformat(expected["start"]).strftime("%H:%M")
-    return "correct" if room in text and hhmm in text else "wrong"
+        if re.search(r"(\bGo to\b|\bstarted at\b|\bhas ended\b|→)", text):
+            return "wrong"
+        return "correct" if text.endswith("is no longer on the schedule") or "is no longer on the schedule" in text \
+            else "wrong"
+    exp_dt = datetime.fromisoformat(expected["start"])
+    exp_room = expected["room"]
+    exp_time = exp_dt.strftime("%H:%M")
+    exp_day = day_label(exp_dt.date())
+    for pat in _DEST_PATTERNS:
+        m = pat.search(text.strip())
+        if m:
+            got_room, got_day, got_time = m.group("room"), m.group("day"), m.group("time")
+            if got_room != exp_room or got_time != exp_time:
+                return "wrong"
+            if got_day is not None:
+                return "correct" if got_day == exp_day else "wrong"
+            if ticket_day is not None and exp_dt.date() != ticket_day:
+                return "wrong"
+            return "correct"
+    return "wrong"
+
+
+def _score_group_text(track: str, room: str, same_times: bool, text: str, exp: Dict, item: Dict) -> str:
+    """Check rendered grouped track notice text strictly against track, room and same-times contract."""
+    if not track or not same_times or room != exp["room"] or exp["start"] != item["old_start"]:
+        return "wrong"
+    expected_line = f"The {track} devroom is now in {exp['room']} · same times"
+    return "correct" if text.strip() == expected_line else "wrong"
 
 
 def _current_only(item: Dict, exp: Dict, card: Any, arrive: datetime, guid: str) -> Tuple[str, bool]:
@@ -80,18 +114,23 @@ def _by_title(exp: Dict, by_title: Mapping[str, list], title: str) -> str:
 
 
 def _wrong_door(item: Dict, exp: Dict, card: Any, revs: Sequence[Revision], j: Revision, arrive: datetime,
-                guid: str, day: Any) -> Tuple[str, bool]:
-    """Wrong Door, scored only on visible text: the door's line, its grouped track line, or the attendee page."""
+                guid: str, day: Any) -> Tuple[str, bool, str]:
+    """Wrong Door, scored only on visible text: returns (outcome, direct, kind)."""
     line = next((r for r in card.redirects if r.guid == guid), None)
     track = j.snapshot.sessions[guid].track if guid in j.snapshot.sessions else None
     group = next((g for g in card.grouped if g.track == track), None)
     if line is not None:
-        return score_line_text(exp, redirect_text(line, day)), True
+        outcome = score_line_text(exp, redirect_text(line, day), day)
+        kind = "not_listed_direct" if exp["state"] == "not_listed" else "individual_direct"
+        return outcome, True, kind
     if group is not None and exp["state"] == "go_to":
-        ok = group.same_times and group.to_room == exp["room"] and exp["start"] == item["old_start"]
-        return ("correct" if ok else "wrong"), True
+        same = " · same times" if group.same_times else ""
+        vis = f"The {group.track} devroom is now in {group.to_room}{same}"
+        return _score_group_text(group.track, group.to_room, group.same_times, vis, exp, item), True, "grouped_direct"
     answers = [x for x in attendee_lookup(revs, guid, 1, arrive) if x.guid == guid]
-    return (score_line_text(exp, answer_text(answers[0])) if answers else "missing"), False
+    if not answers:
+        return "missing", False, "missing"
+    return score_line_text(exp, answer_text(answers[0]), day), False, "fallback_attendee"
 
 
 def run_benchmark(revs: Optional[Sequence[Revision]] = None) -> BenchmarkResult:
@@ -108,6 +147,7 @@ def run_benchmark(revs: Optional[Sequence[Revision]] = None) -> BenchmarkResult:
         if s.status != "removed":
             by_title.setdefault(s.title.casefold(), []).append(s)
     rows = []
+    wd_kinds = {"individual_direct": 0, "grouped_direct": 0, "not_listed_direct": 0, "fallback_attendee": 0}
     for item in spec["rows"]:
         guid, exp = item["guid"], item["expected"]
         arrive = datetime.fromisoformat(item["arrive_at"])
@@ -118,9 +158,12 @@ def run_benchmark(revs: Optional[Sequence[Revision]] = None) -> BenchmarkResult:
         out["current_only"], direct["current_only"] = _current_only(item, exp, card, arrive, guid)
         out["timetable_by_id"], direct["timetable_by_id"] = _by_id(exp, final, guid), False
         out["title_exact"], direct["title_exact"] = _by_title(exp, by_title, item["title"]), False
-        out["wrong_door"], direct["wrong_door"] = _wrong_door(item, exp, card, revs, j, arrive, guid, day)
+        out["wrong_door"], direct["wrong_door"], kind = _wrong_door(item, exp, card, revs, j, arrive, guid, day)
+        if out["wrong_door"] == "correct" and kind in wd_kinds:
+            wd_kinds[kind] += 1
         rows.append(Row(guid, item["title"], item["old_room"], exp["state"], out, direct))
     counts = {s: {o: sum(1 for r in rows if r.outcomes[s] == o) for o in OUTCOMES} for s in SYSTEMS}
     for s in SYSTEMS:
         counts[s]["direct"] = sum(1 for r in rows if r.direct[s] and r.outcomes[s] == "correct")
+    counts["wrong_door"].update(wd_kinds)
     return BenchmarkResult(tuple(rows), counts)

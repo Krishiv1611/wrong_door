@@ -38,9 +38,32 @@ class BenchmarkTests(unittest.TestCase):
         self.assertFalse(row.direct["timetable_by_id"])
 
     def test_benchmark_uses_visible_text(self):
+        from datetime import date
         exp = {"state": "go_to", "room": "H.3244", "start": "2025-02-01T17:00:00+01:00"}
-        self.assertEqual(score_line_text(exp, "Talk has ended"), "wrong")
-        self.assertEqual(score_line_text(exp, "Talk has ended · it was held in H.3244 at 17:00"), "correct")
+        sat = date(2025, 2, 1)
+        self.assertEqual(score_line_text(exp, "Talk has ended", sat), "wrong")
+        self.assertEqual(score_line_text(exp, "Talk has ended · it was held in H.3244 at 17:00", sat), "correct")
+        # V3 S4: prefix collision, wrong day, same time on another day, and title containing destination must all fail.
+        self.assertEqual(score_line_text(exp, "Looking for X? Go to H.32440 · 17:00", sat), "wrong")
+        self.assertEqual(score_line_text(exp, "Looking for X? Go to H.3244 · Sun 2 Feb 17:00", sat), "wrong")
+        self.assertEqual(score_line_text(exp, "Looking for H.3244 17:00? Go to UB5.132 · 18:00", sat), "wrong")
+        # Talk moved to Sunday must name Sunday explicitly.
+        sun_exp = {"state": "go_to", "room": "H.3244", "start": "2025-02-02T17:00:00+01:00"}
+        self.assertEqual(score_line_text(sun_exp, "Looking for X? Go to H.3244 · 17:00", sat), "wrong")
+        self.assertEqual(score_line_text(sun_exp, "Looking for X? Go to H.3244 · Sun 2 Feb 17:00", sat), "correct")
+        # Removal accidentally presented as a redirect must fail.
+        rem_exp = {"state": "not_listed"}
+        self.assertEqual(score_line_text(rem_exp, "Looking for X? Go to UB5.132 · 17:00", sat), "wrong")
+        self.assertEqual(score_line_text(rem_exp, "X is no longer on the schedule", sat), "correct")
+
+    def test_benchmark_reports_grouped_and_individual_breakdown(self):
+        wd = self.result.counts["wrong_door"]
+        self.assertIn("individual_direct", wd)
+        self.assertIn("grouped_direct", wd)
+        self.assertIn("not_listed_direct", wd)
+        self.assertIn("fallback_attendee", wd)
+        self.assertEqual(wd["individual_direct"] + wd["grouped_direct"] + wd["not_listed_direct"], wd["direct"])
+        self.assertEqual(wd["direct"] + wd["fallback_attendee"], wd["correct"])
 
     def test_title_exact_counts(self):
         te = self.result.counts["title_exact"]

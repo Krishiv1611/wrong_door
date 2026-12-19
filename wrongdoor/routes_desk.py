@@ -45,7 +45,8 @@ def _preview(app: "App", req: Request) -> Response:
             closures = _closures(body.get("closures"))
             p = publish.preview_closure(app.store, ev, closures, demands,
                                         app.store.event_time(ev), override, reopen=reopen)
-            if any(c.room == drill.DRILL_A for c in closures) and drill.DRILL_A not in reopen:
+            if (p.outcome and p.outcome.kind in ("plan_minimal", "plan_unproven")
+                    and any(c.room == drill.DRILL_A for c in closures) and drill.DRILL_A not in reopen):
                 drill.record(app.store, ev, "preview", f"Preview made for {drill.DRILL_A}.")
     except KeyError as exc:
         raise HTTPError(404, f"Unknown event or session: {exc}")
@@ -71,16 +72,20 @@ def _publish(app: "App", req: Request) -> Response:
         raise HTTPError(404, "Unknown event or preview. Re-preview.")
     if res.kind == "ok":
         app.store.fault("after_commit_before_response")
-        head = app.store.head(ev)
-        if any(c.room == drill.DRILL_A for c in head.closures) and not drill.has_step(app.store, ev, "publish"):
-            if drill.is_paused(app.store, ev, drill.DRILL_B):
-                drill.record(app.store, ev, "pause", f"{drill.DRILL_B} was paused at publish.")
-                drill.record(app.store, ev, "publish",
-                             f"Update {res.revision} published while {drill.DRILL_B} was paused.")
-        if (any(c.room == drill.DRILL_B for c in head.closures)
-                and not any(c.room == drill.DRILL_A for c in head.closures)):
-            drill.record(app.store, ev, "second_change",
-                         f"Update {res.revision} reopens {drill.DRILL_A} and closes {drill.DRILL_B}.")
+        committed = next((r for r in app.store.revisions(ev) if r.number == res.revision), None)
+        if committed is not None:
+            closes_a = any(c.room == drill.DRILL_A for c in committed.closures)
+            if closes_a and not drill.has_step(app.store, ev, "publish"):
+                if drill.is_paused(app.store, ev, drill.DRILL_B):
+                    drill.set_meta(app.store, ev, "publish_rev", str(res.revision))
+                    drill.record(app.store, ev, "pause", f"{drill.DRILL_B} was paused at publish.")
+                    drill.record(app.store, ev, "publish",
+                                 f"Update {res.revision} published while {drill.DRILL_B} was paused.")
+            if (any(c.room == drill.DRILL_B for c in committed.closures)
+                    and not any(c.room == drill.DRILL_A for c in committed.closures)):
+                drill.set_meta(app.store, ev, "second_rev", str(res.revision))
+                drill.record(app.store, ev, "second_change",
+                             f"Update {res.revision} reopens {drill.DRILL_A} and closes {drill.DRILL_B}.")
     return _result(res, app)
 
 
@@ -113,17 +118,19 @@ def _check_plan(app: "App", req: Request) -> Response:
 
 
 def _power_cut(app: "App", req: Request) -> Response:
-    """Sandbox only: simulate a power cut. The store is reopened and the server epoch changes, as after a restart."""
-    from wrongdoor.store import Store
-
+    """Sandbox only: simulate a power cut scoped to this sandbox event; other events stay untouched."""
     ev = req.params["event"]
-    if EVENT_MODES.get(app.store.event(ev)["kind"]) != "sandbox":
+    try:
+        info = app.store.event(ev)
+    except KeyError:
+        raise HTTPError(404, "Unknown event.")
+    if EVENT_MODES.get(info["kind"]) != "sandbox":
         raise HTTPError(409, "A simulated power cut runs only in the sandbox, never on a real event.")
-    delivery.reset_epoch()  # every screen's earlier reports stop counting; they must report again
-    app.store = Store.open(app.store.path, durable=app.store.durable)
-    return json_response(200, {"note": "A simulated power cut: the database was reopened and the server epoch "
-                                       "changed. History and paper reports are kept; screens must report again. "
-                                       "The crash drills kill the real process (tests/test_drills.py)."})
+    delivery.simulate_power_cut(app.store, ev)
+    return json_response(200, {"note": "A simulated outage scoped to this sandbox event only: its earlier screen "
+                                       "reports stop counting, while history and paper reports are kept and other "
+                                       "events are untouched. Real process restarts are tested in the crash drills "
+                                       "(python -m wrongdoor drill)."})
 
 
 def _tamper_demo(app: "App", req: Request) -> Response:
@@ -179,6 +186,7 @@ def _state(app: "App", req: Request) -> Response:
         site_status = _site_status(app, ev, head.number, conn=conn)
         public_base_url = app.store.get_setting(f"{ev}:public_base_url", conn=conn) or ""
         restart = delivery.restart_facts(app.store, ev, incident, head.number, conn=conn)
+        sheet_vers = delivery.sheet_versions(app.store, ev, conn=conn)
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         card = views.door_card(revs, room_id, 1, now.date(), now=now)
@@ -194,7 +202,9 @@ def _state(app: "App", req: Request) -> Response:
                        "source": screen_kinds.get(room_id)},
             "paper": {"kind": ds.paper.kind, "posted": list(ds.paper.posted_sheets),
                       "stale": list(ds.paper.stale_sheets)},
-            "screen_off_confirmed": ds.screen_off_confirmed, "display": ds.display, "paper_ok": ds.paper_ok,
+            "screen_off_confirmed": ds.screen_off_confirmed, "screen_covered": ds.screen_covered,
+            "needs_post_restore_receipt": ds.needs_post_restore_receipt,
+            "display": ds.display, "paper_ok": ds.paper_ok,
             "covered": ds.covered, "affected": ds.affected,
         })
     sessions = [{"guid": x.guid, "title": x.title, "room": x.room, "start": x.start.isoformat(),
@@ -221,6 +231,7 @@ def _state(app: "App", req: Request) -> Response:
         "settings": {"notice_min": notice_min, "assumed_demand_pct": assumed_pct, "public_base_url": public_base_url},
         "static_site": site_status,
         "restart": restart,
+        "sheet_versions": sheet_vers,
         "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
                   for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
         "history": app.history_summary(ev, revs),

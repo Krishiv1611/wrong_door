@@ -26,14 +26,15 @@ class WalkingSkeletonTests(unittest.TestCase):
     def test_card_then_receipt_recorded(self):
         status, body = self.live.json("GET", self.card_path())
         self.assertEqual(status, 200)
-        self.assertEqual(set(body), {"card", "fingerprint", "door_rev", "epoch", "serve_seq", "event_time"})
+        self.assertEqual(set(body), {"card", "fingerprint", "door_rev", "epoch", "serve_seq", "event_time", "more_url"})
+        self.assertEqual(body["more_url"], f"/door/{self.event}/{B}")
         self.assertEqual(body["card"]["door"], B)
         self.assertEqual(body["event_time"], "2025-02-01T10:20:00+01:00")
         receipt = {k: body[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
         receipt["binding"] = self.binding
         status, _, _ = self.live.request("POST", f"/api/doors/{self.event}/{B}/receipt", receipt,
                                          headers={"X-Door-Token": self.token})
-        self.assertEqual(status, 204)
+        self.assertIn(status, (200, 204))
         with self.live.store.read() as conn:
             rows = conn.execute("SELECT verdict FROM receipts WHERE event_id=?", (self.event,)).fetchall()
         self.assertEqual([r["verdict"] for r in rows], ["counted"])
@@ -422,8 +423,10 @@ class VolunteerTests(unittest.TestCase):
             code = conn.execute("SELECT check_code FROM sheets WHERE sheet_id=?", (sheet["sheet_id"],)).fetchone()[0]
         _, wall = self.live.json("POST", f"/api/events/{self.event}/wall", {}, headers=self.hdr)
         door_tok = wall["doors"][0]["token"]
-        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "posted", "vol:sam", "p1", code)
-        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "removed", "vol:sam", "r1", code)
+        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "posted", "vol:sam", "p1", code,
+                                    expected_version=0)
+        delivery.record_sheet_event(self.live.store, self.event, sheet["sheet_id"], "removed", "vol:sam", "r1", code,
+                                    expected_version=1)
         status, body, _ = self.live.request("GET", f"/report/{self.event}", headers=self.hdr)
         self.assertEqual(status, 200)
         html = body.decode("utf-8")

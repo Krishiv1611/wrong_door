@@ -11,7 +11,8 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 |---|---|---|---|---|
 | `GET` | `/api/doors/{event}/{door}/card` | door | yes | The door's current card, recorded as issued to this sign |
 | `GET` | `/api/doors/{event}/{door}/preview` | operator | no | Read-only door card for previewing a door; records nothing |
-| `POST` | `/api/doors/{event}/{door}/receipt` | door | yes | The sign reports which card it rendered |
+| `POST` | `/api/doors/{event}/{door}/receipt` | door | yes | The sign reports which card it rendered; returns the actual server verdict |
+| `POST` | `/api/drill/alt` | operator | no | Start a fresh sandbox exercise using unrelated room IDs (HALL-1..HALL-4) |
 | `POST` | `/api/drill/new` | operator | no | Start a fresh sandbox exercise event without clearing existing data |
 | `GET` | `/api/events` | operator | no | List events, newest first |
 | `POST` | `/api/events/import` | operator | no | Import schedule.xml or the CSV template as a new event |
@@ -22,14 +23,16 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/hold` | operator | no | Put a talk on hold: its directions are withdrawn until released |
 | `GET` | `/api/events/{event}/invariants` | operator | no | Structural health checks for an event |
 | `POST` | `/api/events/{event}/pairing-code` | operator | no | A one-time 6-digit code to pair a phone or tablet |
-| `POST` | `/api/events/{event}/power-cut` | operator | no | Sandbox only: simulate a power cut. The store is reopened and the server epoch changes, as after a restart |
+| `POST` | `/api/events/{event}/power-cut` | operator | no | Sandbox only: simulate a power cut scoped to this sandbox event; other events stay untouched |
 | `POST` | `/api/events/{event}/preview` | operator | no | Preview a closure repair, a manual change, or a restore; publishes nothing |
 | `POST` | `/api/events/{event}/publish` | operator | no | Publish a preview as one atomic update (idempotent by key) |
 | `POST` | `/api/events/{event}/reimport` | operator | no | Compare a newer schedule export with what is published |
 | `POST` | `/api/events/{event}/release` | operator | no | Release a held talk: its directions come back, if its room can take it |
 | `POST` | `/api/events/{event}/rooms` | operator | no | Edit seats, labels and screens (seat shortfalls need confirming) |
 | `GET` | `/api/events/{event}/schedule.xml` | operator | no | Download the current schedule as schedule.xml |
-| `POST` | `/api/events/{event}/screen-off` | operator | no | The desk records a screen covered or switched off |
+| `POST` | `/api/events/{event}/screen-covered` | operator | no | The desk confirms a screen is physically covered (persists until explicitly restored) |
+| `POST` | `/api/events/{event}/screen-off` | operator | no | The desk records a screen switched off |
+| `POST` | `/api/events/{event}/screen-restored` | operator | no | The desk confirms a physical cover was removed; a fresh report is still required before trusting display |
 | `POST` | `/api/events/{event}/settings` | operator | no | Edit the event name, notice minutes and assumed demand |
 | `PUT` | `/api/events/{event}/setup` | operator | no | Save rooms and settings together in one transaction checked against base_rev |
 | `POST` | `/api/events/{event}/sheets` | operator | no | Create a tracked sheet for a door (printing alone changes nothing) |
@@ -46,9 +49,10 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `GET` | `/api/policy` | public | yes | Timing rules shared by the server and every sign client |
-| `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen covered or switched off |
-| `POST` | `/api/vol/{event}/sheet` | volunteer | yes | A volunteer reports a sheet up or down, with its code |
-| `GET` | `/api/vol/{event}/tasks` | volunteer | yes | What volunteers need to do at the doors |
+| `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen switched off |
+| `POST` | `/api/vol/{event}/screen-covered` | volunteer | yes | A volunteer reports a screen physically covered (persists until operator confirms restoration) |
+| `POST` | `/api/vol/{event}/sheet` | volunteer | yes | A volunteer reports a sheet up or down, with its code and observed version |
+| `GET` | `/api/vol/{event}/tasks` | volunteer | yes | What volunteers need to do at the doors, plus current sheet observation versions |
 | `GET` | `/desk` | public | no | A page of the app |
 | `GET` | `/door/{event}/{door}` | public | yes | Public event-scoped door page listing every line for that door and day |
 | `GET` | `/find` | public | yes | Attendee search by title, earlier title, old room or link code |

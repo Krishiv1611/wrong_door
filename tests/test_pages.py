@@ -31,7 +31,8 @@ class PagesTests(unittest.TestCase):
     def test_pages_build_is_complete(self):
         self._require_built()
         for rel in ("index.html", "demo/site/index.html", "demo/report.html", "history/index.html",
-                    "replay.html", "replay/e17.json", "evidence/index.html", ".nojekyll"):
+                    "replay.html", "replay/e17.json", "replay/trace.json", "static/sign-render.js",
+                    "evidence/index.html", ".nojekyll"):
             self.assertTrue((self.out / rel).exists(), f"missing {rel}")
 
     def test_every_href_resolves(self):
@@ -98,7 +99,15 @@ class PagesTests(unittest.TestCase):
         frames = json.loads((self.out / "replay/e17.json").read_text(encoding="utf-8"))
         self.assertEqual(len(frames), 8 * 4)
         b_step3 = next(f for f in frames if f["step"] == 3 and f["door"] == "UD2.218A")
-        self.assertEqual(b_step3["door_rev"], 2)
+        self.assertEqual(b_step3["published_rev"], 2)
+        self.assertEqual(b_step3["reported_rev"], 1)
+        self.assertEqual(b_step3["screen_kind"], "behind")
+        # Both recovery orders and the [1, 3] vs [1, 2, 3] comparison pass the zero-import trace checker.
+        from tools.check_trace import check_trace
+        trace = json.loads((self.out / "replay/trace.json").read_text(encoding="utf-8"))
+        code, lines = check_trace(trace)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(set(trace["branches"]), {"reconnect_first", "remove_first"})
 
 
 if __name__ == "__main__":

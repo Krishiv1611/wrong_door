@@ -1,26 +1,37 @@
-// Guided drill panel (D4). Shows durable milestones recorded by the server; health is separate.
+// Guided drill panel (D4, V3 S3/S6). Guards late responses across event switches and refreshes immediately.
 const KEY = sessionStorage.getItem("wd-key") || "";
 const panel = document.getElementById("drill");
 const detail = document.getElementById("drill-detail");
 const list = document.getElementById("drill-steps");
 const title = document.getElementById("drill-title");
 const newBtn = document.getElementById("drill-new");
+let reqSeq = 0;
 
 function eventId() { return sessionStorage.getItem("wd-event") || window.wdEventId || ""; }
 
 async function refresh() {
-  if (!eventId()) return;
-  const res = await fetch(`/api/events/${encodeURIComponent(eventId())}/drill`, {
+  const ev = eventId();
+  if (!ev) { return; }
+  const seq = ++reqSeq;
+  const res = await fetch(`/api/events/${encodeURIComponent(ev)}/drill`, {
     headers: { "X-Operator-Key": KEY }, cache: "no-store",
   }).catch(() => null);
-  if (!res || !res.ok) return;
+  // Drop stale responses after switching events or when a newer poll already returned.
+  if (!res || !res.ok || seq !== reqSeq || ev !== eventId()) { return; }
   const data = await res.json();
+  if (seq !== reqSeq || ev !== eventId()) { return; }
   const steps = data.steps || [];
   if (!data.eligible || !steps.length) {
+    window.wdDrillActive = false;
     panel.hidden = true;
     if (detail) { detail.hidden = true; }
     document.getElementById("drill-show").hidden = true;
     return;
+  }
+  const prevActive = Boolean(window.wdDrillActive);
+  window.wdDrillActive = !data.done;
+  if (window.wdDrillActive !== prevActive && typeof window.wdRerenderDesk === "function") {
+    window.wdRerenderDesk();
   }
   if (!sessionStorage.getItem("wd-drill-hidden")) {
     panel.hidden = false;
@@ -32,7 +43,9 @@ async function refresh() {
     : "";
   title.textContent = next
     ? `GUIDED DRILL · step ${next.step} of ${steps.length} · ${next.text}`
-    : `GUIDED DRILL · done · ${healthNote} · verify: python -m wrongdoor verify`;
+    : (data.done
+      ? `GUIDED DRILL · done · ${healthNote} · verify: python -m wrongdoor verify`
+      : `GUIDED DRILL · waiting for verified closure · ${healthNote}`);
   list.replaceChildren(...steps.map((s) => {
     const li = document.createElement("li");
     li.className = s.ok ? "ok" : "todo";
@@ -60,12 +73,31 @@ if (newBtn) {
     const res = await fetch("/api/drill/new", {
       method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": KEY }, body: "{}",
     }).catch(() => null);
-    if (!res || !res.ok) return;
+    if (!res || !res.ok) { return; }
     const data = await res.json();
     if (data.event_id) {
       sessionStorage.setItem("wd-event", data.event_id);
       if (typeof window.wdSwitchEvent === "function") {
-        window.wdSwitchEvent(data.event_id);
+        await window.wdSwitchEvent(data.event_id);
+      } else {
+        location.reload();
+      }
+      refresh();
+    }
+  });
+}
+const altBtn = document.getElementById("alt-sandbox");
+if (altBtn) {
+  altBtn.addEventListener("click", async () => {
+    const res = await fetch("/api/drill/alt", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Key": KEY }, body: "{}",
+    }).catch(() => null);
+    if (!res || !res.ok) { return; }
+    const data = await res.json();
+    if (data.event_id) {
+      sessionStorage.setItem("wd-event", data.event_id);
+      if (typeof window.wdSwitchEvent === "function") {
+        await window.wdSwitchEvent(data.event_id);
       } else {
         location.reload();
       }
@@ -78,5 +110,6 @@ if (sessionStorage.getItem("wd-drill-hidden")) {
   if (detail) { detail.hidden = true; }
   document.getElementById("drill-show").hidden = false;
 }
+window.wdRefreshDrill = refresh;
 refresh();
 setInterval(refresh, 2000);

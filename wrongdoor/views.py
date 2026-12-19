@@ -104,6 +104,26 @@ def _redirect(x: Optional[Session], guid: str, title: str, now: Optional[datetim
     return Redirect(guid, x.title, x.room, x.start, state)
 
 
+def _apply_line_budget(grouped: List[TrackRedirect],
+                       redirects: List[Tuple[datetime, Redirect, Optional[str]]]
+                       ) -> Tuple[List[TrackRedirect], List[Redirect], int]:
+    """Single deterministic MAX_LINES budget across grouped and individual lines (V3 S4A).
+
+    Order: urgent holds/removals first, then grouped track notices, then remaining redirects.
+    Counts every omitted talk, including all members of any hidden group.
+    """
+    urgent = [(item[1], 1) for item in redirects if item[1].state in ("on_hold", "not_listed")]
+    groups = [(g, g.count) for g in grouped]
+    normal = [(item[1], 1) for item in redirects if item[1].state not in ("on_hold", "not_listed")]
+    candidates = urgent + groups + normal
+    kept = candidates[:MAX_LINES]
+    dropped = candidates[MAX_LINES:]
+    kept_grouped = [obj for obj, _ in kept if isinstance(obj, TrackRedirect)]
+    kept_redirects = [obj for obj, _ in kept if isinstance(obj, Redirect)]
+    more = sum(cnt for _, cnt in dropped)
+    return kept_grouped, kept_redirects, more
+
+
 def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional[date],
            now: Optional[datetime], hist: Optional[Dict[str, List[Placement]]] = None,
            truncate: bool = True) -> Dict[str, Any]:
@@ -152,10 +172,7 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
                 grouped.append(TrackRedirect(trk, rooms.pop(), len(members), titles, True))
                 grouped_guids = {r.guid for _, r in members}
                 redirects = [item for item in redirects if item[1].guid not in grouped_guids]
-
-        lines = [r for _, r, _ in redirects]
-        room_lines = max(0, MAX_LINES - len(grouped))
-        shown, more = lines[:room_lines], len(lines) - len(lines[:room_lines])
+        grouped, shown, more = _apply_line_budget(grouped, redirects)
     else:
         shown, more = [r for _, r, _ in redirects], 0
 

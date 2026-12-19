@@ -2,11 +2,11 @@
 
 **Code Olympics Winter 2026 · Endurance lane · a team of four** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
 
-> **The sign remembers which wrong room you were told to visit.**
+> **A talk moves from A to B and back to A. What does the person standing at B see?**
 
-When a conference loses a room, people holding yesterday's schedule walk to the wrong door. Two of them arrive at **UD2.218A** with different versions: one looks for **The state of Go** (moved there in update 2, now back in **UD2.120**), the other for **Spegel** (originally there, now in **UB5.132**). Wrong Door repairs the schedule with the **fewest moves it can prove**, publishes one atomic update to every door, keeps **both directions on that one sign**, and keeps the incident **open until every screen has caught up and every outdated paper sheet is down**: no "mark done" button, ever.
+When a conference loses a room, people holding different versions of the schedule walk to the same wrong door. At **UD2.218A**, one attendee carries an update-2 ticket for **The state of Go** (moved there in update 2, now back in **UD2.120**); another carries an update-1 ticket for **Spegel** (originally there, now in **UB5.132**). Comparing only the first and final schedules drops **The state of Go** completely. Wrong Door repairs the schedule with the **fewest moves it can prove**, publishes one atomic update to every door, keeps **both directions on that one sign**, and keeps the incident **open until every screen has caught up and every outdated paper sheet is down**: no "mark done" button, ever.
 
-**On FOSDEM 2025's real schedule change, <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> old tickets get the right room and time at the very door they would walk to.** Looking the talk up in the final timetable finds <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> by ID and <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> by title; a now-and-next door sign helps <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim -->.
+**On FOSDEM 2025's real schedule change, <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> old tickets get the right room and time at the very door they would walk to** (broken down as 17 individual redirects, 29 shared track notices, and 18 talks marked no longer on the schedule). Looking the talk up in the final timetable finds <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> by ID and <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> by title; a now-and-next door sign helps <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim -->.
 
 ![The desk: an open incident, the selected sign UD2.218A with both directions, and the one old sheet still up](docs/img/desk-1366.png)
 
@@ -20,21 +20,23 @@ cd wrong_door
 python -m wrongdoor
 ```
 
-1. **Open the desk link it prints** and follow the guided drill at the top: lose a room, pause a door, publish, print its sheet, change again, put the old sheet up, resume, take it down. Two minutes.
-2. In the drill's preview, open **Try your own moves** and plan it by hand: a double booking or a talk about to start is refused with the rule it breaks; a valid plan with more moves than needed is told the proven minimum.
-3. Tick **Compare with a naive status board**: watch a simple board say "closed" when you print a sheet, while Wrong Door stays open until paper is posted and screens report.
-4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. **Tools → Simulate a power cut** shows what survives a restart.
+1. **Open the desk link it prints** and tick **Compare with a naive status board** before printing any sheet.
+2. Follow the guided drill at the top: lose a room, pause a door, preview — open **Try your own moves** to test a double booking (refused) or a valid longer plan (told the proven minimum) — then publish, print its sheet, change again, put the old sheet up, resume, and take it down in **either order**. Watch the naive board claim "closed" too early while Wrong Door stays open.
+3. **Tools → Try alternate venue** loads a separate 4-room venue (`HALL-1`–`HALL-4`, no FOSDEM room IDs) so you can trigger your own A → B → A swap and verify the same rules.
+4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. **Tools → Simulate a power cut** triggers an event-scoped simulated restart (live and rehearsal events stay untouched) and shows what survives.
 5. In a second terminal, with the desk still open:
 
 ```powershell
 python -m wrongdoor drill
 python -m wrongdoor verify
 python tools/audit_db.py wrongdoor-data/wrongdoor.db
+python tools/history_study.py
+python tools/soak.py --smoke --doors 3
 ```
 
-`drill` runs the whole incident over real HTTP, kills and restarts the server, and checks every rule. `verify` is the scorecard. `audit_db.py` imports nothing from Wrong Door: copy it next to any `wrongdoor.db` to check the history chain and every published schedule yourself.
+`drill` runs the whole incident over real HTTP, kills and restarts the server, and checks every rule. `verify` is the scorecard. `audit_db.py` imports nothing from Wrong Door: copy it next to any `wrongdoor.db` to check the history chain and every published schedule yourself. `tools/check_trace.py` independently checks sanitized replay traces generated by `tools/build_pages.py` (standard library only, zero Wrong Door imports). `tools/history_study.py` runs nine synthetic scenarios (kept separate from the 64 real FOSDEM tickets) comparing final-only, first-and-final, and full published history.
 
-One file instead of a clone: `python wrongdoor.pyz` from the release (`python tools/build_release.py` writes it). Old tickets from real history: open `/history/ticket` on the running desk, for example **Nextcloud BOF**, `AW1.121`, Saturday `14:00` → **H.3244 at 17:00**.
+One file instead of a clone: `python wrongdoor.pyz` from the release (`python tools/build_release.py` writes it). The single-file bundle runs `python wrongdoor.pyz drill` and `python wrongdoor.pyz verify --sections benchmark`; full multi-section source verification uses a cloned repository. Old tickets from real history: open `/history/ticket` on the running desk, for example **Nextcloud BOF**, `AW1.121`, Saturday `14:00` → **H.3244 at 17:00**.
 
 | On screen | Real or simulated |
 |---|---|
@@ -53,6 +55,8 @@ Every row is replayed by the named test (`tests/test_readme.py` checks that each
 | Plan it yourself with a double booking | Refused, naming the two talks and the room | `tests.test_own_plan.OwnPlanTests.test_own_plan_double_booking_refused` |
 | Upload a newer schedule with one bad time | The whole file is refused; nothing is cancelled by omission | `tests.test_reimport.ReimportTests.test_partial_import_cannot_cancel_a_talk` |
 | Mark a screen as switched off while it keeps polling | It stops counting at once; the door needs paper | `tests.test_delivery.DeliveryTests.test_off_screen_stops_covering_immediately` |
+| Mark a screen physically covered while it keeps polling and restarts | Stays covered across polling, restarts, and rebinds until explicitly restored plus a fresh receipt | `tests.test_delivery.PhysicalScreenCoverTests.test_cover_persists_across_restart_and_rebind_until_restored` |
+| Send a delayed or out-of-order volunteer sheet report | Refused with `409 rejected:stale_version`; duplicate retries stay idempotent | `tests.test_delivery.SheetObservationVersionTests.test_delayed_removal_cannot_undo_repost` |
 | Leave the desk wall open on a live event | Tiles are read-only previews; they can never close a real incident | `tests.test_review_fixes.A2WallRehearsalOnlyTests.test_live_event_never_closed_by_tiles` |
 | Send the same door report twice | Counted once (`duplicate`) | `tests.test_hardening.A2DuplicateReceiptTests.test_duplicate_serve_seq_never_recounts` |
 | Take a sheet down with a wrong check code | Refused; the incident stays open | `tests.test_delivery.SheetLifecycleTests.test_E21_wrong_code_rejected` |
