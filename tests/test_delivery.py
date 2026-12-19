@@ -109,6 +109,35 @@ class DeliveryTests(unittest.TestCase):
             verdicts = [r[0] for r in conn.execute("SELECT verdict FROM receipts ORDER BY id")]
         self.assertEqual(verdicts, ["counted", "rejected:binding"])
 
+    def test_off_screen_stops_covering_immediately(self):
+        self.receipt(self.issue(100.0), 100.1)
+        delivery.confirm_screen_off(self.store, self.event, B, "desk")
+        door = delivery.incident_state(self.store, self.event, 101.0).doors[B]
+        self.assertTrue(door.screen_off_confirmed)
+        self.assertFalse(door.covered)
+        self.assertFalse(door.display)
+
+    def test_delayed_pre_off_receipt_does_not_requalify(self):
+        issued = self.issue(100.0)
+        delivery.confirm_screen_off(self.store, self.event, B, "desk")
+        self.assertEqual(self.receipt(issued, 100.5), "counted")
+        door = delivery.incident_state(self.store, self.event, 101.0).doors[B]
+        self.assertTrue(door.screen_off_confirmed)
+        self.assertFalse(door.display)
+        self.assertFalse(door.covered)
+
+    def test_stale_sheet_on_unaffected_door_blocks_closure(self):
+        ticket = delivery.create_sheet(self.store, self.event, "UB5.132", 1, 0.0, day=date(2025, 1, 31))
+        self.assertEqual(
+            delivery.record_sheet_event(self.store, self.event, ticket.sheet_id, "posted", "vol", "stale-u",
+                                        ticket.check_code),
+            "recorded",
+        )
+        state = delivery.incident_state(self.store, self.event, 100.0)
+        self.assertFalse(state.doors["UB5.132"].affected)
+        self.assertTrue(state.doors["UB5.132"].paper.stale_sheets)
+        self.assertFalse(state.closed)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -150,11 +150,13 @@ def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: An
     with store.transaction() as conn:
         last = conn.execute("SELECT MAX(serve_seq) AS m FROM issued_cards WHERE binding_id=? AND epoch=?",
                             (binding_id, epoch)).fetchone()["m"]
+        head_row = conn.execute("SELECT seq FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
+        chain_seq = head_row["seq"] if head_row else 0
         seq = (last or 0) + 1
         conn.execute(
             "INSERT INTO issued_cards (event_id, door, binding_id, epoch, serve_seq, door_rev, fingerprint,"
-            " issued_mono, issued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (event_id, door, binding_id, epoch, seq, card.door_rev, fingerprint, mono, utc_now()))
+            " issued_mono, issued_at, issued_chain_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (event_id, door, binding_id, epoch, seq, card.door_rev, fingerprint, mono, utc_now(), chain_seq))
     return IssuedCard(epoch, seq, card.door_rev, fingerprint, mono)
 
 
@@ -345,6 +347,11 @@ class DoorState:
     covered: bool
     affected: bool = False
     door_rev: int = 1
+    display: bool = False
+    paper_ok: bool = False
+    source: Optional[str] = None
+    required_rev: int = 1
+    reported_rev: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -374,9 +381,14 @@ def _screen_off(conn: Any, event_id: str, door: str) -> bool:
                        (event_id, door)).fetchone()["s"]
     if off is None:
         return False
-    seen = conn.execute("SELECT MAX(chain_seq) AS s FROM receipts WHERE event_id=? AND door=? AND verdict='counted'",
-                        (event_id, door)).fetchone()["s"]
-    return seen is None or off > seen
+    # Only a receipt for a card issued AFTER the off confirmation can clear it (A1).
+    seen = conn.execute(
+        "SELECT MAX(r.chain_seq) AS s FROM receipts r JOIN issued_cards i "
+        "ON i.binding_id=r.binding_id AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq "
+        "WHERE r.event_id=? AND r.door=? AND r.verdict='counted' AND r.chain_seq>? "
+        "AND i.issued_chain_seq IS NOT NULL AND i.issued_chain_seq>=?",
+        (event_id, door, off, off)).fetchone()["s"]
+    return seen is None
 
 
 def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int = 1) -> IncidentState:
@@ -390,24 +402,32 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
     revs_by_door = views.door_revs(revs, baseline_rev)
     today = store.event_time(event_id).date()
     with store.read() as conn:
+        kinds = {r["door"]: r["kind"] for r in conn.execute(
+            "SELECT door, kind FROM bindings WHERE event_id=? AND active=1", (event_id,)).fetchall()}
         for door in sorted(head.snapshot.rooms):
             rev = revs_by_door[door]
             screen = _screen_status(conn, event_id, door, rev, mono)
             paper = _paper(conn, event_id, door, rev, today)
             off = _screen_off(conn, event_id, door)
             has_screen = head.snapshot.rooms[door].has_screen
+            source = kinds.get(door)
+            trusted_source = source is not None
+            fresh_current_report = screen.kind == "current"
             current_sheet = paper.kind == "current" or (
                 paper.kind == "stale_present" and len(paper.posted_sheets) > len(paper.stale_sheets))
-            covered = (screen.kind == "current" and has_screen) or (current_sheet and (off or not has_screen))
+            display = has_screen and trusted_source and not off and fresh_current_report
+            paper_ok = current_sheet and (off or not has_screen)
+            covered = display or paper_ok
             affected = rev > baseline_rev
-            doors[door] = DoorState(screen, paper, off, covered, affected, rev)
+            doors[door] = DoorState(screen, paper, off, covered, affected, rev, display, paper_ok, source, rev,
+                                    screen.last_door_rev)
             for sid in paper.stale_sheets:
                 actions.append(f"Remove old sheet {sid} at {door}")
             if affected and not covered:
-                if has_screen and screen.kind != "current":
+                if has_screen and not off and not display:
                     actions.append(f"{door}: the screen hasn't shown update {rev}. Cover it or switch it off, "
                                    "and post a current sheet")
-                elif not has_screen:
+                elif (not has_screen or off) and not paper_ok:
                     actions.append(f"{door}: post a sheet for update {rev}")
     any_stale = any(d.paper.stale_sheets for d in doors.values())
     closed = all(d.covered for d in doors.values() if d.affected) and not any_stale
