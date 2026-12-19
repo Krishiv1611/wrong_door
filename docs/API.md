@@ -27,6 +27,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/events/{event}/schedule.xml` | operator | no | Download the current schedule as schedule.xml |
 | `POST` | `/api/events/{event}/screen-off` | operator | no | The desk records a screen covered or switched off |
 | `POST` | `/api/events/{event}/settings` | operator | no | Edit the event name, notice minutes and assumed demand |
+| `PUT` | `/api/events/{event}/setup` | operator | no | Save rooms and settings together in one transaction checked against base_rev |
 | `POST` | `/api/events/{event}/sheets` | operator | no | Create a tracked sheet for a door (printing alone changes nothing) |
 | `POST` | `/api/events/{event}/sheets/{sheet}/events` | operator | no | The desk records a sheet up or down without its code, with a reason |
 | `POST` | `/api/events/{event}/start-of-day` | operator | no | Create one tracked sheet per door for the start of the day |

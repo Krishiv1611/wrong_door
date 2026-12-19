@@ -799,6 +799,24 @@ def _settings_route(app: "App", req: Request) -> Response:
     return _result(publish.update_settings(app.store, req.params["event"], req.json(), "desk"), app)
 
 
+def _setup_route(app: "App", req: Request) -> Response:
+    """Save rooms and settings together in one transaction checked against base_rev."""
+    body = req.json()
+    rooms = body.get("rooms", [])
+    settings = body.get("settings", {})
+    if not isinstance(rooms, list) or not all(isinstance(e, dict) for e in rooms):
+        raise HTTPError(400, "rooms must be a list of objects.")
+    if not isinstance(settings, dict):
+        raise HTTPError(400, "settings must be an object.")
+    if "base_rev" not in body:
+        raise HTTPError(400, "base_rev is required.")
+    res = publish.update_event_setup(app.store, req.params["event"], body["base_rev"], rooms, settings,
+                                     bool(body.get("confirm_shortfall")), "desk")
+    if res.kind == "ok" and "public_base_url" in settings:
+        app.store.set_setting(f"{req.params['event']}:public_base_url", str(settings["public_base_url"] or "").strip())
+    return _result(res, app)
+
+
 def _invariants(app: "App", req: Request) -> Response:
     """Structural health checks for an event."""
     from wrongdoor.store import check_invariants
@@ -905,6 +923,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
     Route("GET", "/api/doors/{event}/{door}/preview", _door_preview, "operator", False),
     Route("GET", "/api/policy", _policy, "public", True),
+    Route("PUT", "/api/events/{event}/setup", _setup_route, "operator", False),
 ]
 
 
@@ -1115,6 +1134,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         self.server.app.handle(self, "POST")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        self.server.app.handle(self, "PUT")
 
     def log_message(self, fmt: str, *args: Any) -> None:
         pass

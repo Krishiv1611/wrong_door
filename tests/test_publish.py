@@ -246,6 +246,53 @@ class PublishHttpTests(unittest.TestCase):
         ]}, headers=hdr)
         self.assertEqual(st, 200, res)
 
+    def test_setup_rejected_changes_nothing(self):
+        hdr = self.live.operator_headers()
+        st, res = self.live.json("PUT", f"/api/events/{self.event}/setup", {
+            "base_rev": 1, "rooms": [{"id": A, "seats": -5}],
+            "settings": {"notice_min": 15}, "confirm_shortfall": False,
+        }, headers=hdr)
+        self.assertEqual(st, 422, res)
+        self.assertEqual(self.live.store.head(self.event).number, 1)
+        self.assertNotEqual(self.live.store.event(self.event)["notice_min"], 15)
+        # Shortfall warning without consent rejects the whole save (settings unchanged too).
+        st2, res2 = self.live.json("PUT", f"/api/events/{self.event}/setup", {
+            "base_rev": 1, "rooms": [{"id": "UD2.218A", "seats": 250}],
+            "settings": {"notice_min": 20}, "confirm_shortfall": False,
+        }, headers=hdr)
+        self.assertEqual(st2, 422, res2)
+        self.assertEqual(self.live.store.head(self.event).number, 1)
+        self.assertNotEqual(self.live.store.event(self.event)["notice_min"], 20)
+
+    def test_setup_no_op_has_no_revision(self):
+        hdr = self.live.operator_headers()
+        st, res = self.live.json("PUT", f"/api/events/{self.event}/setup", {
+            "base_rev": 1, "rooms": [{"id": A, "seats": 446}],
+            "settings": {"notice_min": 5, "assumed_demand_pct": 80}, "confirm_shortfall": False,
+        }, headers=hdr)
+        self.assertEqual((st, res["kind"]), (200, "unchanged"), res)
+        self.assertEqual(self.live.store.head(self.event).number, 1)
+
+    def test_setup_success_is_one_revision(self):
+        hdr = self.live.operator_headers()
+        st, res = self.live.json("PUT", f"/api/events/{self.event}/setup", {
+            "base_rev": 1, "rooms": [{"id": "UA2.220", "seats": 300, "has_screen": False}],
+            "settings": {"notice_min": 12, "assumed_demand_pct": 75, "name": "New Name"},
+            "confirm_shortfall": False,
+        }, headers=hdr)
+        self.assertEqual((st, res["kind"], res["revision"]), (200, "ok", 2), res)
+        self.assertEqual(self.live.store.head(self.event).snapshot.rooms["UA2.220"].seats, 300)
+        self.assertEqual(self.live.store.event(self.event)["notice_min"], 12)
+        self.assertEqual(self.live.store.event(self.event)["name"], "New Name")
+
+    def test_setup_stale_base_rev_conflicts(self):
+        hdr = self.live.operator_headers()
+        st, res = self.live.json("PUT", f"/api/events/{self.event}/setup", {
+            "base_rev": 99, "rooms": [], "settings": {"notice_min": 10}, "confirm_shortfall": False,
+        }, headers=hdr)
+        self.assertEqual((st, res["kind"]), (409, "conflict"), res)
+        self.assertEqual(self.live.store.head(self.event).number, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

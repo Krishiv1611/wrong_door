@@ -34,7 +34,7 @@ from wrongdoor.store import Revision, Store, utc_now
 RESULT_KINDS = ("ok", "duplicate", "unchanged", "conflict", "expired", "rejected", "not_saved")
 PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore", "manual")
 MANUAL_KINDS = ("move", "swap", "retime", "cancel", "add")
-KNOWN_SOURCES = ("create", "reimport", "manual", "repair", "restore", "hold", "release", "rooms", "settings")
+KNOWN_SOURCES = ("create", "reimport", "manual", "repair", "restore", "hold", "release", "rooms", "settings", "setup")
 
 
 @dataclass(frozen=True)
@@ -192,6 +192,8 @@ def update_rooms(store: Store, event_id: str, edits: Sequence[Mapping[str, Any]]
         rooms[rid] = replace(r, seats=seats, label=str(e.get("label") or r.label)[:80],
                              has_screen=bool(e.get("has_screen", r.has_screen)))
     draft = replace(head.snapshot, rooms=rooms)
+    if draft == head.snapshot:
+        return PublishResult("unchanged", head.number, "Nothing changed.")
     short = [v.message for v in validate(draft) if v.code == "over_capacity"]
     if short and not confirm_shortfall:
         return PublishResult("rejected", None, "Seat warning: " + "; ".join(short) + ". Confirm to save anyway.")
@@ -200,6 +202,77 @@ def update_rooms(store: Store, event_id: str, edits: Sequence[Mapping[str, Any]]
         reason += " (confirmed seat shortfall: " + "; ".join(short) + ")"
     return _write(store, event_id, head.number, draft, head.closures, "rooms", reason, actor,
                   f"rooms-{secrets.token_hex(6)}", "rooms")
+
+
+def update_event_setup(store: Store, event_id: str, base_rev: int, rooms_edits: Sequence[Mapping[str, Any]],
+                       settings_changes: Mapping[str, Any], confirm_shortfall: bool, actor: str) -> PublishResult:
+    """Validate and save rooms and settings together in one base-revision-checked transaction (B7)."""
+    if not _is_strict_int(base_rev):
+        return PublishResult("rejected", None, "base_rev must be a whole number.")
+    current = event_settings(store, event_id)
+    name = str(settings_changes.get("name", current.name))[:120]
+    notice = settings_changes["notice_min"] if "notice_min" in settings_changes else current.notice_min
+    pct = (settings_changes["assumed_demand_pct"] if "assumed_demand_pct" in settings_changes
+           else current.assumed_demand_pct)
+    if not _is_strict_int(notice) or not _is_strict_int(pct):
+        return PublishResult("rejected", None, "Notice minutes and demand % must be whole numbers.")
+    if not 0 <= notice <= 120 or not 1 <= pct <= 100:
+        return PublishResult("rejected", None, "Notice must be 0-120 minutes and assumed demand 1-100%.")
+    try:
+        with store.transaction() as conn:
+            head = store.head(event_id, conn)
+            if head.number != base_rev:
+                return PublishResult("conflict", None, "Someone published another change first. Re-open settings.")
+            rooms = dict(head.snapshot.rooms)
+            changed_rooms: List[str] = []
+            for e in rooms_edits:
+                if not isinstance(e, Mapping):
+                    return PublishResult("rejected", None, "Each room edit must be an object.")
+                rid = str(e.get("id", ""))
+                if rid not in rooms:
+                    return PublishResult("rejected", None, f"Unknown room {rid!r}.")
+                r = rooms[rid]
+                raw_seats = e.get("seats", r.seats)
+                if raw_seats in (None, ""):
+                    seats = None
+                elif not _is_strict_int(raw_seats):
+                    return PublishResult("rejected", None, f"Seats for {rid} must be a whole number.")
+                elif raw_seats < 0:
+                    return PublishResult("rejected", None, f"Seats for {rid} must be 0 or more.")
+                else:
+                    seats = raw_seats
+                updated = replace(r, seats=seats, label=str(e.get("label") or r.label)[:80],
+                                  has_screen=bool(e.get("has_screen", r.has_screen)))
+                if updated != r:
+                    changed_rooms.append(rid)
+                rooms[rid] = updated
+            draft = replace(head.snapshot, rooms=rooms)
+            short = [v.message for v in validate(draft) if v.code == "over_capacity"]
+            if short and not confirm_shortfall:
+                return PublishResult("rejected", None,
+                                     "Seat warning: " + "; ".join(short) + ". Confirm to save anyway.")
+            said: List[str] = []
+            if name != current.name:
+                said.append(f"name '{name}'")
+            if notice != current.notice_min:
+                said.append(f"notice {notice} min")
+            if pct != current.assumed_demand_pct:
+                said.append(f"assumed demand {pct}%")
+            if changed_rooms:
+                said.append("rooms " + ", ".join(sorted(changed_rooms)))
+            if not said:
+                return PublishResult("unchanged", head.number, "Nothing changed.")
+            reason = "Setup: " + ", ".join(said)
+            if short:
+                reason += " (confirmed seat shortfall: " + "; ".join(short) + ")"
+            conn.execute("UPDATE events SET name=?, notice_min=?, assumed_demand_pct=? WHERE id=?",
+                         (name, notice, pct, event_id))
+            store.fault("write_fails")
+            rev = store.append_revision(conn, event_id, draft, head.closures, head.number, "setup", reason, actor,
+                                        f"setup-{secrets.token_hex(6)}", "setup")
+    except (sqlite3.OperationalError, OSError) as exc:
+        return PublishResult("not_saved", None, f"Nothing was saved ({exc}).")
+    return PublishResult("ok", rev.number, reason)
 
 
 def _inputs_hash(base: Schedule, base_rev: int, inputs: Mapping[str, Any]) -> str:
