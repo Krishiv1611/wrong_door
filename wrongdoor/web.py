@@ -244,7 +244,12 @@ class App:
 
     def _dispatch(self, handler: "Handler", method: str) -> Response:
         """Socket side only: refuse an oversized body without reading it, then hand the request to dispatch."""
-        route, _ = self.match(method, urlsplit(handler.path).path)
+        raw_path = urlsplit(handler.path).path
+        if self.base_path:
+            match_path = raw_path[len(self.base_path):] if raw_path.startswith(self.base_path + "/") else ""
+        else:
+            match_path = raw_path
+        route, _ = self.match(method, match_path)
         try:
             length = int(handler.headers.get("Content-Length") or 0)
         except ValueError:

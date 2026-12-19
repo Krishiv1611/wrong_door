@@ -66,6 +66,33 @@ class PrefixDispatchTests(unittest.TestCase):
         self.assertEqual(self.get(root, "/api/health").body, self.get(prefixed, "/wd/api/health").body)
         self.assertEqual(self.get(root, "/static/base.js").status, 200)
 
+    def test_prefixed_upload_uses_route_max_body(self):
+        """T4: _dispatch strips base_path before looking up route.max_body for uploads (>64 KiB)."""
+        import http.client
+        import threading
+        from wrongdoor.web import make_server
+
+        server = make_server(self.store, 0, False, base_path="/wd")
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            body = b"x" * 100_000
+            conn.request("POST", "/wd/api/events/import", body, {
+                "Host": f"127.0.0.1:{port}",
+                "Content-Type": "multipart/form-data; boundary=x",
+            })
+            resp = conn.getresponse()
+            resp.read()
+            conn.close()
+            self.assertNotEqual(resp.status, 413, "prefixed import upload hit JSON_CAP instead of route.max_body")
+            self.assertEqual(resp.status, 403)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()
