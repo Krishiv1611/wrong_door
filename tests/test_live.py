@@ -146,7 +146,10 @@ class LivePagesBuildTests(unittest.TestCase):
         self.assertIn("$live", tpl)
         self.assertIn('href="live/"', build_pages.LIVE_LINK)
         self.assertIn("Try it in your browser", build_pages.LIVE_LINK)
+        self.assertIn('href="live/?moment=old-sheet-up"', build_pages.LIVE_LINK)
+        self.assertIn("Take the old sheet down", build_pages.LIVE_LINK)
         self.assertIn("not in this build", build_pages.NO_LIVE)
+        self.assertNotIn("live/?moment=", build_pages.NO_LIVE)
 
 
 class LiveGlueTests(unittest.TestCase):

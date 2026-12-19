@@ -127,8 +127,9 @@ def _rewrite_report(raw: str, footer: str) -> str:
 
 
 LIVE_LINK = ('<p class="live-cta"><a class="live-cta-button" href="live/">Try it in your browser</a> '
+             '<a class="live-cta-button secondary" href="live/?moment=old-sheet-up">Take the old sheet down</a> '
              "The real Wrong Door runs in this tab: desk, door wall, signs and volunteer view. "
-             "Nothing is sent to a server. First visit downloads about 7 MB.</p>")
+             "Nothing is sent to a server. First visit downloads about 7 MB (plus ~5 MB of moment snapshots).</p>")
 NO_LIVE = ('<p class="live-cta">The live demo is not in this build. '
            "Run it locally: <code>python -m wrongdoor</code></p>")
 LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")

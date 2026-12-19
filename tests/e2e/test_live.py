@@ -197,6 +197,26 @@ class LiveDemo(unittest.TestCase):
         expect(page.locator("#doors tr")).to_have_count(4, timeout=30000)
         expect(page.locator("#problem-meta")).to_contain_text("update 1")
 
+    def test_landing_two_clicks(self):
+        """S1: landing -> Take the old sheet down -> desk closes it -> All doors done."""
+        page = self.page
+        landing = self.root.rsplit("live/", 1)[0]
+        page.goto(landing)
+        page.get_by_role("link", name="Take the old sheet down").click()
+        expect(page.locator("#status")).to_contain_text("Ready", timeout=90000)
+        page.locator("#open-desk").click()
+        expect(page.locator("#doors tr")).to_have_count(4, timeout=30000)
+        expect(page.locator("#todo")).to_contain_text("S-UD2.218A-2-01")
+        expect(page.locator("#incident")).to_have_text("Not done yet")
+        # Screens must report update 3 in this worker's epoch, and stale paper still blocks closure.
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=30000)
+        expect(page.locator("#incident")).to_have_text("Not done yet")
+        # Removing the stale sheet from the desk requires a reason and derives closure.
+        page.locator("#desk-sheet-reason").fill("Taken down at the door")
+        page.locator("#desk-sheet-remove button[type='submit']").click()
+        expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
+
 
 if __name__ == "__main__":
     unittest.main()

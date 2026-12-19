@@ -154,6 +154,11 @@
     <section id="selected-ticket" class="paper-ticket" aria-label="Paper ticket">
       <h3 id="ticket-title">No sheet posted</h3>
       <p id="ticket-explain">A print request alone cannot confirm that paper is up.</p>
+      <form id="desk-sheet-remove" class="desk-sheet-remove" hidden>
+        <label>Reason (recorded without check code) <input id="desk-sheet-reason" maxlength="200" placeholder="Taken down at the door" required></label>
+        <button type="submit">Mark sheet removed</button>
+      </form>
+      <p id="ticket-result" role="status"></p>
     </section>
   </aside>
 </main>

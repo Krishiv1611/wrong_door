@@ -87,5 +87,7 @@ pre { background: #eef2f6; padding: 0.75rem 1rem; border-radius: 6px; overflow-x
 footer { max-width: 1120px; margin: 0 auto; padding: 1rem 1.5rem 2rem; color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); }
 .hero { margin: 0 0 1.5rem; }
 .hero img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
-.live-cta { margin: 0 0 1.5rem; font-size: 1.05rem; }
-.live-cta-button { display: inline-block; background: #0b5cad; color: #fff; padding: .55rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; margin-right: .5rem; }
+.live-cta { margin: 0 0 1.5rem; font-size: 1.05rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.live-cta-button { display: inline-block; background: #0b5cad; color: #fff; padding: .55rem 1.1rem; border: 2px solid #0b5cad; border-radius: 6px; font-weight: 700; text-decoration: none; }
+.live-cta-button.secondary { background: #fff; color: #0b5cad; }
+.live-cta-button.secondary:hover { background: #e8eff8; }

@@ -205,26 +205,53 @@ function renderSelection() {
   const ticketTitle = $("ticket-title");
   const ticketExplain = $("ticket-explain");
   const ticketBox = $("selected-ticket");
+  const removeForm = $("desk-sheet-remove");
   if (!d) {
     ticketBox.className = "paper-ticket";
     ticketTitle.textContent = "No sheet posted";
     ticketExplain.textContent = "A print request alone cannot confirm that paper is up.";
+    removeForm.hidden = true;
+    removeForm.dataset.sheet = "";
     return;
   }
   if (d.paper.stale.length) {
     ticketBox.className = "paper-ticket stale";
     ticketTitle.textContent = `${d.paper.stale.join(", ")} · Old sheet posted`;
-    ticketExplain.textContent = "Printed for an earlier update. Remove it from the door and report the 4-character code.";
+    ticketExplain.textContent = "Printed for an earlier update. Remove it from the door and report the 4-character code, or record removal at the desk with a reason.";
+    removeForm.hidden = false;
+    removeForm.dataset.sheet = d.paper.stale[0];
   } else if (d.paper.posted.length) {
     ticketBox.className = "paper-ticket";
     ticketTitle.textContent = `${d.paper.posted.join(", ")} · Sheet up`;
     ticketExplain.textContent = "A volunteer recorded posting this sheet for the current update.";
+    removeForm.hidden = true;
+    removeForm.dataset.sheet = "";
   } else {
     ticketBox.className = "paper-ticket";
     ticketTitle.textContent = "No sheet posted";
     ticketExplain.textContent = "A print request alone cannot confirm that paper is up.";
+    removeForm.hidden = true;
+    removeForm.dataset.sheet = "";
   }
 }
+
+$("desk-sheet-remove").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const sheetId = e.currentTarget.dataset.sheet;
+  const reason = $("desk-sheet-reason").value.trim();
+  if (!sheetId || !reason) { return; }
+  const ver = state && state.sheet_versions ? state.sheet_versions[sheetId] : undefined;
+  const body = { action: "removed", reason, idem_key: newKey() };
+  if (ver !== undefined) { body.expected_version = ver; }
+  const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/sheets/${encodeURIComponent(sheetId)}/events`, body);
+  if (status === 200) {
+    $("desk-sheet-reason").value = "";
+    $("ticket-result").textContent = `Recorded removal of ${sheetId} (without check code).`;
+  } else {
+    $("ticket-result").textContent = data.error || `Could not record removal (${status}).`;
+  }
+  refresh();
+});
 
 async function loadSelectedSign(force = false) {
   if (!state || !selectedDoor) { return; }
@@ -907,6 +934,7 @@ function switchTo(id) {
   $("preview").hidden = true;
   $("publish").hidden = true;
   $("publish-result").textContent = "";
+  $("ticket-result").textContent = "";
   $("links").replaceChildren();
   $("pair-result").textContent = "";
   $("reimport-summary").replaceChildren();
