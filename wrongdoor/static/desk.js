@@ -437,6 +437,7 @@ $("demand-form").addEventListener("submit", (e) => {
 
 function renderPreview(p, diffHash = null) {
   currentPreview = p;
+  renderOwnPlan(p);
   currentDiffHash = diffHash;
   renderDemands(p);
   const o = p.outcome;
@@ -574,7 +575,7 @@ function closureFor(room, from, to) {
 
 async function preview(closures, demands, reopen = [], overrideReason = null) {
   invalidatePreview("preview");
-  lastClosureRequest = { closures, reopen };
+  lastClosureRequest = { closures, reopen, demands };
   const token = begin("preview");
   previewAbort = new AbortController();
   const body = { closures, demands, reopen };
@@ -1132,4 +1133,64 @@ $("tamper-open").addEventListener("click", async () => {
     `Changed ${data.table} row chain_seq ${data.chain_seq}, column ${data.column}: ` +
     `"${data.before}" -> "${data.after}" (one bit, in a copy; your real history was not touched).\n\n` +
     `$ python tools/audit_db.py copy.db\n${data.report}\n(exit ${data.exit_code})`;
+});
+
+// ---------------------------------------------------------------- try your own moves (J2)
+// A person plans the same closure by hand; the server checks it by the same rules and against the proof.
+
+const ownRows = new Map();  // guid -> select
+
+function ownRow(guid) {
+  if (ownRows.has(guid)) return;
+  const talk = state.sessions.find((x) => x.guid === guid);
+  if (!talk) return;
+  const tr = document.createElement("tr");
+  const th = document.createElement("th"); th.scope = "row"; th.textContent = `${talk.title} · ${hhmm(talk.start)}`;
+  const td = document.createElement("td");
+  const sel = document.createElement("select");
+  sel.setAttribute("aria-label", `New room for ${talk.title}`);
+  for (const r of state.rooms) { sel.append(new Option(r.id === talk.room ? `${r.id} (stays)` : r.id, r.id)); }
+  sel.value = talk.room;
+  td.append(sel); tr.append(th, td);
+  $("own-rows").append(tr);
+  ownRows.set(guid, sel);
+}
+
+function renderOwnPlan(p) {
+  const closure = Boolean(lastClosureRequest) && Array.isArray(p.affected);
+  $("own-plan").hidden = !closure;
+  ownRows.clear();
+  $("own-rows").replaceChildren();
+  $("own-result").textContent = "";
+  if (!closure) return;
+  for (const a of p.affected) ownRow(a.guid);
+  const others = state.sessions.filter((x) => x.status === "scheduled" && !ownRows.has(x.guid));
+  $("own-add").replaceChildren(...others.map((x) => new Option(x.title, x.guid)));
+}
+
+$("own-add-go").addEventListener("click", () => {
+  if ($("own-add").value) { ownRow($("own-add").value); $("own-add").selectedOptions[0].remove(); }
+});
+
+$("own-check").addEventListener("click", async () => {
+  if (!lastClosureRequest) return;
+  const moves = [...ownRows].map(([guid, sel]) => ({ guid, to_room: sel.value }));
+  $("own-result").textContent = "Checking…";
+  const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/check-plan`, {
+    closures: lastClosureRequest.closures, reopen: lastClosureRequest.reopen,
+    demands: lastClosureRequest.demands || {}, moves,
+  });
+  if (status !== 200) { $("own-result").textContent = data.error || `Could not check the plan (${status}).`; return; }
+  const lines = [];
+  if (data.status === "invalid") {
+    lines.push("Refused. This plan breaks a rule:", ...data.violations.map((v) => `· ${v}`));
+  } else if (data.status === "suboptimal") {
+    lines.push(`Valid, but ${data.manual_moves} moves; the proven minimum is ${data.optimal_moves}.`,
+               "The plan above is that minimum.");
+  } else if (data.status === "optimal") {
+    lines.push(`Valid and as good as it gets: ${data.manual_moves} moves, the proven minimum.`);
+  } else {
+    lines.push("Valid. The planner could not prove a minimum for this closure in time, so it cannot compare.");
+  }
+  $("own-result").replaceChildren(...lines.map((t) => { const el = document.createElement("p"); el.textContent = t; return el; }));
 });

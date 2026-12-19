@@ -366,3 +366,80 @@ def _exhausted_reasons(p: _Planner, displaced: List[str]) -> List[str]:
                          "that do not fit these talks.")
     lines.append("Every arrangement within the move limit was searched; none works.")
     return lines
+
+
+# ---------------------------------------------------------------- try your own plan (J2)
+
+
+@dataclass(frozen=True)
+class PlanVerdict:
+    """A person's own plan, checked by the same rules, then compared with the proven minimum."""
+    status: str  # invalid | suboptimal | optimal | valid_unproven
+    violations: Tuple[str, ...]
+    manual_moves: int
+    optimal_moves: Optional[int]
+    optimal: Tuple[Move, ...]
+    explanation: Tuple[str, ...] = ()
+
+
+_NOTICE_WORDS = {"running": "has already started", "locked": "is locked"}
+
+
+def evaluate_manual_plan(s: Schedule, closures: Sequence[Closure], now: datetime, moves: Sequence[Move],
+                         notice_min: int = rules.NOTICE_MIN, assumed_pct: int = rules.ASSUMED_DEMAND_PCT,
+                         max_moves: int = rules.MAX_MOVES, time_limit_s: float = rules.TIME_LIMIT_S,
+                         clock: Callable[[], float] = time.monotonic) -> PlanVerdict:
+    """Check ``moves`` (talk -> new room) against every rule a published plan must meet, then against repair()."""
+    problems: List[str] = []
+    sessions = dict(s.sessions)
+    moved: Dict[str, str] = {}
+    for m in moves:
+        x = sessions.get(m.guid)
+        if x is None or x.status == "removed":
+            problems.append(f"There is no talk {m.guid!r} on the schedule.")
+            continue
+        if m.to_room not in s.rooms:
+            problems.append(f"There is no room {m.to_room!r}.")
+            continue
+        if m.to_room == x.room:
+            continue
+        moved[m.guid] = m.to_room
+    for guid, room in moved.items():
+        x = sessions[guid]
+        verdict = may_move(x, now, notice_min)
+        if x.status == "held":
+            problems.append(f"{x.title} is on hold; release it before moving it.")
+        elif verdict == "within_notice":
+            minutes = int((x.start - now).total_seconds() // 60)
+            problems.append(f"{x.title} starts in {minutes} minutes, inside the {notice_min}-minute notice window.")
+        elif verdict != "ok":
+            problems.append(f"{x.title} {_NOTICE_WORDS.get(verdict, verdict)}.")
+        try:
+            need = demand_for(x, s, assumed_pct)
+        except LookupError:
+            need = None
+        seats = s.rooms[room].seats
+        if need is not None and seats is not None and need > seats:
+            problems.append(f"{x.title} needs {need} seats; {room} has {seats}")
+        elif need is None or seats is None:
+            problems.append(f"{x.title} in {room}: the seat count is unknown, so this cannot be checked.")
+        sessions[guid] = replace(x, room=room)
+    draft = replace(s, sessions=sessions)
+    for v in validate(draft, closures):
+        if v.code == "room_closed":
+            x = draft.sessions[v.subject]
+            problems.append(f"{x.title} is still in {x.room}, which is closed then.")
+        elif v.code != "over_capacity":  # seats were checked above for the talks this plan moves
+            problems.append(v.message)
+    best = repair(s, closures, now, notice_min=notice_min, max_moves=max_moves, time_limit_s=time_limit_s,
+                  clock=clock, assumed_pct=assumed_pct)
+    proven = best.kind == "plan_minimal"
+    optimal_moves = len(best.moves) if proven else None
+    if problems:
+        status = "invalid"
+    elif not proven:
+        status = "valid_unproven"
+    else:
+        status = "optimal" if len(moved) <= len(best.moves) else "suboptimal"
+    return PlanVerdict(status, tuple(dict.fromkeys(problems)), len(moved), optimal_moves,
+                       tuple(best.moves) if proven else (), tuple(best.explanation))

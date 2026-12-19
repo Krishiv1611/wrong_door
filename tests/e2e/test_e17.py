@@ -658,6 +658,35 @@ class BrowserE17(unittest.TestCase):
         expect(out).to_contain_text("hash mismatch")
         expect(out).to_contain_text("your real history was not touched")
 
+    def test_try_your_own_plan(self):
+        """J2: a judge's own plan is checked; a 3-move plan where 2 suffice is called out; a bad one is refused."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_be_visible(timeout=15000)
+        page.locator("#tools").evaluate("(d) => { d.open = true; }")
+        page.locator("#try-demand").fill("293")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_contain_text("Fewest moves", timeout=10000)
+        own = page.locator("#own-plan")
+        own.locator("summary").click()
+        page.locator("#own-add").select_option(label="Cache me if you can: P2P Image Sharing in Kubernetes with Spegel")
+        page.get_by_role("button", name="Add this talk").click()
+        page.get_by_label("New room for The state of Go").select_option("UD2.218A")
+        page.get_by_label("New room for Cache me if you can: P2P Image Sharing in Kubernetes with Spegel").select_option(
+            "UB5.132")
+        page.get_by_label("New room for What the Spec?!: New Features in Apache Iceberg™ Table Format V3").select_option(
+            "UA2.220")
+        page.get_by_role("button", name="Check my plan").click()
+        expect(page.locator("#own-result")).to_contain_text("Valid, but 3 moves; the proven minimum is 2", timeout=10000)
+        page.get_by_label("New room for The state of Go").select_option("UA2.220")
+        page.get_by_role("button", name="Check my plan").click()
+        expect(page.locator("#own-result")).to_contain_text("Refused", timeout=10000)
+        expect(page.locator("#own-result")).to_contain_text("overlap")
+        events = srv.call("GET", "/api/events", operator=True)[1]["events"]
+        sandbox = next(e for e in events if e["name"] == "FOSDEM 2025 (real schedule)")
+        self.assertEqual(sandbox["head"], 1)  # checking a plan publishes nothing
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()

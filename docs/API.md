@@ -15,6 +15,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/drill/new` | operator | no | Start a fresh sandbox exercise event without clearing existing data |
 | `GET` | `/api/events` | operator | no | List events, newest first |
 | `POST` | `/api/events/import` | operator | no | Import schedule.xml or the CSV template as a new event |
+| `POST` | `/api/events/{event}/check-plan` | operator | no | Check a person's own moves for a closure against the rules and the proven minimum; publishes nothing |
 | `POST` | `/api/events/{event}/clock` | operator | no | Advance a replay or rehearsal clock |
 | `GET` | `/api/events/{event}/drill` | operator | no | The guided drill's durable milestones plus current health separately |
 | `POST` | `/api/events/{event}/go-live` | operator | no | Create a fresh live event from a rehearsal after exact name confirmation |

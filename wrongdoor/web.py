@@ -303,6 +303,34 @@ def _publish(app: "App", req: Request) -> Response:
     return _result(res, app)
 
 
+def _check_plan(app: "App", req: Request) -> Response:
+    """Check a person's own moves for a closure against the rules and the proven minimum; publishes nothing."""
+    from wrongdoor.repair import Move
+
+    ev, body = req.params["event"], req.json()
+    raw = body.get("moves")
+    if not isinstance(raw, list) or not all(isinstance(m, dict) and isinstance(m.get("guid"), str)
+                                            and isinstance(m.get("to_room"), str) for m in raw):
+        raise HTTPError(400, "moves must be a list of {guid, to_room} with text values.")
+    demands = body.get("demands") or {}
+    if not isinstance(demands, dict):
+        raise HTTPError(400, "demands must be an object of talk id -> seats.")
+    reopen = body.get("reopen") or []
+    if not isinstance(reopen, list) or not all(isinstance(r, str) for r in reopen):
+        raise HTTPError(400, "reopen must be a list of room ids.")
+    try:
+        v = publish.check_own_plan(app.store, ev, _closures(body.get("closures")), demands,
+                                   app.store.event_time(ev), [Move(m["guid"], "", m["to_room"]) for m in raw], reopen)
+    except KeyError as exc:
+        raise HTTPError(404, f"Unknown event or session: {exc}")
+    except ValueError as exc:
+        raise HTTPError(422, str(exc))
+    return json_response(200, {"status": v.status, "violations": list(v.violations), "manual_moves": v.manual_moves,
+                               "optimal_moves": v.optimal_moves, "explanation": list(v.explanation),
+                               "optimal": [{"guid": m.guid, "from_room": m.from_room, "to_room": m.to_room}
+                                           for m in v.optimal]})
+
+
 def _tamper_demo(app: "App", req: Request) -> Response:
     """Sandbox only: change one byte in a copy of the history and show the independent auditor catching it."""
     from wrongdoor import tamper
@@ -1263,6 +1291,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/publish", _publish, "operator", False),
     Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
     Route("POST", "/api/events/{event}/tamper-demo", _tamper_demo, "operator", False),
+    Route("POST", "/api/events/{event}/check-plan", _check_plan, "operator", False),
     Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
     Route("GET", "/api/doors/{event}/{door}/preview", _door_preview, "operator", False),

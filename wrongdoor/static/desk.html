@@ -76,6 +76,16 @@
         </table>
       </div>
       <ul id="preview-why" class="why"></ul>
+      <details id="own-plan" class="own-plan" hidden>
+        <summary>Try your own moves</summary>
+        <p>Pick a room for each talk, as you would plan it by hand. Your plan is checked against the same rules,
+          then against the proven fewest moves. Nothing is published.</p>
+        <table class="own-table"><tbody id="own-rows"></tbody></table>
+        <p><label>Another talk <select id="own-add"></select></label>
+          <button type="button" id="own-add-go">Add this talk</button></p>
+        <button type="button" id="own-check">Check my plan</button>
+        <div id="own-result" role="status"></div>
+      </details>
       <div id="seats-needed" class="panel-form" hidden>
         <p>The planner can't rule these rooms in or out until it knows how many seats they have:
           <strong id="seats-rooms"></strong></p>

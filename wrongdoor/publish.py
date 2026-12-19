@@ -384,11 +384,9 @@ def load_preview(store: Store, event_id: str, preview_id: str) -> Tuple[Preview,
 # ---------------------------------------------------------------- preview
 
 
-def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], demands: Mapping[str, int],
-                    now: datetime, notice_override_reason: Optional[str] = None,
-                    reopen: Sequence[str] = ()) -> Preview:
-    """Plan a repair on top of the current head: drop the closures of ``reopen`` rooms and add ``closures``,
-    in one preview, so a second change never publishes a half-finished plan. Publishes nothing."""
+def _closure_inputs(store: Store, event_id: str, closures: Sequence[Closure], demands: Mapping[str, int],
+                    now: datetime, notice_override_reason: Optional[str], reopen: Sequence[str]) -> Tuple[Any, ...]:
+    """Validated inputs shared by a closure preview and a person's own plan: head, base, closures, settings."""
     head = store.head(event_id)
     if notice_override_reason is not None and not str(notice_override_reason).strip():
         raise ValueError("Notice override reason cannot be empty.")
@@ -431,6 +429,16 @@ def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], de
     base = replace(head.snapshot, sessions=sessions)
     all_closures = tuple(kept_closures) + tuple(closures)
     settings = event_settings(store, event_id)
+    return head, base, all_closures, reopened, settings, override
+
+
+def preview_closure(store: Store, event_id: str, closures: Sequence[Closure], demands: Mapping[str, int],
+                    now: datetime, notice_override_reason: Optional[str] = None,
+                    reopen: Sequence[str] = ()) -> Preview:
+    """Plan a repair on top of the current head: drop the closures of ``reopen`` rooms and add ``closures``,
+    in one preview, so a second change never publishes a half-finished plan. Publishes nothing."""
+    head, base, all_closures, reopened, settings, override = _closure_inputs(
+        store, event_id, closures, demands, now, notice_override_reason, reopen)
     notice = 0 if override else settings.notice_min
     outcome = repair(base, all_closures, now, notice_min=notice, assumed_pct=settings.assumed_demand_pct)
     draft = base
@@ -865,3 +873,16 @@ def go_live(store: Store, event_id: str, confirm_name: str, actor: str) -> str:
         notice_min=info["notice_min"], assumed_demand_pct=info["assumed_demand_pct"],
         reason=f"went live from rehearsal {event_id}", actor=actor,
     )
+
+
+def check_own_plan(store: Store, event_id: str, closures: Sequence[Closure], demands: Mapping[str, int],
+                   now: datetime, moves: Sequence[Any], reopen: Sequence[str] = ()) -> Any:
+    """J2: a person's own plan for the same closure, checked by the rules and against the proven minimum.
+
+    Publishes nothing and saves nothing."""
+    from wrongdoor.repair import evaluate_manual_plan
+
+    head, base, all_closures, _, settings, _ = _closure_inputs(store, event_id, closures, demands, now, None, reopen)
+    full = [replace(m, from_room=base.sessions[m.guid].room) if m.guid in base.sessions else m for m in moves]
+    return evaluate_manual_plan(base, all_closures, now, full, notice_min=settings.notice_min,
+                                assumed_pct=settings.assumed_demand_pct)
