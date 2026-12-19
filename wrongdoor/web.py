@@ -155,7 +155,8 @@ _ROOT_LINK = re.compile(rb'(\s(?:href|src|action)=")/(?!/)')
 def normalize_base_path(base_path: str) -> str:
     """'' for the root, else '/a/b' (leading slash, no trailing slash); refuses anything but plain segments."""
     base = "/" + base_path.strip("/") if base_path.strip("/") else ""
-    if base and not re.fullmatch(r"(/[A-Za-z0-9._~-]+)+", base):
+    if base and (not re.fullmatch(r"(/[A-Za-z0-9._~-]+)+", base)
+                 or any(seg in (".", "..") for seg in base.split("/")[1:])):
         raise ValueError(f"Not a usable path prefix: {base_path!r}")
     return base
 

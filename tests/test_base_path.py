@@ -66,6 +66,15 @@ class PrefixDispatchTests(unittest.TestCase):
         self.assertEqual(self.get(root, "/api/health").body, self.get(prefixed, "/wd/api/health").body)
         self.assertEqual(self.get(root, "/static/base.js").status, 200)
 
+    def test_normalize_base_path_rejects_dot_segments(self):
+        """T4: '.' and '..' path segments must be refused by normalize_base_path."""
+        from wrongdoor.web import normalize_base_path
+
+        for bad in (".", "..", "/a/../b", "/./wd", "/wd/.."):
+            with self.assertRaises(ValueError, msg=bad):
+                normalize_base_path(bad)
+        self.assertEqual(normalize_base_path("/wrong_door/live/"), "/wrong_door/live")
+
     def test_prefixed_upload_uses_route_max_body(self):
         """T4: _dispatch strips base_path before looking up route.max_body for uploads (>64 KiB)."""
         import http.client
