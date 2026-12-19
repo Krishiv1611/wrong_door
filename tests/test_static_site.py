@@ -81,6 +81,67 @@ class StaticSiteTests(unittest.TestCase):
             page = unicodedata.normalize("NFC", (out / "talks" / f"o{i}.html").read_text(encoding="utf-8"))
             self.assertIn(unicodedata.normalize("NFC", html.escape(title, quote=True)), page)
 
+    def test_slugs_unique_case_insensitively(self):
+        from wrongdoor.views import _slug
+
+        names = ["A B", "A_B", "a b", "Salle é", "Sälle e"]
+        taken = set()
+        slugs = [_slug(n, taken) for n in names]
+        self.assertEqual(len({s.lower() for s in slugs}), len(names), slugs)
+        # Stable across runs
+        taken2 = set()
+        self.assertEqual([_slug(n, taken2) for n in names], slugs)
+
+    def test_every_href_resolves(self):
+        from wrongdoor.model import Room, Schedule, Session
+
+        names = ["A B", "A_B", "a b", "Salle é", "Sälle e"]
+        rooms = {n: Room(n, n, 50) for n in names}
+        base = self.store.head(self.event).snapshot
+        sample_s = next(iter(base.sessions.values()))
+        sessions = {n: Session(n, f"Talk {n}", n, sample_s.start, sample_s.end) for n in names}
+        ev = self.store.create_event("rehearsal", Schedule(rooms, sessions), self.now, name="Unicode")
+        out = self.root / "uni_site"
+        files = render_static_site(self.store.revisions(ev), 1, out, None)
+        self.assertEqual(len(list((out / "rooms").glob("*.html"))), len(names))
+        for f in files:
+            for link in re.findall(r'href="([^"]+)"', f.read_text(encoding="utf-8")):
+                self.assertTrue((f.parent / link.split("#")[0]).resolve().exists(), (f.name, link))
+
+    def test_failed_export_keeps_last_good(self):
+        from unittest import mock
+
+        out, _ = self.render()
+        good_index = (out / "index.html").read_text(encoding="utf-8")
+        real_write = Path.write_text
+        calls = [0]
+
+        def fail_midway(self_path, *args, **kwargs):
+            calls[0] += 1
+            if calls[0] >= 3:
+                raise OSError("disk full mid-export")
+            return real_write(self_path, *args, **kwargs)
+
+        with mock.patch.object(Path, "write_text", fail_midway):
+            with self.assertRaises(OSError):
+                render_static_site(self.store.revisions(self.event), 1, out, None)
+        self.assertTrue((out / "index.html").exists())
+        self.assertEqual((out / "index.html").read_text(encoding="utf-8"), good_index)
+        self.assertFalse(out.with_name(out.name + ".new").exists())
+
+    def test_index_lists_days_and_removed(self):
+        from tests.scenarios import SPEGEL
+        from wrongdoor.publish import ManualChange, preview_manual
+
+        p = preview_manual(self.store, self.event, [ManualChange("cancel", SPEGEL, None, None, None, None, None)],
+                           self.now)
+        self.assertEqual(publish(self.store, self.event, p.id, "rm-sp", "d", "desk", self.now).kind, "ok")
+        out, _ = self.render()
+        idx = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Saturday 01 February", idx)
+        self.assertIn("Removed talks", idx)
+        self.assertIn("Spegel", idx)
+
 
 class StaticSiteHttpTests(unittest.TestCase):
     def test_A03(self):
