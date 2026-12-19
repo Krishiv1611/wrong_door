@@ -15,3 +15,6 @@ __pycache__/
 .venv/
 # Local planning copies (canonical copies live in docs/superpowers/)
 /Wrong Door Plan/
+# Release build and Pages staging output
+/dist/
+/_pages/

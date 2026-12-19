@@ -18,6 +18,8 @@ cd wrong_door
 python -m wrongdoor
 ```
 
+Or download the unpack-and-run release ZIP from GitHub Releases (`v1.0.0`, built with `python tools/build_release.py`) and run `run.bat` (Windows) or `./run.sh` (macOS/Linux).
+
 Run the scripted E17 incident over HTTP (with crash/restart checks) or the scorecard in a second terminal while the desk stays open:
 
 ```powershell
