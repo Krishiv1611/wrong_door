@@ -722,6 +722,23 @@ class BrowserE17(unittest.TestCase):
         expect(page.locator("#preview-kind")).to_have_text("Impossible (proven)", timeout=10000)
         expect(page.locator("#suggest")).to_contain_text("If UD2.218A had 364 seats (1 more), a 3-move plan exists.")
 
+    def test_preview_dropped_when_someone_else_publishes(self):
+        """A preview made on update 1 must lose its Publish button once update 2 exists (stale base)."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_be_visible(timeout=15000)
+        page.locator("#tools").evaluate("(d) => { d.open = true; }")
+        page.locator("#try-demand").fill("340")
+        page.locator("#try-go").click()
+        expect(page.locator("#publish")).to_be_visible(timeout=10000)
+        events = srv.call("GET", "/api/events", operator=True)[1]["events"]
+        ev = next(e["id"] for e in events if e["name"] == "FOSDEM 2025 (real schedule)")
+        go = "10fe3dac-5ae0-526e-b23a-e5fac70816ee"
+        self.assertEqual(srv.call("POST", f"/api/events/{ev}/hold", {"guid": go, "idem_key": "other-desk"},
+                                  operator=True)[0], 200)
+        expect(page.locator("#publish")).to_be_hidden(timeout=10000)
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()

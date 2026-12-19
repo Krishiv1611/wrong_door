@@ -1093,7 +1093,10 @@ async function refresh() {
     return;
   }
   if (status === 200) {
-    if (prevHead !== null && data.head !== prevHead && publishKeys.size === 0) {
+    // Drop a preview only when it is stale: made on an earlier update than the one now published. A preview
+    // requested right after this desk's own save is already based on the new head and stays.
+    const stalePreview = currentPreview && currentPreview.base_rev !== data.head;
+    if (prevHead !== null && data.head !== prevHead && publishKeys.size === 0 && stalePreview) {
       invalidatePreview("head");
     }
     state = data;
