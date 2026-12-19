@@ -393,3 +393,37 @@ def check_invariants(store: Store, event_id: str) -> List[str]:
         if unknown:
             problems.append(f"sheets: {unknown} recorded sheet events name no printed sheet")
     return problems
+
+
+@dataclass(frozen=True)
+class ChainBreak:
+    table: str
+    row_id: int
+    reason: str  # hash_mismatch or broken_link
+
+
+def verify_chain(store: Store, event_id: str) -> Optional[ChainBreak]:
+    """Walk the event's history chain in order and name the first row that no longer matches (T01).
+
+    It detects rows edited or deleted behind the store's back. It has no key, so someone with the
+    database who rewrites the whole chain from that row on is not detected (THREATS.md).
+    """
+    rows = []
+    with store.read() as conn:
+        for table in CHAINED_TABLES:
+            for r in conn.execute(f"SELECT * FROM {table} WHERE event_id=?", (event_id,)).fetchall():
+                rows.append((r["chain_seq"], table, dict(r)))
+        head = conn.execute("SELECT seq, last_hash FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
+    rows.sort(key=lambda item: item[0])
+    prev = ZERO_HASH
+    for seq, table, row in rows:
+        row_id = row.get("id", row.get("number"))
+        if row["prev_hash"] != prev:
+            return ChainBreak(table, row_id, "broken_link")
+        body = {k: v for k, v in row.items() if k not in ("id", "chain_seq", "prev_hash", "row_hash")}
+        if hashlib.sha256((prev + canonical_json(body)).encode("utf-8")).hexdigest() != row["row_hash"]:
+            return ChainBreak(table, row_id, "hash_mismatch")
+        prev = row["row_hash"]
+    if head is not None and (head["last_hash"] != prev or head["seq"] != (rows[-1][0] if rows else 0)):
+        return ChainBreak("chain_heads", head["seq"], "broken_link")
+    return None

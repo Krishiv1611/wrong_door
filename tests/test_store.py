@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from dataclasses import replace
@@ -92,6 +93,69 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(conn.execute("PRAGMA synchronous").fetchone()[0], 2)
         self.assertIsInstance(self.store.path, Path)
         self.assertTrue(self.store.path.exists())
+
+
+class TamperTests(unittest.TestCase):
+    """T01: the history chain detects edits and deletions made behind the store's back."""
+
+    def setUp(self):
+        from wrongdoor import delivery
+        from wrongdoor.views import card_fingerprint, door_card
+        from datetime import date
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "wd.db"
+        self.store = Store.open(self.path)
+        sample, now = load_sample()
+        self.event = self.store.create_event("simulated-incident", sample, now)
+        b, _ = delivery.bind_door(self.store, self.event, "UD2.218A")
+        for i in range(3):
+            card = door_card(self.store.revisions(self.event), "UD2.218A", 1, date(2025, 2, 1))
+            issued = delivery.issue_card(self.store, self.event, "UD2.218A", b, card, card_fingerprint(card), 10.0 + i)
+            delivery.accept_receipt(self.store, self.event, "UD2.218A", {
+                "binding": b, "epoch": issued.epoch, "serve_seq": issued.serve_seq, "door_rev": issued.door_rev,
+                "fingerprint": issued.fingerprint}, 10.1 + i)
+        t = delivery.create_sheet(self.store, self.event, "UD2.218A", 1, 0.0)
+        delivery.record_sheet_event(self.store, self.event, t.sheet_id, "posted", "vol", "p", t.check_code)
+        delivery.record_sheet_event(self.store, self.event, t.sheet_id, "removed", "vol", "r", t.check_code)
+        delivery.confirm_screen_off(self.store, self.event, "UD2.218A", "vol")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def raw(self, sql, args=()):
+        conn = sqlite3.connect(str(self.path))
+        conn.execute(sql, args)
+        conn.commit()
+        conn.close()
+
+    def test_chain_clean(self):
+        from wrongdoor.store import verify_chain
+        self.assertIsNone(verify_chain(self.store, self.event))
+
+    def test_T01_edit_detected(self):
+        from wrongdoor.store import ChainBreak, verify_chain
+        self.raw("UPDATE receipts SET door_rev=7 WHERE id=2")
+        self.assertEqual(verify_chain(self.store, self.event), ChainBreak("receipts", 2, "hash_mismatch"))
+
+    def test_T01_delete_detected(self):
+        from wrongdoor.store import verify_chain
+        self.raw("DELETE FROM sheet_events WHERE id=1")
+        brk = verify_chain(self.store, self.event)
+        self.assertEqual((brk.table, brk.row_id, brk.reason), ("sheet_events", 2, "broken_link"))
+
+    def test_T01_last_row_deleted(self):
+        from wrongdoor.store import verify_chain
+        self.raw("DELETE FROM screen_states")
+        brk = verify_chain(self.store, self.event)
+        self.assertEqual((brk.table, brk.reason), ("chain_heads", "broken_link"))
+
+    def test_chain_clean_after_E17_over_http(self):
+        from tests.test_e17_http import run_e17
+        from wrongdoor.store import verify_chain
+        data = Path(self.tmp.name) / "e17"
+        run_e17(data)
+        store = Store.open(data / "wrongdoor.db")
+        self.assertEqual([verify_chain(store, e["id"]) for e in store.list_events()], [None, None])
 
 
 if __name__ == "__main__":

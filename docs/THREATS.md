@@ -1,0 +1,35 @@
+# Threats and trust boundary
+
+Wrong Door is a local tool: one laptop at the desk, optionally serving door, volunteer and attendee pages
+to devices on a venue network. The built-in `http.server` is a local demo boundary; we make no production
+claims for it.
+
+## What is protected, and how
+
+| Threat | Defence | Checked by |
+|---|---|---|
+| Another website in the organizer's browser calls the desk API | Operator routes need the `X-Operator-Key` header (from the desk link's `#fragment`, kept in `sessionStorage`, never a cookie) and refuse a foreign `Origin` | D02, D03 |
+| A device on the venue network calls desk routes | Operator routes answer this computer only, even with the right key | D02, `test_lan_operator_refused` |
+| DNS rebinding | Every request's `Host` must be `127.0.0.1`, `localhost`, `[::1]` (or the LAN address with `--lan`) on our port; anything else gets 421 | D08 |
+| A stale or rogue sign claims a door is up to date | A receipt counts only from the door's current pairing, in this process, for a card we issued, matching its update and fingerprint, within 10 s | E04, E15, SEQ01 |
+| A volunteer mis-taps, or someone who never held the sheet reports it | Sheet reports need the 4-letter code printed on that sheet | E21 |
+| Brute-forcing a pairing code | Single use, 2 minutes, 5 wrong tries a minute per client, every code burned after 10 wrong tries in total | D07, D10 |
+| Path traversal to files | Static files come from an allowlist; request paths are never joined onto the filesystem | D04 |
+| Script injection through talk titles | Output is escaped; the browser code uses `textContent` only; titles are never rejected for their characters | E10, A02, U06 |
+| Oversized or hostile uploads | 8 MiB cap, UTF-8 only, DOCTYPE and ENTITY refused, row and room caps | U03 |
+| The product phones home | No outbound network connections; a test fails if one happens | D09 |
+| Secrets leaking into pages, logs or exports | Tokens never appear in rendered pages, reports or logs | D05 |
+
+## The history chain (T01): detection, not prevention
+
+Revisions, receipts, sheet events and screen confirmations are chained: each row stores the hash of the
+previous row and of itself. `python -m wrongdoor verify` walks the chain and names the first row that was
+edited or deleted behind the store's back.
+
+**Limit:** the chain has no secret key. Someone with write access to the database file who rewrites the
+chain from the edited row onward is not detected. A key stored in the same data directory would not help
+against that person, so we state the limit instead.
+
+## Out of scope
+
+A malicious organizer, a compromised laptop, a hostile network (there is no TLS), and multiple tenants.
