@@ -1,0 +1,744 @@
+{
+ "question": "You hold the 30 January schedule and arrive at the old room 5 minutes before the old start. Where and when should you go?",
+ "counting": {
+  "correct": "room and start both right (a grouped track line counts only if it states the time, e.g. 'same times')",
+  "wrong": "an instruction that sends you to the wrong room or time",
+  "missing": "no answer (a baseline that cannot answer counts as missing, not wrong)",
+  "needs_review": "an answer a person must check",
+  "direct": "answered at the door itself, versus needing a search"
+ },
+ "rows": [
+  {
+   "guid": "0f71ca28-f104-5c82-afb4-37a1247c827d",
+   "title": "Foreign Function and Memory APIs and Swift/Java interoperability",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T16:00:00+01:00",
+   "arrive_at": "2025-02-01T15:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T16:00:00+01:00"
+   }
+  },
+  {
+   "guid": "0fd24006-f007-59c9-987a-02a9287d487a",
+   "title": "Elk: A Nimble Client for Mastodon",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T16:10:00+01:00",
+   "arrive_at": "2025-02-01T16:05:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T16:10:00+01:00"
+   }
+  },
+  {
+   "guid": "151f2f91-a2b1-564e-bdd9-73b3c3591a91",
+   "title": "Intro to the SPDXFunctional Safety Model",
+   "old_room": "H.2213",
+   "old_start": "2025-02-02T09:30:00+01:00",
+   "arrive_at": "2025-02-02T09:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "16f91cc5-9f57-573b-a1dd-c1f18e08caa2",
+   "title": "Today's fediverse: a good start, but there's more to do",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T17:30:00+01:00",
+   "arrive_at": "2025-02-01T17:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T17:30:00+01:00"
+   }
+  },
+  {
+   "guid": "18cf17f5-b91d-5513-8ccd-58d9974bcbd0",
+   "title": "Why Swift is the Next Big Thing for IoT",
+   "old_room": "K.4.401",
+   "old_start": "2025-02-01T15:10:00+01:00",
+   "arrive_at": "2025-02-01T15:05:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.4.401",
+    "start": "2025-02-01T15:25:00+01:00"
+   }
+  },
+  {
+   "guid": "20554cf6-c11a-5935-bcd2-8177955c6df3",
+   "title": "(Almost) everything I knew about Java performance was wrong",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T12:30:00+01:00",
+   "arrive_at": "2025-02-01T12:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T12:30:00+01:00"
+   }
+  },
+  {
+   "guid": "207d2fa3-489c-54e4-bb83-ce943cf84ab8",
+   "title": "Project Lilliput - Looking Back and Ahead",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T12:00:00+01:00",
+   "arrive_at": "2025-02-01T11:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T12:00:00+01:00"
+   }
+  },
+  {
+   "guid": "2b677955-d776-5216-a8bf-1ec2d3a801d0",
+   "title": "Native memory tracking for all - Extending NMT beyond Hotspot",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T14:00:00+01:00",
+   "arrive_at": "2025-02-01T13:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T14:00:00+01:00"
+   }
+  },
+  {
+   "guid": "300f8a08-5aea-5a74-81bf-7eca3dc24f9c",
+   "title": "Let's huddle around Nextcloud BOF",
+   "old_room": "AW1.121",
+   "old_start": "2025-02-01T14:00:00+01:00",
+   "arrive_at": "2025-02-01T13:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "H.3244",
+    "start": "2025-02-01T17:00:00+01:00"
+   }
+  },
+  {
+   "guid": "33c323bf-e67f-51ce-9764-f27fa7d6eb05",
+   "title": "container-snap: Atomic Updates from OCI Images using Podman’s Btrfs Driver",
+   "old_room": "UD2.218A",
+   "old_start": "2025-02-01T12:10:00+01:00",
+   "arrive_at": "2025-02-01T12:05:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "39a31257-0536-5001-b620-777df87b1d3c",
+   "title": "Unlocking Transparency in Platforms’ Content Moderation Activities: Introducing dsa_tdb, a Python Package for Analyzing the Digital Services Act Transparency Database",
+   "old_room": "AW1.120",
+   "old_start": "2025-02-02T09:25:00+01:00",
+   "arrive_at": "2025-02-02T09:20:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "AW1.120",
+    "start": "2025-02-02T09:30:00+01:00"
+   }
+  },
+  {
+   "guid": "3f577bd4-6ff5-5a2c-a5dc-17e989f7e882",
+   "title": "Overcoming Ceph challenges at scale - CERN, IBM & Ceph community BOF",
+   "old_room": "AW1.121",
+   "old_start": "2025-02-02T11:00:00+01:00",
+   "arrive_at": "2025-02-02T10:55:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "41a126a9-d804-5893-b602-e5c4422d111d",
+   "title": "Generational Shenandoah Update: Relevance and Best Practice Recommendations",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T11:30:00+01:00",
+   "arrive_at": "2025-02-01T11:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T11:30:00+01:00"
+   }
+  },
+  {
+   "guid": "42340661-6f0a-5763-af54-35ec2294b9c5",
+   "title": "Show and Tell: Federation at Forgejo",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T17:50:00+01:00",
+   "arrive_at": "2025-02-01T17:45:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T17:50:00+01:00"
+   }
+  },
+  {
+   "guid": "42cd2354-c8c1-530f-9b28-65892830e2b5",
+   "title": "Stronger runtime integrity for snaps with dm-verity",
+   "old_room": "UB4.136",
+   "old_start": "2025-02-02T11:00:00+01:00",
+   "arrive_at": "2025-02-02T10:55:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "4459b6e8-853a-5766-919d-532387459f54",
+   "title": "Testing Containers with Python and pytest",
+   "old_room": "H.2215",
+   "old_start": "2025-02-01T13:30:00+01:00",
+   "arrive_at": "2025-02-01T13:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "466d2d7f-4e09-5238-8888-c10674ab9655",
+   "title": "Fediscovery: Improving Search and Discovery on the Fediverse",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T17:00:00+01:00",
+   "arrive_at": "2025-02-01T16:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T17:00:00+01:00"
+   }
+  },
+  {
+   "guid": "4ef3eef2-6fcc-5e67-a94e-d3949476729c",
+   "title": "Quo Vadis, class space? A look at class metadata storage in the Hotspot JVM",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T13:30:00+01:00",
+   "arrive_at": "2025-02-01T13:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T13:30:00+01:00"
+   }
+  },
+  {
+   "guid": "5206a3c6-6a1d-5ca9-a5b1-27d811234184",
+   "title": "Project Leyden - Past and the Future",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T16:30:00+01:00",
+   "arrive_at": "2025-02-01T16:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T16:30:00+01:00"
+   }
+  },
+  {
+   "guid": "558b2635-4a5a-5c8f-8d63-24f85c42d336",
+   "title": "Inner Workings of the FFI API in the JVM",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T15:30:00+01:00",
+   "arrive_at": "2025-02-01T15:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T15:30:00+01:00"
+   }
+  },
+  {
+   "guid": "55f8dd48-0e01-5cce-a59e-f57f4b1a97a1",
+   "title": "Crystal: A language for humans and computers",
+   "old_room": "H.1308",
+   "old_start": "2025-02-02T16:30:00+01:00",
+   "arrive_at": "2025-02-02T16:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "60b475e2-cfbd-571e-8b0c-414549964c94",
+   "title": "From Particle Collisions to Physics Results: EOS Open Storage at CERN",
+   "old_room": "K.3.401",
+   "old_start": "2025-02-01T15:55:00+01:00",
+   "arrive_at": "2025-02-01T15:50:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.3.401",
+    "start": "2025-02-01T15:20:00+01:00"
+   }
+  },
+  {
+   "guid": "6124df8e-0a10-5893-8b70-76cd4e57b31a",
+   "title": "Networked Journalism: Bringing long-form publishing to the Fediverse",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T18:30:00+01:00",
+   "arrive_at": "2025-02-01T18:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T18:30:00+01:00"
+   }
+  },
+  {
+   "guid": "61ba0cf9-c8a3-53e9-b740-25a6c75f661e",
+   "title": "Reduce the size of your Java run-time image",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T14:30:00+01:00",
+   "arrive_at": "2025-02-01T14:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T14:30:00+01:00"
+   }
+  },
+  {
+   "guid": "633cb29d-d719-5d88-bd5f-fe2772c8c156",
+   "title": "Continuously Update Everything two years later",
+   "old_room": "UD6.215",
+   "old_start": "2025-02-01T12:30:00+01:00",
+   "arrive_at": "2025-02-01T12:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD6.215",
+    "start": "2025-02-01T12:00:00+01:00"
+   }
+  },
+  {
+   "guid": "66b73eb2-66a2-5a25-8bd9-f59d9759573a",
+   "title": "InvokeDynamic in Practice with JRuby",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T15:00:00+01:00",
+   "arrive_at": "2025-02-01T14:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T15:00:00+01:00"
+   }
+  },
+  {
+   "guid": "66bfd556-dd26-5a4d-9291-12387a8b97db",
+   "title": "Blink them to death using Embedded Swift",
+   "old_room": "K.4.401",
+   "old_start": "2025-02-01T15:25:00+01:00",
+   "arrive_at": "2025-02-01T15:20:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.4.401",
+    "start": "2025-02-01T15:10:00+01:00"
+   }
+  },
+  {
+   "guid": "69aadcbc-c815-5518-9bc9-6192255a396b",
+   "title": "DMARCaroni: where do DMARC reports go after they are sent?",
+   "old_room": "K.4.601",
+   "old_start": "2025-02-01T15:00:00+01:00",
+   "arrive_at": "2025-02-01T14:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.4.601",
+    "start": "2025-02-01T15:00:00+01:00"
+   }
+  },
+  {
+   "guid": "6a09d527-ebf9-5919-8f6e-ccf42b091e27",
+   "title": "Storytelling, networking, and strategy: three keys to successful fundraising",
+   "old_room": "K.3.601",
+   "old_start": "2025-02-02T12:30:00+01:00",
+   "arrive_at": "2025-02-02T12:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.3.601",
+    "start": "2025-02-02T11:50:00+01:00"
+   }
+  },
+  {
+   "guid": "6e10bc98-7937-5b8a-8989-3a9e9ac5c481",
+   "title": "Friendica - under the radar since 2010",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T15:30:00+01:00",
+   "arrive_at": "2025-02-01T15:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T15:30:00+01:00"
+   }
+  },
+  {
+   "guid": "7a8441a4-39de-5186-8473-994b355b0115",
+   "title": "Let's get rid of POP3",
+   "old_room": "K.4.601",
+   "old_start": "2025-02-01T15:30:00+01:00",
+   "arrive_at": "2025-02-01T15:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "835de3ce-af65-5646-87db-f8d496bcdd29",
+   "title": "Disability Inclusion is Us: Building Inclusive Open Source Communities Through Intentional Action",
+   "old_room": "UB5.230",
+   "old_start": "2025-02-01T16:05:00+01:00",
+   "arrive_at": "2025-02-01T16:00:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "83dd02a7-daa3-5fc8-854f-db17b7821b6f",
+   "title": "From Error to Alert using FOSS-Tools",
+   "old_room": "UD2.120",
+   "old_start": "2025-02-02T16:30:00+01:00",
+   "arrive_at": "2025-02-02T16:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "852823b8-1b9c-5b21-bb16-3973b60546a1",
+   "title": "Understanding the GraalVM Native Image Build Process",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T18:30:00+01:00",
+   "arrive_at": "2025-02-01T18:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T18:30:00+01:00"
+   }
+  },
+  {
+   "guid": "89831984-af66-5ad3-b7d1-57ed6920e666",
+   "title": "Ensuring Reliable Energy Access: Optimizing Mini-Grid Dispatch with Joint Chance Constraints",
+   "old_room": "H.2214",
+   "old_start": "2025-02-02T15:30:00+01:00",
+   "arrive_at": "2025-02-02T15:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "8e6bcb3d-b294-59ea-a5a4-eafae94db5dd",
+   "title": "openSUSE: Engineering Stable Rolling Releases with OBS and openQA",
+   "old_room": "H.1302",
+   "old_start": "2025-02-02T13:00:00+01:00",
+   "arrive_at": "2025-02-02T12:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "H.1302",
+    "start": "2025-02-02T17:00:00+01:00"
+   }
+  },
+  {
+   "guid": "8f5598d5-7e17-5100-8b2d-697e8be38147",
+   "title": "Mobilizon: Decentralizing Event Management for a Privacy-Respecting Social Web",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T18:00:00+01:00",
+   "arrive_at": "2025-02-01T17:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T18:00:00+01:00"
+   }
+  },
+  {
+   "guid": "9014d7c8-f27d-5c26-939a-a4ed24ca1b48",
+   "title": "Funkwhale presentation : to audio federation",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T16:00:00+01:00",
+   "arrive_at": "2025-02-01T15:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T16:00:00+01:00"
+   }
+  },
+  {
+   "guid": "9331872d-05ff-529c-90f8-9bffdb011550",
+   "title": "Exactly-Once Event Processing E2E: Bridging Apache Flink and Kafka for Reliable Data Streams",
+   "old_room": "UB5.132",
+   "old_start": "2025-02-01T12:30:00+01:00",
+   "arrive_at": "2025-02-01T12:25:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "9456817b-3c9b-58cb-8fdc-858a4929dfcc",
+   "title": "Monitoring Security Operations with JDK Flight Recorder Events",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T13:00:00+01:00",
+   "arrive_at": "2025-02-01T12:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T13:00:00+01:00"
+   }
+  },
+  {
+   "guid": "9944e5ab-e0ac-5f70-b5de-8f91fc9f64c8",
+   "title": "Become an orchestra composer using FOSS!",
+   "old_room": "K.3.401",
+   "old_start": "2025-02-02T09:40:00+01:00",
+   "arrive_at": "2025-02-02T09:35:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "9b0bb161-336d-5742-a23a-38327da7c003",
+   "title": "Open Discussion",
+   "old_room": "H.2213",
+   "old_start": "2025-02-02T16:30:00+01:00",
+   "arrive_at": "2025-02-02T16:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "H.2213",
+    "start": "2025-02-02T09:30:00+01:00"
+   }
+  },
+  {
+   "guid": "a2bc3e2b-db6d-5583-9762-95f6cec48d5a",
+   "title": "Build your own timeline algorithm",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T16:20:00+01:00",
+   "arrive_at": "2025-02-01T16:15:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T16:20:00+01:00"
+   }
+  },
+  {
+   "guid": "a38735ca-5f23-5847-b919-e6eb5f905b26",
+   "title": "State of Checkpoint/Restore in Kubernetes",
+   "old_room": "UD2.218A",
+   "old_start": "2025-02-01T11:50:00+01:00",
+   "arrive_at": "2025-02-01T11:45:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.218A",
+    "start": "2025-02-01T11:50:00+01:00"
+   }
+  },
+  {
+   "guid": "a5255d7f-4ab4-5e0f-b693-3524eb6297f9",
+   "title": "Non-Microblogging Software Design on the Fediverse",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T16:30:00+01:00",
+   "arrive_at": "2025-02-01T16:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T16:30:00+01:00"
+   }
+  },
+  {
+   "guid": "abb08c7b-6abd-58cd-b213-6f08a8ef0bfa",
+   "title": "Federated Blogging with WriteFreely",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T15:00:00+01:00",
+   "arrive_at": "2025-02-01T14:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T15:00:00+01:00"
+   }
+  },
+  {
+   "guid": "ae6ebc73-2de0-5bb5-a245-e2bf09ef803b",
+   "title": "Re-purposing EV battery packs as home energy storage using open-source",
+   "old_room": "H.2214",
+   "old_start": "2025-02-02T10:25:00+01:00",
+   "arrive_at": "2025-02-02T10:20:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "ae8e3e8c-efff-5af7-bd9d-4b8f6a0adcd5",
+   "title": "Concurrency Testing using Custom Linux Schedulers",
+   "old_room": "UD6.215",
+   "old_start": "2025-02-01T12:00:00+01:00",
+   "arrive_at": "2025-02-01T11:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD6.215",
+    "start": "2025-02-01T12:20:00+01:00"
+   }
+  },
+  {
+   "guid": "b1fd7c04-d517-5f8d-a2c0-4736eb438b8c",
+   "title": "The Road to Mainstream Matrix",
+   "old_room": "K.1.105",
+   "old_start": "2025-02-02T12:00:00+01:00",
+   "arrive_at": "2025-02-02T11:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "Janson",
+    "start": "2025-02-02T12:00:00+01:00"
+   }
+  },
+  {
+   "guid": "b66730c6-da9e-5d74-aa3d-b9e7dd5d99e6",
+   "title": "ZGC: Paving the GC On-Ramp",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T11:00:00+01:00",
+   "arrive_at": "2025-02-01T10:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T11:00:00+01:00"
+   }
+  },
+  {
+   "guid": "b6c9a6ba-5c14-548d-afad-5d391108928c",
+   "title": "Building Context-Aware Recommendation Systems With Python and Keras",
+   "old_room": "UD2.218A",
+   "old_start": "2025-02-02T15:00:00+01:00",
+   "arrive_at": "2025-02-02T14:55:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "b802f3ef-e889-51b8-8dfc-81c47dd3c802",
+   "title": "Valhalla Stage 2 - Nullness Emotion",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T17:00:00+01:00",
+   "arrive_at": "2025-02-01T16:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T17:00:00+01:00"
+   }
+  },
+  {
+   "guid": "b9c9082d-7d58-530e-a706-39f8725e0127",
+   "title": "Why Europe needs the OSAID: Openwashing and the AI act",
+   "old_room": "AW1.120",
+   "old_start": "2025-02-02T09:10:00+01:00",
+   "arrive_at": "2025-02-02T09:05:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "AW1.120",
+    "start": "2025-02-02T09:20:00+01:00"
+   }
+  },
+  {
+   "guid": "ba3fd613-5d8b-5e77-98a9-3edd330d7ef9",
+   "title": "Advancing Java Profiling: Achieving Precision and Stability with JFR , eBPF and user context",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T17:30:00+01:00",
+   "arrive_at": "2025-02-01T17:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T17:30:00+01:00"
+   }
+  },
+  {
+   "guid": "c962259b-c3c7-5324-bef8-32cee46a0f59",
+   "title": "From DNS Headaches to DNS Hero: How I Secured My Family’s Internet",
+   "old_room": "H.2213",
+   "old_start": "2025-02-01T15:25:00+01:00",
+   "arrive_at": "2025-02-01T15:20:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "d1455290-c9ba-5935-a3d2-7eaaddfa86d5",
+   "title": "CERN CTA Service: writing LHC data to tape with opensource software on commodity hardware",
+   "old_room": "K.3.401",
+   "old_start": "2025-02-01T15:20:00+01:00",
+   "arrive_at": "2025-02-01T15:15:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.3.401",
+    "start": "2025-02-01T15:55:00+01:00"
+   }
+  },
+  {
+   "guid": "d1abaea6-a27e-5ee4-b6ee-c744c2eb1aeb",
+   "title": "Status of CJK input system in Wayland",
+   "old_room": "H.2215",
+   "old_start": "2025-02-01T16:30:00+01:00",
+   "arrive_at": "2025-02-01T16:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "H.2215",
+    "start": "2025-02-01T16:10:00+01:00"
+   }
+  },
+  {
+   "guid": "d524a536-0ed4-5da0-91c4-42effabac39a",
+   "title": "European Commission Presentation and Stickynote Q&A session",
+   "old_room": "AW1.120",
+   "old_start": "2025-02-02T15:50:00+01:00",
+   "arrive_at": "2025-02-02T15:45:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "da4b4ada-5ee9-5195-9e99-e8c24f093b0e",
+   "title": "The State of OpenJDK",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T10:30:00+01:00",
+   "arrive_at": "2025-02-01T10:25:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T10:30:00+01:00"
+   }
+  },
+  {
+   "guid": "dc8b503c-4457-5508-8f9f-41c1770906ca",
+   "title": "Funding the FOSS Ecosystem",
+   "old_room": "K.3.601",
+   "old_start": "2025-02-02T11:50:00+01:00",
+   "arrive_at": "2025-02-02T11:45:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "K.3.601",
+    "start": "2025-02-02T12:30:00+01:00"
+   }
+  },
+  {
+   "guid": "f01c5b1b-0642-5b48-8b78-d707e6d99418",
+   "title": "Serving a Sustainable Coding Community: The INBO Coding Club Story",
+   "old_room": "AW1.126",
+   "old_start": "2025-02-01T16:00:00+01:00",
+   "arrive_at": "2025-02-01T15:55:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "f196b473-91fb-5edc-acc7-dd048e53ea09",
+   "title": "Gruessaugust the functional test harness",
+   "old_room": "H.1309",
+   "old_start": "2025-02-02T09:50:00+01:00",
+   "arrive_at": "2025-02-02T09:45:00+01:00",
+   "expected": {
+    "state": "not_listed"
+   }
+  },
+  {
+   "guid": "fe984c63-eeb1-5d3e-a34d-1fb0b2436059",
+   "title": "Manyfold: Federating 3d models",
+   "old_room": "UA2.118",
+   "old_start": "2025-02-01T17:40:00+01:00",
+   "arrive_at": "2025-02-01T17:35:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UD2.208",
+    "start": "2025-02-01T17:40:00+01:00"
+   }
+  },
+  {
+   "guid": "ff259916-906b-5aed-a4c0-b2fb3d7f8cba",
+   "title": "Unpick performance mysteries benchmarking GraalVM native executables",
+   "old_room": "UD2.208",
+   "old_start": "2025-02-01T18:00:00+01:00",
+   "arrive_at": "2025-02-01T17:55:00+01:00",
+   "expected": {
+    "state": "go_to",
+    "room": "UA2.118",
+    "start": "2025-02-01T18:00:00+01:00"
+   }
+  }
+ ]
+}
