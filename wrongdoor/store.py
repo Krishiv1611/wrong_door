@@ -113,6 +113,10 @@ _ADDED_COLUMNS = (
     ("issued_cards", "issued_chain_seq", "INTEGER"),
     ("issued_cards", "day", "TEXT"),
 )
+_ADDED_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS receipts_binding ON receipts(binding_id, epoch, verdict, serve_seq)",
+    "CREATE INDEX IF NOT EXISTS receipts_door ON receipts(event_id, door, verdict, chain_seq)",
+)
 
 
 @dataclass(frozen=True)
@@ -194,6 +198,8 @@ class Store:
             for table, column, decl in _ADDED_COLUMNS:  # databases made by an earlier build gain new columns
                 if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            for stmt in _ADDED_INDEXES:
+                conn.execute(stmt)
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         return store
 

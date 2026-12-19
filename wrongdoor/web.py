@@ -357,7 +357,7 @@ def _state(app: "App", req: Request) -> Response:
         "static_site": site_status,
         "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
                   for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
-        "history": [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs],
+        "history": app.history_summary(ev, revs),
     })
 
 
@@ -910,6 +910,19 @@ class App:
         self.slots = threading.BoundedSemaphore(MAX_HANDLERS)
         self.request_counts: Dict[str, int] = {}
         self._count_lock = threading.Lock()
+        self._history_cache: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+
+    def history_summary(self, ev: str, revs: Sequence[Any]) -> List[Dict[str, Any]]:
+        """History summary cached per (event_id, head revision number)."""
+        key = (ev, revs[-1].number)
+        cached = self._history_cache.get(key)
+        if cached is not None:
+            return cached
+        summary = [{"update": r.number, "reason": r.reason, "actor": r.actor, "at": r.published_at} for r in revs]
+        if len(self._history_cache) > 64:
+            self._history_cache.clear()
+        self._history_cache[key] = summary
+        return summary
 
     def lan_url(self) -> Optional[str]:
         return f"http://{self.lan_ip}:{self.port}/pair" if self.lan and getattr(self, "lan_ip", None) else None

@@ -94,6 +94,19 @@ class StoreTests(unittest.TestCase):
         self.assertIsInstance(self.store.path, Path)
         self.assertTrue(self.store.path.exists())
 
+    def test_receipt_queries_use_an_index(self):
+        with self.store.read() as conn:
+            latest = " | ".join(r["detail"] for r in conn.execute(
+                "EXPLAIN QUERY PLAN SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i "
+                "ON i.binding_id=r.binding_id AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq "
+                "WHERE r.binding_id='b1' AND r.epoch='e1' AND r.verdict='counted' AND i.day='2025-02-01' "
+                "ORDER BY r.serve_seq DESC LIMIT 1"))
+            counted = " | ".join(r["detail"] for r in conn.execute(
+                "EXPLAIN QUERY PLAN SELECT MAX(r.chain_seq) FROM receipts r "
+                "WHERE r.event_id='ev' AND r.door='A' AND r.verdict='counted' AND r.chain_seq>0"))
+        self.assertIn("INDEX receipts_binding", latest)
+        self.assertIn("INDEX receipts_door", counted)
+
 
 class TamperTests(unittest.TestCase):
     """T01: the history chain detects edits and deletions made behind the store's back."""

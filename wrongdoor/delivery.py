@@ -240,10 +240,10 @@ def _screen_status(conn: Any, event_id: str, door: str, current_door_rev: int, m
             "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
             "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
             "AND r.verdict='counted' ORDER BY r.serve_seq DESC LIMIT 1", (binding, epoch)).fetchone()
-    earlier = conn.execute(
-        "SELECT 1 FROM receipts WHERE event_id=? AND door=? AND verdict='counted' AND epoch<>? LIMIT 1",
-        (event_id, door, epoch)).fetchone()
     if row is None:
+        earlier = conn.execute(
+            "SELECT 1 FROM receipts WHERE event_id=? AND door=? AND verdict='counted' AND epoch<>? LIMIT 1",
+            (event_id, door, epoch)).fetchone()
         return ScreenStatus("unknown_since_restart" if earlier else "waiting", None, None)
     age = mono - row["issued_mono"]
     if age > rules.NO_CONTACT_S:
