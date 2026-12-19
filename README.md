@@ -16,7 +16,7 @@ Python **3.10+**, nothing to install, works offline after cloning.
 git clone https://github.com/Krishiv1611/wrong_door && cd wrong_door
 python -m wrongdoor                       # prints the desk link; open it
 python -m wrongdoor verify                # the scorecard (~90 s); it lists what it does not cover
-python -m unittest discover -s tests -v   # the test suite (~60 s)
+python -m unittest discover -s tests -v   # the test suite (~1-2 min)
 ```
 
 | On screen | Real or simulated |
@@ -55,13 +55,14 @@ The desk opens with a **guided drill**. Every check it shows is computed from re
 
 ## Use it at your own event
 
-1. **Use my schedule…** — upload pretalx's `schedule.xml`, or the CSV template (download it from the desk) exported from any spreadsheet. The import summary accounts for every row.
+1. **Use my schedule…** — upload pretalx's `schedule.xml`, or the CSV template (download it from the desk) exported from any spreadsheet; for a CSV, give the event's UTC offset (e.g. `+01:00`). The import summary accounts for every row and says which offset it used.
 2. **Rooms and settings…** — enter seats and the notice window.
-3. **Print all doors** at the start of the day and put each sheet up.
+3. **Print all doors** at the start of each day and put each sheet up. A sheet is for one day; the desk flags yesterday's as old.
 4. **Pair a phone…** for each door (start with `python -m wrongdoor --lan`). Read [SETUP_AT_A_VENUE](docs/SETUP_AT_A_VENUE.md) first: venue Wi-Fi often blocks phones from reaching the laptop.
-5. Make changes with **Make a change…**, or keep editing in pretalx and use **Load a newer version…**. Preview, then publish.
-6. When a screen dies: mark it **covered/off** and post its sheet.
-7. **Publish for your website** writes plain HTML pages you can upload, for people not on the venue network.
+5. Make changes with **Make a change…**, or keep editing in pretalx and use **Load a newer version…** (talks you cancelled or added at the desk stay that way). Preview, then publish.
+6. A talk about to start is never moved automatically. The preview asks you: **Put on hold** (every sign says "on hold · check the desk" until you **Release** it), or move it anyway with a reason that goes into the history.
+7. When a screen dies: mark it **covered/off** and post its sheet.
+8. **Publish for your website** writes plain HTML pages you can upload, for people not on the venue network.
 
 ## How it works
 
@@ -119,18 +120,18 @@ Every number here is read from a file written by `python -m wrongdoor verify --r
 
 | Claim | Result | Evidence | Command |
 |---|---|---|---|
-| The old-ticket benchmark: FOSDEM's real 30 Jan → final changes, Wrong Door's door sign | <!-- claim:benchmark#details.counts.wrong_door.correct -->0<!-- /claim --> of <!-- claim:benchmark#details.rows -->0<!-- /claim --> answered correctly, <!-- claim:benchmark#details.counts.wrong_door.direct -->0<!-- /claim --> at the door itself | `evidence/benchmark.json` | `verify --record` |
-| Same tickets, searching the final timetable by title | <!-- claim:benchmark#details.counts.timetable_search.correct -->0<!-- /claim --> correct, <!-- claim:benchmark#details.counts.timetable_search.missing -->0<!-- /claim --> missing (every removed talk) | `evidence/benchmark.json` | `verify --record` |
-| Same tickets, a now-and-next door sign | <!-- claim:benchmark#details.counts.current_only.correct -->0<!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing -->0<!-- /claim --> missing | `evidence/benchmark.json` | `verify --record` |
-| Close every FOSDEM Saturday room in every slot (CS01) | <!-- claim:sweep#details.denominator -->0<!-- /claim --> closures; <!-- claim:sweep#details.outcomes.plan_minimal -->0<!-- /claim --> proven-minimal plans, <!-- claim:sweep#details.outcomes.needs_decision -->0<!-- /claim --> need a person, <!-- claim:sweep#details.outcomes.inconclusive -->0<!-- /claim --> hit the time limit, <!-- claim:sweep#details.outcomes.no_plan_within_k -->0<!-- /claim --> have no plan within 6 moves, <!-- claim:sweep#details.outcomes.impossible -->0<!-- /claim --> proven impossible; <!-- claim:sweep#details.invalid_plans -->0<!-- /claim --> invalid plans | `evidence/sweep.json` | `verify --record` |
-| Random sequences against an independent oracle (SEQ01) | <!-- claim:sequences#details.seq01_agreed -->0<!-- /claim --> of <!-- claim:sequences#details.seq01_seeds -->0<!-- /claim --> seeds agree at every step | `evidence/sequences.json` | `verify --record` |
-| A naive status board on the same sequences (SEQ02) | <!-- claim:sequences#details.seq02_naive_false_current -->0<!-- /claim --> false "up to date" and <!-- claim:sequences#details.seq02_naive_false_closed -->0<!-- /claim --> false "all done" over <!-- claim:sequences#details.seq02_door_steps -->0<!-- /claim --> door-steps; Wrong Door <!-- claim:sequences#details.seq02_wrong_door_false_current -->0<!-- /claim --> and <!-- claim:sequences#details.seq02_wrong_door_false_closed -->0<!-- /claim --> | `evidence/sequences.json` | `verify --record` |
-| The planner against an independent brute force on 5,000 random cases | <!-- claim:differential#counts.passed -->0<!-- /claim --> of <!-- claim:differential#counts.automated -->0<!-- /claim --> checks pass | `evidence/differential.json` | `verify --record` |
-| The full incident (E17) over HTTP, crash and restart included, repeated | <!-- claim:e17_http#counts.passed -->0<!-- /claim --> of <!-- claim:e17_http#counts.automated -->0<!-- /claim --> runs pass | `evidence/e17_http.json` | `verify --record` |
-| Crash drills, including 50 kills at random points | <!-- claim:drills#counts.passed -->0<!-- /claim --> of <!-- claim:drills#counts.automated -->0<!-- /claim --> drill tests pass | `evidence/drills.json` | `verify --record` |
-| 50 door signs polling for a minute | <!-- claim:load#details.polls -->0<!-- /claim --> polls, <!-- claim:load#details.errors -->0<!-- /claim --> errors; median <!-- claim:load#details.p50_ms -->0<!-- /claim --> ms, 95th percentile <!-- claim:load#details.p95_ms -->0<!-- /claim --> ms | `evidence/load.json` | `verify --record` |
-| Security checks, including 10,000 fuzzed requests and pairing brute force | <!-- claim:security#counts.passed -->0<!-- /claim --> of <!-- claim:security#counts.automated -->0<!-- /claim --> pass | `evidence/security.json` | `verify --record` |
-| Unit and HTTP tests | <!-- claim:unit#counts.passed -->0<!-- /claim --> of <!-- claim:unit#counts.automated -->0<!-- /claim --> pass | `evidence/unit.json` | `verify --record` |
+| The old-ticket benchmark: FOSDEM's real 30 Jan → final changes, Wrong Door's door sign | <!-- claim:benchmark#details.counts.wrong_door.correct -->0<!-- /claim --> of <!-- claim:benchmark#details.rows -->0<!-- /claim --> answered correctly, <!-- claim:benchmark#details.counts.wrong_door.direct -->0<!-- /claim --> at the door itself | `evidence/benchmark.json` | `verify --full --record` |
+| Same tickets, searching the final timetable by title | <!-- claim:benchmark#details.counts.timetable_search.correct -->0<!-- /claim --> correct, <!-- claim:benchmark#details.counts.timetable_search.missing -->0<!-- /claim --> missing (every removed talk) | `evidence/benchmark.json` | `verify --full --record` |
+| Same tickets, a now-and-next door sign | <!-- claim:benchmark#details.counts.current_only.correct -->0<!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing -->0<!-- /claim --> missing | `evidence/benchmark.json` | `verify --full --record` |
+| Close every FOSDEM Saturday room in every slot (CS01) | <!-- claim:sweep#details.denominator -->0<!-- /claim --> closures; <!-- claim:sweep#details.outcomes.plan_minimal -->0<!-- /claim --> proven-minimal plans, <!-- claim:sweep#details.outcomes.needs_decision -->0<!-- /claim --> need a person, <!-- claim:sweep#details.outcomes.inconclusive -->0<!-- /claim --> hit the time limit, <!-- claim:sweep#details.outcomes.no_plan_within_k -->0<!-- /claim --> have no plan within 6 moves, <!-- claim:sweep#details.outcomes.impossible -->0<!-- /claim --> proven impossible; <!-- claim:sweep#details.invalid_plans -->0<!-- /claim --> invalid plans | `evidence/sweep.json` | `verify --full --record` |
+| Random sequences against an independent oracle (SEQ01) | <!-- claim:sequences#details.seq01_agreed -->0<!-- /claim --> of <!-- claim:sequences#details.seq01_seeds -->0<!-- /claim --> seeds agree at every step | `evidence/sequences.json` | `verify --full --record` |
+| A naive status board on the same sequences (SEQ02) | <!-- claim:sequences#details.seq02_naive_false_current -->0<!-- /claim --> false "up to date" and <!-- claim:sequences#details.seq02_naive_false_closed -->0<!-- /claim --> false "all done" over <!-- claim:sequences#details.seq02_door_steps -->0<!-- /claim --> door-steps; Wrong Door <!-- claim:sequences#details.seq02_wrong_door_false_current -->0<!-- /claim --> and <!-- claim:sequences#details.seq02_wrong_door_false_closed -->0<!-- /claim --> | `evidence/sequences.json` | `verify --full --record` |
+| The planner against an independent brute force on 5,000 random cases | <!-- claim:differential#counts.passed -->0<!-- /claim --> of <!-- claim:differential#counts.automated -->0<!-- /claim --> checks pass | `evidence/differential.json` | `verify --full --record` |
+| The full incident (E17) over HTTP, crash and restart included, repeated | <!-- claim:e17_http#counts.passed -->0<!-- /claim --> of <!-- claim:e17_http#counts.automated -->0<!-- /claim --> runs pass | `evidence/e17_http.json` | `verify --full --record` |
+| Crash drills, including 50 kills at random points | <!-- claim:drills#counts.passed -->0<!-- /claim --> of <!-- claim:drills#counts.automated -->0<!-- /claim --> drill tests pass | `evidence/drills.json` | `verify --full --record` |
+| 50 door signs polling for a minute | <!-- claim:load#details.polls -->0<!-- /claim --> polls, <!-- claim:load#details.errors -->0<!-- /claim --> errors; median <!-- claim:load#details.p50_ms -->0<!-- /claim --> ms, 95th percentile <!-- claim:load#details.p95_ms -->0<!-- /claim --> ms | `evidence/load.json` | `verify --full --record` |
+| Security checks, including 10,000 fuzzed requests and pairing brute force | <!-- claim:security#counts.passed -->0<!-- /claim --> of <!-- claim:security#counts.automated -->0<!-- /claim --> pass | `evidence/security.json` | `verify --full --record` |
+| Unit and HTTP tests | <!-- claim:unit#counts.passed -->0<!-- /claim --> of <!-- claim:unit#counts.automated -->0<!-- /claim --> pass | `evidence/unit.json` | `verify --full --record` |
 
 More in [CLAIMS](docs/CLAIMS.md) and [EVIDENCE](docs/EVIDENCE.md), including what has **not** been run yet.
 
