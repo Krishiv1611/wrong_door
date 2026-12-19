@@ -39,6 +39,7 @@ SECTION_TESTS: Dict[str, List[str]] = {
              "tests.test_static_site"],
     "history": ["tests.test_history", "tests.test_benchmark"],
     "roundtrip": ["tests.test_formats.RoundTripTests"],
+    "api_doc": ["tests.test_api_doc"],
     "differential": ["tests.test_repair_differential"],
     "drills": ["tests.test_drills"],
     "e17_http": ["tests.test_e17_http"],
@@ -47,7 +48,7 @@ SECTION_TESTS: Dict[str, List[str]] = {
     "sequences": ["tests.test_sequences"],
 }
 DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "sweep",
-                    "roundtrip", "load", "security", "wording"]
+                    "roundtrip", "api_doc", "load", "security", "wording"]
 
 
 @dataclass(frozen=True)

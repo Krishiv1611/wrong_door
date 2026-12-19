@@ -124,6 +124,7 @@ class Route:
 
 
 def _health(app: "App", req: Request) -> Response:
+    """Liveness check: ok and the version."""
     return json_response(200, {"ok": True, "version": __version__})
 
 
@@ -134,6 +135,7 @@ def _require_door(app: "App", req: Request, binding_id: str, token: str) -> None
 
 
 def _door_card(app: "App", req: Request) -> Response:
+    """The door's current card, recorded as issued to this sign."""
     ev, door = req.params["event"], req.params["door"]
     binding_id = req.query.get("binding", "")
     _require_door(app, req, binding_id, req.query.get("token", ""))
@@ -149,6 +151,7 @@ def _door_card(app: "App", req: Request) -> Response:
 
 
 def _door_receipt(app: "App", req: Request) -> Response:
+    """The sign reports which card it rendered."""
     ev, door = req.params["event"], req.params["door"]
     body = req.json()
     _require_door(app, req, str(body.get("binding", "")), req.headers.get("x-door-token", ""))
@@ -207,6 +210,7 @@ def _changes(items: Any, confirm: Any) -> List["publish.ManualChange"]:
 
 
 def _preview(app: "App", req: Request) -> Response:
+    """Preview a closure repair, a manual change, or a restore; publishes nothing."""
     ev = req.params["event"]
     body = req.json()
     try:
@@ -235,6 +239,7 @@ def _digest(body: Any) -> str:
 
 
 def _publish(app: "App", req: Request) -> Response:
+    """Publish a preview as one atomic update (idempotent by key)."""
     ev, body = req.params["event"], req.json()
     if not body.get("preview_id") or not body.get("idem_key"):
         raise HTTPError(400, "preview_id and idem_key are required.")
@@ -249,6 +254,7 @@ def _publish(app: "App", req: Request) -> Response:
 
 
 def _hold(app: "App", req: Request) -> Response:
+    """Put a talk on hold: its directions are withdrawn until released."""
     ev, body = req.params["event"], req.json()
     if not body.get("guid") or not body.get("idem_key"):
         raise HTTPError(400, "guid and idem_key are required.")
@@ -258,6 +264,7 @@ def _hold(app: "App", req: Request) -> Response:
 
 def _page_file(name: str) -> Callable[["App", Request], Response]:
     def handler(app: "App", req: Request) -> Response:
+        """A downloadable template file."""
         return Response(200, (STATIC_DIR / name).read_bytes(), CONTENT_TYPES[Path(name).suffix],
                         {"Content-Disposition": f'attachment; filename="{name}"'})
     return handler
@@ -265,6 +272,7 @@ def _page_file(name: str) -> Callable[["App", Request], Response]:
 
 def _page(name: str) -> Callable[["App", Request], Response]:
     def handler(app: "App", req: Request) -> Response:
+        """A page of the app."""
         return Response(200, (STATIC_DIR / name).read_bytes(), "text/html; charset=utf-8",
                         {"Cache-Control": "no-store"})
     return handler
@@ -281,11 +289,13 @@ SCENARIO_LABELS = {
 
 
 def _events(app: "App", req: Request) -> Response:
+    """List events, newest first."""
     return json_response(200, {"events": [
         {"id": e["id"], "name": e["name"], "kind": e["kind"], "head": e["head"]} for e in app.store.list_events()]})
 
 
 def _state(app: "App", req: Request) -> Response:
+    """Everything the desk shows: doors, screens, paper, incident, settings."""
     ev = req.params["event"]
     try:
         info = app.store.event(ev)
@@ -335,6 +345,7 @@ def _site_status(app: "App", ev: str, head: int) -> Optional[Dict[str, Any]]:
 
 
 def _clock(app: "App", req: Request) -> Response:
+    """Advance a replay or rehearsal clock."""
     ev, body = req.params["event"], req.json()
     info = app.store.event(ev)
     if not info["replay_now"]:
@@ -368,6 +379,7 @@ def _answers_html(answers: Sequence["views.AttendeeAnswer"]) -> str:
 
 
 def _find(app: "App", req: Request) -> Response:
+    """Attendee search by title, earlier title, old room or link code."""
     ev = req.query.get("e") or _latest_event_with(app)
     query = req.query.get("q", "")[:200]
     if ev is None:
@@ -382,6 +394,7 @@ def _find(app: "App", req: Request) -> Response:
 
 
 def _talk(app: "App", req: Request) -> Response:
+    """Attendee page for one talk: where and when it is now."""
     guid = req.params["guid"]
     ev = _latest_event_with(app, guid)
     if ev is None:
@@ -397,6 +410,7 @@ def _talk(app: "App", req: Request) -> Response:
 
 
 def _create_sheet(app: "App", req: Request) -> Response:
+    """Create a tracked sheet for a door (printing alone changes nothing)."""
     ev, body = req.params["event"], req.json()
     door = str(body.get("door") or "")
     head = app.store.head(ev)
@@ -408,6 +422,7 @@ def _create_sheet(app: "App", req: Request) -> Response:
 
 
 def _export_xml(app: "App", req: Request) -> Response:
+    """Download the current schedule as schedule.xml."""
     from wrongdoor.formats import export_frab
 
     ev = req.params["event"]
@@ -419,6 +434,7 @@ def _export_xml(app: "App", req: Request) -> Response:
 
 
 def _pairing_code(app: "App", req: Request) -> Response:
+    """A one-time 6-digit code to pair a phone or tablet."""
     ev, body = req.params["event"], req.json()
     role, door = str(body.get("role") or ""), body.get("door")
     if role == "door" and door not in app.store.head(ev).snapshot.rooms:
@@ -431,6 +447,7 @@ def _pairing_code(app: "App", req: Request) -> Response:
 
 
 def _pair(app: "App", req: Request) -> Response:
+    """A device redeems a pairing code."""
     code = str(req.json().get("code") or "")[:12]
     got = delivery.redeem_pairing_code(app.store, code, req.client_ip, time.monotonic())
     if got is None:
@@ -440,6 +457,7 @@ def _pair(app: "App", req: Request) -> Response:
 
 
 def _static_site(app: "App", req: Request) -> Response:
+    """Write the static attendee website folder."""
     ev = req.params["event"]
     revs = app.store.revisions(ev)
     out = Path(app.store.path).parent / "site" / ev
@@ -449,6 +467,7 @@ def _static_site(app: "App", req: Request) -> Response:
 
 
 def _start_of_day(app: "App", req: Request) -> Response:
+    """Create one tracked sheet per door for the start of the day."""
     ev = req.params["event"]
     tickets = delivery.create_start_of_day_sheets(app.store, ev)
     return json_response(200, {"sheets": [{"sheet_id": t.sheet_id, "url": f"/print/{ev}/{t.sheet_id}"}
@@ -456,6 +475,7 @@ def _start_of_day(app: "App", req: Request) -> Response:
 
 
 def _print_sheet(app: "App", req: Request) -> Response:
+    """The printable sheet: ID, check code and the door's text."""
     ev, sheet_id = req.params["event"], req.params["sheet"]
     with app.store.read() as conn:
         row = conn.execute("SELECT * FROM sheets WHERE event_id=? AND sheet_id=?", (ev, sheet_id)).fetchone()
@@ -496,10 +516,12 @@ def _require_volunteer(app: "App", req: Request) -> str:
 
 
 def _volunteer_link(app: "App", req: Request) -> Response:
+    """A volunteer link with a fresh token."""
     return json_response(200, {"url": delivery.create_volunteer_link(app.store, req.params["event"])})
 
 
 def _vol_tasks(app: "App", req: Request) -> Response:
+    """What volunteers need to do at the doors."""
     ev = _require_volunteer(app, req)
     incident = delivery.incident_state(app.store, ev, time.monotonic())
     doors = [{"door": d, "paper": {"posted": list(s.paper.posted_sheets), "stale": list(s.paper.stale_sheets)},
@@ -509,6 +531,7 @@ def _vol_tasks(app: "App", req: Request) -> Response:
 
 
 def _vol_sheet(app: "App", req: Request) -> Response:
+    """A volunteer reports a sheet up or down, with its code."""
     ev = _require_volunteer(app, req)
     body = req.json()
     sheet_id = str(body.get("sheet_id") or "").strip().upper().replace("S-", "S-", 1)
@@ -519,6 +542,7 @@ def _vol_sheet(app: "App", req: Request) -> Response:
 
 
 def _vol_screen(app: "App", req: Request) -> Response:
+    """A volunteer reports a screen covered or switched off."""
     ev = _require_volunteer(app, req)
     body = req.json()
     door = str(body.get("door") or "")
@@ -529,6 +553,7 @@ def _vol_screen(app: "App", req: Request) -> Response:
 
 
 def _desk_sheet_event(app: "App", req: Request) -> Response:
+    """The desk records a sheet up or down without its code, with a reason."""
     ev, sheet_id, body = req.params["event"], req.params["sheet"], req.json()
     verdict = delivery.record_sheet_event(app.store, ev, sheet_id, str(body.get("action")), "desk",
                                          str(body.get("idem_key") or ""), None, str(body.get("reason") or ""))
@@ -536,6 +561,7 @@ def _desk_sheet_event(app: "App", req: Request) -> Response:
 
 
 def _desk_screen_off(app: "App", req: Request) -> Response:
+    """The desk records a screen covered or switched off."""
     ev, body = req.params["event"], req.json()
     door = str(body.get("door") or "")
     if door not in app.store.head(ev).snapshot.rooms:
@@ -549,6 +575,7 @@ def _ul(items: Sequence[str]) -> str:
 
 
 def _report(app: "App", req: Request) -> Response:
+    """The incident report (HTML, downloadable)."""
     ev = req.params["event"]
     try:
         info = app.store.event(ev)
@@ -595,6 +622,7 @@ def _summary_json(res: Any) -> Dict[str, Any]:
 
 
 def _import(app: "App", req: Request) -> Response:
+    """Import schedule.xml or the CSV template as a new event."""
     from wrongdoor.formats import parse_csv, parse_frab
 
     fields = _multipart(req)
@@ -631,6 +659,7 @@ def _import(app: "App", req: Request) -> Response:
 
 
 def _reimport(app: "App", req: Request) -> Response:
+    """Compare a newer schedule export with what is published."""
     from dataclasses import asdict
 
     ev = req.params["event"]
@@ -650,6 +679,7 @@ def _reimport(app: "App", req: Request) -> Response:
 
 
 def _rooms_route(app: "App", req: Request) -> Response:
+    """Edit seats, labels and screens (seat shortfalls need confirming)."""
     body = req.json()
     edits = body.get("rooms")
     if not isinstance(edits, list) or not all(isinstance(e, dict) for e in edits):
@@ -659,16 +689,19 @@ def _rooms_route(app: "App", req: Request) -> Response:
 
 
 def _settings_route(app: "App", req: Request) -> Response:
+    """Edit the event name, notice minutes and assumed demand."""
     return _result(publish.update_settings(app.store, req.params["event"], req.json(), "desk"), app)
 
 
 def _invariants(app: "App", req: Request) -> Response:
+    """Structural health checks for an event."""
     from wrongdoor.store import check_invariants
 
     return json_response(200, {"errors": check_invariants(app.store, req.params["event"])})
 
 
 def _drill(app: "App", req: Request) -> Response:
+    """The guided drill's checks, computed from real state."""
     checks = delivery.drill_checks(app.store, req.params["event"], time.monotonic())
     return json_response(200, {"steps": [{"step": c.step, "text": c.text, "ok": c.ok, "why": c.why} for c in checks]})
 
