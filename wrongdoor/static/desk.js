@@ -300,6 +300,7 @@ function renderState() {
   $("event-mode").textContent = state.mode || "";
   $("go-live").hidden = state.mode !== "rehearsal";
   $("tamper-open").hidden = state.mode !== "sandbox";  // never offered on a real event's history
+  $("power-cut").hidden = state.mode !== "sandbox";
   renderNaive();
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
@@ -1216,3 +1217,11 @@ function renderNaive() {
     || `Naive board: ${word(cmp.naive_closed)} · Wrong Door: ${word(cmp.wrong_door_closed)} (they agree right now).`;
 }
 $("naive-toggle").addEventListener("change", renderNaive);
+
+// "Simulate a power cut" (sandbox only): the server reopens its database and starts a new epoch, as after a
+// restart. The restart banner then says what survived; screens count again only after they report again.
+$("power-cut").addEventListener("click", async () => {
+  const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/power-cut`, {});
+  $("publish-result").textContent = status === 200 ? data.note : (data.error || `Could not simulate (${status}).`);
+  refresh();
+});

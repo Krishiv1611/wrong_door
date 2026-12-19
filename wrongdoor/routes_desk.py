@@ -112,6 +112,20 @@ def _check_plan(app: "App", req: Request) -> Response:
                                            for m in v.optimal]})
 
 
+def _power_cut(app: "App", req: Request) -> Response:
+    """Sandbox only: simulate a power cut. The store is reopened and the server epoch changes, as after a restart."""
+    from wrongdoor.store import Store
+
+    ev = req.params["event"]
+    if EVENT_MODES.get(app.store.event(ev)["kind"]) != "sandbox":
+        raise HTTPError(409, "A simulated power cut runs only in the sandbox, never on a real event.")
+    delivery.reset_epoch()  # every screen's earlier reports stop counting; they must report again
+    app.store = Store.open(app.store.path, durable=app.store.durable)
+    return json_response(200, {"note": "A simulated power cut: the database was reopened and the server epoch "
+                                       "changed. History and paper reports are kept; screens must report again. "
+                                       "The crash drills kill the real process (tests/test_drills.py)."})
+
+
 def _tamper_demo(app: "App", req: Request) -> Response:
     """Sandbox only: change one byte in a copy of the history and show the independent auditor catching it."""
     from wrongdoor import tamper

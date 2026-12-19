@@ -22,6 +22,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/hold` | operator | no | Put a talk on hold: its directions are withdrawn until released |
 | `GET` | `/api/events/{event}/invariants` | operator | no | Structural health checks for an event |
 | `POST` | `/api/events/{event}/pairing-code` | operator | no | A one-time 6-digit code to pair a phone or tablet |
+| `POST` | `/api/events/{event}/power-cut` | operator | no | Sandbox only: simulate a power cut. The store is reopened and the server epoch changes, as after a restart |
 | `POST` | `/api/events/{event}/preview` | operator | no | Preview a closure repair, a manual change, or a restore; publishes nothing |
 | `POST` | `/api/events/{event}/publish` | operator | no | Publish a preview as one atomic update (idempotent by key) |
 | `POST` | `/api/events/{event}/reimport` | operator | no | Compare a newer schedule export with what is published |

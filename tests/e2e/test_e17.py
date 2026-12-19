@@ -739,6 +739,17 @@ class BrowserE17(unittest.TestCase):
                                   operator=True)[0], 200)
         expect(page.locator("#publish")).to_be_hidden(timeout=10000)
 
+    def test_power_cut_keeps_paper_requires_screens(self):
+        """J8: after a simulated power cut the desk says what survived; screens report again on their own."""
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        page.get_by_role("button", name="Simulate a power cut").click()
+        expect(page.locator("#restart-banner")).to_contain_text("screens must report again", timeout=10000)
+        expect(self.row(B)).to_contain_text("Up to date", timeout=20000)  # the tiles re-report by themselves
+
     def test_narrow_rows_never_split_words(self):
         """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
         srv = self.start()
