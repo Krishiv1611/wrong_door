@@ -427,6 +427,43 @@ class DurableDrillTests(unittest.TestCase):
         self.assertFalse(by_key["post_old_sheet"]["ok"], drill["steps"])
         self.assertFalse(drill["done"])
 
+    def test_restart_with_stale_sheet_up(self):
+        srv = self.start()
+        ev = event_id(srv)
+        doors = {d["door"]: d for d in srv.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        sheet_id, code = self._run_to_sheet(srv, ev, doors)
+        vol_url = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)[1]["url"]
+        vtok = vol_url.split("token=")[1]
+        st, _ = srv.call("POST", f"/api/vol/{ev}/sheet",
+                         {"sheet_id": sheet_id, "code": code, "action": "posted", "actor": "Sam", "idem_key": "p1"},
+                         headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st, 200)
+        srv.stop()
+        again = self.start()
+        state = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
+        self.assertIn("restart", state)
+        r = state["restart"]
+        self.assertEqual(r["kept"]["updates"], 3)
+        self.assertIn(sheet_id, r["kept"]["sheets_up"])
+        self.assertIn(sheet_id, r["kept"]["stale_sheets"])
+        self.assertGreater(r["kept"]["history_rows"], 0)
+        self.assertIn(B, r["needs_fresh_report"])
+        self.assertFalse(state["closed"])
+        by_door = {d["door"]: d["screen"]["kind"] for d in state["doors"]}
+        self.assertEqual(by_door["UA2.220"], "unknown_since_restart")
+        # Reconnecting screens alone cannot close while stale sheet remains
+        report_all(again, ev, doors)
+        state2 = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
+        self.assertFalse(state2["closed"])
+        # Removing old sheet with its code closes
+        st, _ = again.call("POST", f"/api/vol/{ev}/sheet",
+                           {"sheet_id": sheet_id, "code": code, "action": "removed", "actor": "Sam", "idem_key": "r1"},
+                           headers={"X-Volunteer-Token": vtok})
+        self.assertEqual(st, 200)
+        report_all(again, ev, doors)
+        state3 = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
+        self.assertTrue(state3["closed"])
+
 
 if __name__ == "__main__":
     unittest.main()

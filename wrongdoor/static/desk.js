@@ -385,6 +385,16 @@ function renderState() {
     ? `Website copy is out of date (last generated: update ${site.last_generated}). Publish it again and upload it.`
     : `Website copy is current (update ${site.last_generated}).`;
   $("site-status").className = site && site.out_of_date ? "site-status stale" : "site-status";
+  const rb = $("restart-banner");
+  if (state.restart) {
+    const k = state.restart.kept;
+    const sheetsTxt = k.sheets_up.length ? `${k.sheets_up.length} sheet${k.sheets_up.length === 1 ? "" : "s"} up (${k.sheets_up.join(", ")})` : "no sheets up";
+    const needTxt = state.restart.needs_fresh_report.length ? state.restart.needs_fresh_report.join(", ") : "none";
+    rb.textContent = `Restarted at ${hhmm(state.restart.at)} · kept: ${k.updates} updates, ${sheetsTxt}, ${k.history_rows} history rows · screens must report again: ${needTxt}`;
+    rb.hidden = false;
+  } else {
+    rb.hidden = true;
+  }
   $("why-open").hidden = state.actions.length === 0;
   $("todo").replaceChildren(...state.actions.map((a) => { const li = document.createElement("li"); li.textContent = a; return li; }));
   if (!$("lose-room").options.length) {

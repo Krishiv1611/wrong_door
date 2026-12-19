@@ -136,6 +136,7 @@ class BrowserE17(unittest.TestCase):
         again = self.start()
         self.assertEqual(again.port, srv.port)
         expect(page.locator("#lost")).to_be_hidden(timeout=10000)
+        expect(page.locator("#restart-banner")).to_contain_text("Restarted at", timeout=10000)
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         expect(page.locator("#drill-title")).to_contain_text("done", timeout=10000)

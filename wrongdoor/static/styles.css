@@ -65,6 +65,7 @@ button.primary:hover { background: #003378; }
 /* Desk header & drill strip */
 .banner { padding: 0.75rem 1rem; font-weight: 700; }
 .banner-lost { background: var(--red); color: #fff; }
+.banner-restart { background: var(--caution); color: var(--ink); border-bottom: 1px solid #d6b628; }
 .desk-head {
   background: var(--ink);
   color: #fff;

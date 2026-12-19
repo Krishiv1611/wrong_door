@@ -380,6 +380,7 @@ def _state(app: "App", req: Request) -> Response:
         screen_kinds = delivery.binding_kinds(app.store, ev, conn=conn)
         site_status = _site_status(app, ev, head.number, conn=conn)
         public_base_url = app.store.get_setting(f"{ev}:public_base_url", conn=conn) or ""
+        restart = delivery.restart_facts(app.store, ev, incident, head.number, conn=conn)
     doors = []
     for room_id in sorted(head.snapshot.rooms):
         card = views.door_card(revs, room_id, 1, now.date(), now=now)
@@ -413,6 +414,7 @@ def _state(app: "App", req: Request) -> Response:
         "labels": {"scenario": SCENARIO_LABELS.get(info["kind"], info["kind"]), "event": info["name"]},
         "settings": {"notice_min": notice_min, "assumed_demand_pct": assumed_pct, "public_base_url": public_base_url},
         "static_site": site_status,
+        "restart": restart,
         "rooms": [{"id": r.id, "label": r.label, "seats": r.seats, "has_screen": r.has_screen}
                   for r in sorted(head.snapshot.rooms.values(), key=lambda r: r.id)],
         "history": app.history_summary(ev, revs),

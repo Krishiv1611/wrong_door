@@ -29,16 +29,22 @@ SCREEN_KINDS = ("current", "quiet", "behind", "no_contact", "waiting", "unassign
 WALL_EVENT_KINDS = ("simulated-incident", "teaching")
 
 _EPOCH = secrets.token_hex(8)
+_STARTED_AT = utc_now()
 
 
 def current_epoch() -> str:
     return _EPOCH
 
 
+def started_at() -> str:
+    return _STARTED_AT
+
+
 def reset_epoch() -> str:
     """Start a new process epoch. Tests use this to simulate a restart in-process."""
-    global _EPOCH
+    global _EPOCH, _STARTED_AT
     _EPOCH = secrets.token_hex(8)
+    _STARTED_AT = utc_now()
     return _EPOCH
 
 
@@ -459,6 +465,38 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
         any_stale = any(d.paper.stale_sheets for d in doors.values())
         closed = all(d.covered for d in doors.values() if d.affected) and not any_stale
         return IncidentState(doors, closed, tuple(actions))
+
+    if conn is not None:
+        return run(conn)
+    with store.read() as c:
+        return run(c)
+
+
+def restart_facts(store: Store, event_id: str, incident: IncidentState, head_number: int,
+                  conn: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+    """Summary of what survived a server restart for the current epoch (D6)."""
+    def run(c: Any) -> Optional[Dict[str, Any]]:
+        earlier = c.execute(
+            "SELECT 1 FROM receipts WHERE event_id=? AND epoch<>? LIMIT 1",
+            (event_id, current_epoch())).fetchone()
+        if earlier is None:
+            return None
+        row = c.execute("SELECT seq FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
+        history_rows = int(row["seq"]) if row else 0
+        sheets_up = sorted({sid for d in incident.doors.values() for sid in d.paper.posted_sheets})
+        stale_sheets = sorted({sid for d in incident.doors.values() for sid in d.paper.stale_sheets})
+        needs_fresh = sorted(door for door, d in incident.doors.items()
+                             if d.screen.kind == "unknown_since_restart")
+        return {
+            "at": started_at(),
+            "kept": {
+                "updates": head_number,
+                "sheets_up": sheets_up,
+                "stale_sheets": stale_sheets,
+                "history_rows": history_rows,
+            },
+            "needs_fresh_report": needs_fresh,
+        }
 
     if conn is not None:
         return run(conn)
