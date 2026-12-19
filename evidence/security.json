@@ -3,31 +3,29 @@
     "D:\\wrong_door\\wrongdoor\\__main__.py",
     "verify",
     "--full",
-    "--record",
-    "--sections",
-    "security"
+    "--record"
   ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+  "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
   "counts": {
     "automated": 10,
     "failed": 0,
     "first_failure": null,
     "passed": 10,
     "required_skips": 0,
-    "seconds": 133.85788210004102,
+    "seconds": 114.8911131999921,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T17:04:57+00:00",
+  "date_utc": "2026-12-19T17:30:20+00:00",
   "details": {},
   "dirty": false,
   "git_after": {
-    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+    "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
     "dirty": false
   },
   "git_before": {
-    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+    "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
     "dirty": false
   },
   "ok": true,

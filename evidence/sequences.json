@@ -6,18 +6,18 @@
     "--record"
   ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+  "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
   "counts": {
     "automated": 1012,
     "failed": 0,
     "first_failure": null,
     "passed": 1012,
     "required_skips": 0,
-    "seconds": 46.65894410002511,
+    "seconds": 20.591612300020643,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T16:59:41+00:00",
+  "date_utc": "2026-12-19T17:30:20+00:00",
   "details": {
     "seq01_agreed": 1000,
     "seq01_seeds": 1000,
@@ -31,11 +31,11 @@
   },
   "dirty": false,
   "git_after": {
-    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+    "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
     "dirty": false
   },
   "git_before": {
-    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+    "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
     "dirty": false
   },
   "ok": true,

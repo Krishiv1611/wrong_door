@@ -6,40 +6,40 @@
     "--record"
   ],
   "command": "python -m wrongdoor verify --record",
-  "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+  "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
   "counts": {
-    "automated": 1405,
+    "automated": 1367,
     "failed": 0,
     "first_failure": null,
-    "passed": 1405,
+    "passed": 1367,
     "required_skips": 0,
-    "seconds": 63.62159349990543,
+    "seconds": 63.764274399960414,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-19T16:59:41+00:00",
+  "date_utc": "2026-12-19T17:30:20+00:00",
   "details": {
-    "counted_receipts": 1405,
+    "counted_receipts": 1367,
     "cycle_ms": {
-      "p50": 126.55,
-      "p95": 227.19
+      "p50": 154.45,
+      "p95": 506.49
     },
     "doors": 50,
     "errors": 0,
     "get_ms": {
-      "p50": 76.46,
-      "p95": 144.23
+      "p50": 93.96,
+      "p95": 302.96
     },
     "invariant_problems": [],
     "machine": "Windows AMD64",
     "missed_polls": 0,
-    "p50_ms": 76.46,
-    "p95_ms": 144.23,
-    "polls": 1405,
+    "p50_ms": 93.96,
+    "p95_ms": 302.96,
+    "polls": 1367,
     "publish_to_counted_ms": {
-      "max": 970.07,
-      "p50": 970.07,
-      "p95": 970.07
+      "max": 961.4,
+      "p50": 961.4,
+      "p95": 961.4
     },
     "python": "3.14.0",
     "seconds": 60.0,
@@ -47,11 +47,11 @@
   },
   "dirty": false,
   "git_after": {
-    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+    "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
     "dirty": false
   },
   "git_before": {
-    "commit": "a8208036259afe0d40af16db82836b59e95c8621",
+    "commit": "dce30fc4ca08fc1432053f2c123196d01d954e12",
     "dirty": false
   },
   "ok": true,

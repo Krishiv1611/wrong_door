@@ -4,7 +4,7 @@ Evidence is grouped by how it was produced. Every automated number comes from `e
 
 ## Automated checks
 
-- **Unit, HTTP, format, re-import, review-fix, README, static-site, API-doc, and tamper-chain tests (`evidence/unit.json`, `evidence/api_doc.json`, `evidence/chain.json`, `evidence/roundtrip.json`, `evidence/wording.json`, `evidence/security.json`).** Note: on commit `a820803`, `test_D06_request_fuzz` timed out once at 197.2 s immediately after the 60 s load test (likely Windows loopback socket contention), then passed cleanly on the same clean commit via `python -m wrongdoor verify --full --record --sections security` (10/10 in 133.9 s).
+- **Unit, HTTP, format, re-import, review-fix, README, static-site, API-doc, and tamper-chain tests (`evidence/unit.json`, `evidence/api_doc.json`, `evidence/chain.json`, `evidence/roundtrip.json`, `evidence/wording.json`, `evidence/security.json`).** All 16 sections passed in one single clean run on `dce30fc` (`RESULT: ok`, exit 0; `security` 10/10 in 114.9 s). (On the earlier `a820803` commit, `test_D06_request_fuzz` timed out once at 197.2 s immediately after `load` before passing standalone in 133.9 s.)
 - Planner differential check against an independent brute force (`evidence/differential.json`).
 - Playwright browser suite (`tests/e2e/test_e17.py`: `WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v`), covering plain HTTP volunteer flow, stale previews, serialized sign polling, durable drill milestones, responsive viewports (320/390/420/1024/1366), 200% zoom, 35 doors, focus persistence, and all 64 historical sign lines.
 
@@ -19,11 +19,35 @@ Evidence is grouped by how it was produced. Every automated number comes from `e
 - **Two-branch static replay & checker (`tools/build_pages.py`, `tools/check_trace.py`):** records real HTTP states for both recovery orders (`reconnect_first` and `remove_first`) with zero exported secrets; `tools/check_trace.py` (standard library only, zero Wrong Door imports) verifies internal consistency from `observations` alone (`tests/test_check_trace.py`).
 - **Historical benchmark (`evidence/benchmark.json`, `evidence/history.json`):** real FOSDEM 2025 30 Jan → final schedule changes across the 64 committed expected answers, scoring visible text with strict room, day, time, and outcome parsing across `current_only`, `timetable_by_id`, `title_exact`, and `wrong_door` (17 individual redirects, 29 shared track notices, 18 removed talks).
 
-## CI history
+## CI
 
-- **Run `50503486605` (`efb8a23`, cancelled):** exposed 3 CI-environment/timing defects fixed in `68b35a2` (drill directory outside `tempfile.gettempdir()`, post-hold auto-re-preview clearing `#publish-result`, and `socket.getfqdn()` 35 s stall per server bind on macOS).
-- **Run `50506175060` (`68b35a2`):** all 11 blocking jobs (Ubuntu/Windows/macOS × Python 3.10/3.12/3.14, `verify`, `e2e (chromium)`) plus `e2e (webkit, informational)` passed in 3m15s. `e2e (firefox, informational)` failed during `apt-get update` with HTTP `403 Forbidden` from `packages.microsoft.com` (tests did not execute).
-- Final V3 CI run will be appended here after push.
+- **Date (UTC):** 2026-12-19
+- **Latest passing code commit:** `dce30fc` ([run `50515812145`](https://github.com/Krishiv1611/wrong_door/actions/runs/50515812145), `success`, 3m39s)
+  - `test (ubuntu-latest, 3.10)`: pass
+  - `test (ubuntu-latest, 3.12)`: pass
+  - `test (ubuntu-latest, 3.14)`: pass
+  - `test (windows-latest, 3.10)`: pass
+  - `test (windows-latest, 3.12)`: pass
+  - `test (windows-latest, 3.14)`: pass
+  - `test (macos-latest, 3.10)`: pass
+  - `test (macos-latest, 3.12)`: pass
+  - `test (macos-latest, 3.14)`: pass
+  - `verify`: pass
+  - `e2e (chromium)`: pass (40/40)
+  - `e2e (webkit, informational)`: pass (40/40)
+  - `e2e (firefox, informational)`: fail (38/40; details under **Browsers** below; non-blocking)
+- **Prior CI runs:**
+  - `50503486605` (`efb8a23`, cancelled): exposed 3 defects fixed in `68b35a2` (drill directory outside `tempfile.gettempdir()`, post-hold auto-re-preview clearing `#publish-result`, and `socket.getfqdn()` 35 s stall per server bind on macOS).
+  - `50506175060` (`68b35a2`, `success`, 3m29s): 11/11 blocking jobs + WebKit passed; Firefox failed during `apt-get update` with HTTP `403 Forbidden` from `packages.microsoft.com`.
+  - `50515039876` (`0261ac2`, `failure`, 4m24s): 10/11 blocking jobs + WebKit passed; `test (windows-latest, 3.12)` failed in `wrongdoor/drillscript.py:_restart_check` (`expected closed after fresh post-restart reports`) due to sequential 4-door polling; fixed in `dce30fc` by polling concurrently in `_report_all` (regression test in `tests/test_check_trace.py`).
+
+## Browsers
+
+- **Chromium (`e2e (chromium)`, blocking):** 40/40 pass on CI (`50515812145`) and locally on Windows.
+- **WebKit (`e2e (webkit, informational)`):** 40/40 pass on CI (`50515812145`).
+- **Firefox (`e2e (firefox, informational)`):** 38/40 pass on CI (`50515812145`). Two tests failed (left informational):
+  - `tests.e2e.test_e17.BrowserE17.test_e17`: `AssertionError: Locator expected to have text 'All doors done' Actual value: Not done yet` (line 141, after stopping and restarting the server while `wall-frame` iframes re-poll).
+  - `tests.e2e.test_e17.BrowserE17.test_naive_board_says_closed_too_early`: `AssertionError: Locator expected to contain text 'would call this incident closed now' Actual value: Naive board: open · Wrong Door: open (they agree right now).` (line 715, after opening the `Print sheet` popup).
 
 ## Manual and physical checks (Task E6 — team only)
 
