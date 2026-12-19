@@ -483,6 +483,114 @@ class BrowserE17(unittest.TestCase):
         expect(link).to_be_visible(timeout=5000)
         expect(link).to_have_attribute("href", re.compile(r"^(blob:|/print/)"))
 
+    def test_old_response_never_repaints(self):
+        from wrongdoor import delivery
+        srv = self.start()
+        ev = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        store = __import__("wrongdoor.store", fromlist=["Store"]).Store.open(self.data / "wrongdoor.db")
+        binding, token = delivery.bind_door(store, ev, B)
+        page = self.page
+        page.add_init_script("""
+            window.__cardCalls = 0;
+            const origFetch = window.fetch.bind(window);
+            window.fetch = async (url, opts) => {
+              if (String(url).includes("/card?")) {
+                window.__cardCalls += 1;
+                const n = window.__cardCalls;
+                if (n === 1) {
+                  await new Promise((r) => { window.__releaseFirst = r; });
+                  return new Response(JSON.stringify({
+                    card: { door: "UD2.218A", door_label: "UD2.218A", door_rev: 1, unavailable: [],
+                            here: [{ guid: "g1", title: "OLD TALK", start: "2025-02-01T10:30:00+01:00",
+                                     end: "2025-02-01T11:00:00+01:00", status: "scheduled", is_new: false,
+                                     previously: null }],
+                            grouped: [], redirects: [], more_count: 0 },
+                    epoch: "e1", serve_seq: 1, door_rev: 1, fingerprint: "f1",
+                    event_time: "2025-02-01T10:35:00+01:00",
+                  }), { status: 200, headers: { "Content-Type": "application/json" } });
+                }
+                if (n >= 3) {
+                  await new Promise(() => {});
+                }
+                return new Response(JSON.stringify({
+                  card: { door: "UD2.218A", door_label: "UD2.218A", door_rev: 2, unavailable: [],
+                          here: [{ guid: "g2", title: "NEW TALK", start: "2025-02-01T10:30:00+01:00",
+                                   end: "2025-02-01T11:00:00+01:00", status: "scheduled", is_new: false,
+                                   previously: null }],
+                          grouped: [], redirects: [], more_count: 0 },
+                  epoch: "e1", serve_seq: 2, door_rev: 2, fingerprint: "f2",
+                  event_time: "2025-02-01T10:35:00+01:00",
+                }), { status: 200, headers: { "Content-Type": "application/json" } });
+              }
+              if (String(url).includes("/receipt")) { return new Response(null, { status: 204 }); }
+              return origFetch(url, opts);
+            };
+        """)
+        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        expect(page.locator("#now")).to_contain_text("NEW TALK", timeout=10000)
+        page.evaluate("window.__releaseFirst && window.__releaseFirst()")
+        page.wait_for_timeout(1200)
+        expect(page.locator("#now")).to_contain_text("NEW TALK")
+        expect(page.locator("#meta")).to_contain_text("Update 2")
+
+    def test_first_connect_failure_is_shown(self):
+        from wrongdoor import delivery
+        srv = self.start()
+        ev = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        store = __import__("wrongdoor.store", fromlist=["Store"]).Store.open(self.data / "wrongdoor.db")
+        binding, token = delivery.bind_door(store, ev, B)
+        page = self.page
+        page.route("**/card?*", lambda r: r.abort("failed"))
+        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        expect(page.locator("#stale")).to_contain_text("Can't reach the desk", timeout=5000)
+        page.unroute_all(behavior="ignoreErrors")
+
+    def test_stale_hides_now_next_too(self):
+        from wrongdoor import delivery
+        srv = self.start()
+        ev = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        store = __import__("wrongdoor.store", fromlist=["Store"]).Store.open(self.data / "wrongdoor.db")
+        binding, token = delivery.bind_door(store, ev, B)
+        page = self.page
+        page.route("**/api/policy", lambda r: r.fulfill(
+            status=200, content_type="application/json",
+            body='{"poll_s":0.3,"hide_after_s":0.8,"receipt_window_s":10,"no_contact_s":30}'))
+        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        expect(page.locator("#now")).to_contain_text("Next", timeout=5000)
+        page.route("**/card?*", lambda r: r.abort("failed"))
+        expect(page.locator("#stale")).to_be_visible(timeout=5000)
+        expect(page.locator("#directions")).to_have_text("")
+        expect(page.locator("#now")).to_have_text("")
+        page.unroute_all(behavior="ignoreErrors")
+
+    def test_hidden_page_stops_polling(self):
+        from wrongdoor import delivery
+        srv = self.start()
+        ev = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        store = __import__("wrongdoor.store", fromlist=["Store"]).Store.open(self.data / "wrongdoor.db")
+        binding, token = delivery.bind_door(store, ev, B)
+        page = self.page
+        page.add_init_script("""
+            window.__vis = "visible";
+            Object.defineProperty(document, "visibilityState", { get: () => window.__vis, configurable: true });
+            window.__polls = 0;
+            const orig = window.fetch.bind(window);
+            window.fetch = (url, opts) => {
+              if (String(url).includes("/card?")) { window.__polls += 1; }
+              return orig(url, opts);
+            };
+        """)
+        page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={B}&binding={binding}&token={token}")
+        expect(page.locator("#meta")).to_contain_text("Update 1", timeout=5000)
+        page.evaluate("""() => {
+            window.__vis = "hidden";
+            document.dispatchEvent(new Event("visibilitychange"));
+            window.__polls = 0;
+        }""")
+        page.wait_for_timeout(4500)
+        self.assertEqual(page.evaluate("window.__polls"), 0)
+        page.unroute_all(behavior="ignoreErrors")
+
 
 if __name__ == "__main__":
     unittest.main()

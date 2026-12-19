@@ -3,11 +3,20 @@
 const params = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
 const ev = params.get("event"), door = params.get("door");
 const binding = params.get("binding"), token = params.get("token");
-const POLL_MS = 2000, HIDE_AFTER_MS = 8000;
 
+let policy = null;        // loaded once from /api/policy
 let last = null;          // {card, epoch, serve_seq, door_rev, fingerprint, eventTimeMs, at}
 let lastOkAt = -Infinity; // performance.now() of the last successful poll
-let needFresh = false;    // set when the page becomes visible again
+let needFresh = false;    // set when the page becomes visible again or goes hidden
+let connectFailed = false;
+let nextSeq = 0;
+let newestSeq = 0;
+let inFlight = false;
+let activeAbort = null;
+let pollTimer = null;
+
+const STALE_TEXT = "This sign may be out of date · check the desk";
+const UNREACHABLE_TEXT = "Can't reach the desk · retrying";
 
 const hhmm = (iso) => iso.slice(11, 16);
 const parseMs = (iso) => Date.parse(iso);
@@ -54,14 +63,31 @@ function localHHMM(ms) {
   return new Date(ms + offset * 60000).toISOString().slice(11, 16);
 }
 
+function hideAfterMs() { return (policy ? policy.hide_after_s : 8) * 1000; }
+function pollMs() { return (policy ? policy.poll_s : 2) * 1000; }
+
 function render() {
-  if (!last) return;
+  if (!last) {
+    if (connectFailed) {
+      el("stale").textContent = UNREACHABLE_TEXT;
+      el("stale").hidden = false;
+    }
+    return;
+  }
   const card = last.card;
   el("door").textContent = card.door_label === card.door ? card.door : `${card.door} (${card.door_label})`;
   el("meta").textContent = `Update ${card.door_rev} · ${localHHMM(eventTimeMs())}`;
   const un = el("unavailable");
   un.replaceChildren(...card.unavailable.map(([s, e]) => line(`THIS ROOM IS UNAVAILABLE ${hhmm(s)}–${hhmm(e)}`)));
   un.hidden = card.unavailable.length === 0;
+  const stale = performance.now() - lastOkAt > hideAfterMs() || needFresh;
+  if (stale) {
+    el("now").replaceChildren();
+    el("directions").replaceChildren();
+    el("stale").textContent = STALE_TEXT;
+    el("stale").hidden = false;
+    return;
+  }
   const [nowOn, next] = classify(card, eventTimeMs());
   const nowLines = [];
   for (const [label, x] of [["Now", nowOn], ["Next", next]]) {
@@ -71,45 +97,103 @@ function render() {
   }
   for (const x of card.here.filter((x) => x.status === "held")) nowLines.push(line(`${x.title} · on hold · check the desk`));
   el("now").replaceChildren(...nowLines);
-  const stale = performance.now() - lastOkAt > HIDE_AFTER_MS || needFresh;
-  const dirs = stale ? [] : [
+  const dirs = [
     ...card.grouped.map((g) => line(`The ${g.track} devroom is now in ${g.to_room}${g.same_times ? " · same times" : ""}`)),
     ...card.redirects.map((r) => line(redirectText(r))),
     ...(card.more_count ? [line(`+${card.more_count} more · see the attendee page`)] : []),
   ];
   el("directions").replaceChildren(...dirs);
-  el("stale").hidden = !stale;
+  el("stale").hidden = true;
+}
+
+function fetchWithTimeout(url, opts, timeoutMs, controller) {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("timeout"));
+    }, timeoutMs);
+  });
+  return Promise.race([
+    fetch(url, { ...opts, signal: controller.signal }),
+    timeoutPromise,
+  ]).finally(() => { if (timer !== null) { clearTimeout(timer); } });
+}
+
+function clearPollTimer() {
+  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+}
+
+function scheduleNext() {
+  clearPollTimer();
+  if (document.visibilityState === "hidden") { return; }
+  pollTimer = setTimeout(() => { pollTimer = null; poll(); }, pollMs());
+}
+
+async function ensurePolicy(controller, timeoutMs) {
+  if (policy) { return true; }
+  const res = await fetchWithTimeout("/api/policy", { cache: "no-store" }, timeoutMs, controller);
+  if (!res.ok) { throw new Error(`policy ${res.status}`); }
+  policy = await res.json();
+  return true;
 }
 
 async function poll() {
+  if (document.visibilityState === "hidden" || inFlight) { return; }
+  clearPollTimer();
+  inFlight = true;
+  const seq = ++nextSeq;
+  const controller = new AbortController();
+  activeAbort = controller;
   try {
+    const timeoutMs = pollMs() * 2;
+    await ensurePolicy(controller, timeoutMs);
     const q = new URLSearchParams({ binding, token });
     const base = `/api/doors/${encodeURIComponent(ev)}/${encodeURIComponent(door)}`;
-    const res = await fetch(`${base}/card?${q}`, { cache: "no-store" });
+    const res = await fetchWithTimeout(`${base}/card?${q}`, { cache: "no-store" }, timeoutMs, controller);
     if (!res.ok) throw new Error(`card ${res.status}`);
     const body = await res.json();
+    if (document.visibilityState === "hidden" || controller.signal.aborted || seq < newestSeq) { return; }
+    if (last && body.epoch === last.epoch && body.serve_seq < last.serve_seq) { return; }
+    newestSeq = seq;
     last = { ...body, eventTimeMs: parseMs(body.event_time), at: performance.now() };
     lastOkAt = performance.now();
     needFresh = false;
+    connectFailed = false;
     render();
-    await fetch(`${base}/receipt`, {
+    await fetchWithTimeout(`${base}/receipt`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Door-Token": token },
       body: JSON.stringify({ binding, epoch: body.epoch, serve_seq: body.serve_seq,
                              door_rev: body.door_rev, fingerprint: body.fingerprint }),
-    });
+    }, timeoutMs, controller);
   } catch (err) {
+    if (!last) { connectFailed = true; }
     render();
+  } finally {
+    if (activeAbort === controller) {
+      inFlight = false;
+      activeAbort = null;
+    }
+    scheduleNext();
   }
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") { needFresh = true; render(); poll(); }
+  if (document.visibilityState === "hidden") {
+    clearPollTimer();
+    if (activeAbort) { activeAbort.abort(); activeAbort = null; inFlight = false; }
+    needFresh = true;
+    render();
+  } else if (document.visibilityState === "visible") {
+    needFresh = true;
+    render();
+    poll();
+  }
 });
 
 if (ev && door && binding && token) {
   poll();
-  setInterval(poll, POLL_MS);
   setInterval(render, 1000);
 } else {
   el("door").textContent = "This sign is not paired with a door.";
