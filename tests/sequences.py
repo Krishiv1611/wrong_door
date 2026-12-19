@@ -15,13 +15,13 @@ from tests.oracle import Oracle
 from wrongdoor import delivery
 from wrongdoor.fixtures import load_sample
 from wrongdoor.model import Closure
-from wrongdoor.publish import hold, preview_closure, publish
+from wrongdoor.publish import hold, preview_closure, publish, update_rooms
 from wrongdoor.store import Store, check_invariants
 from wrongdoor.views import card_fingerprint, door_card, door_rev
 
 STEP_KINDS = ("publish", "pause", "resume", "poll", "receipt_now", "receipt_late", "receipt_drop", "receipt_dup",
-              "receipt_reorder", "rebind", "restart", "print", "post", "remove", "wrong_code", "screen_off",
-              "advance_clock")
+              "receipt_reorder", "rebind", "bind_wall", "restart", "print", "post", "post_stale_sheet", "remove",
+              "wrong_code", "screen_off", "hide_sign", "advance_clock", "advance_day")
 
 
 @dataclass(frozen=True)
@@ -46,16 +46,17 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
     sample, now = load_sample()
     ev = store.create_event("simulated-incident", sample, now)
     doors = sorted(sample.rooms)
-    oracle = Oracle({d: sample.rooms[d].has_screen for d in doors}, delivery.reset_epoch())
+    oracle = Oracle({d: sample.rooms[d].has_screen for d in doors}, delivery.reset_epoch(),
+                    event_kind="simulated-incident", day=now.date().isoformat())
     board = naive({d: True for d in doors}) if naive is not None else None
     bindings: Dict[str, str] = {}
     for d in doors:
         bindings[d] = delivery.bind_door(store, ev, d)[0]
-        oracle.on_rebind(d, bindings[d])
+        oracle.on_rebind(d, bindings[d], kind="device")
     mono = 1000.0
     paused: set = set()
     pending: List[Pending] = []
-    tickets: List[Tuple[delivery.SheetTicket, str, int]] = []
+    tickets: List[Tuple[delivery.SheetTicket, str, int, str]] = []
     disagreements: List[str] = []
     problems: List[str] = []
     published = 0
@@ -87,7 +88,7 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
             if res.kind == "ok":
                 published += 1
                 revs = store.revisions(ev)
-                oracle.on_publish({d: door_rev(revs, d, 1) for d in doors})
+                oracle.on_publish({d: door_rev(revs, d, 1, now.date()) for d in doors})
                 if board is not None:
                     board.on_publish({})
         elif kind == "pause":
@@ -96,14 +97,16 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
             paused.discard(rng.choice(sorted(paused)))
         elif kind == "poll":
             revs = store.revisions(ev)
+            today = now.date()
             for d in doors:
                 if d in paused:
                     continue
-                card = door_card(revs, d, 1, now.date())
+                card = door_card(revs, d, 1, today)
                 fp = card_fingerprint(card)
                 mono += 0.05
-                issued = delivery.issue_card(store, ev, d, bindings[d], card, fp, mono)
-                oracle.on_issue(d, bindings[d], issued.epoch, issued.serve_seq, issued.door_rev, mono)
+                issued = delivery.issue_card(store, ev, d, bindings[d], card, fp, mono, day=today)
+                oracle.on_issue(d, bindings[d], issued.epoch, issued.serve_seq, issued.door_rev, mono,
+                                day=today.isoformat())
                 pending.append(Pending(d, {"binding": bindings[d], "epoch": issued.epoch,
                                            "serve_seq": issued.serve_seq, "door_rev": issued.door_rev,
                                            "fingerprint": fp}))
@@ -125,28 +128,59 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
             deliver(pending.pop())
         elif kind == "rebind":
             d = rng.choice(doors)
-            bindings[d] = delivery.bind_door(store, ev, d)[0]
-            oracle.on_rebind(d, bindings[d])
+            bindings[d] = delivery.bind_door(store, ev, d, kind="device")[0]
+            oracle.on_rebind(d, bindings[d], kind="device")
+        elif kind == "bind_wall":
+            d = rng.choice(doors)
+            bound = delivery.bind_door(store, ev, d, kind="wall")
+            if bound is not None:
+                bindings[d] = bound[0]
+                oracle.on_rebind(d, bindings[d], kind="wall")
         elif kind == "restart":
             oracle.on_restart(delivery.reset_epoch())
         elif kind == "print":
             d = rng.choice(doors)
-            rev = door_rev(store.revisions(ev), d, 1)
-            tickets.append((delivery.create_sheet(store, ev, d, rev, mono), d, rev))
+            today = now.date()
+            rev = door_rev(store.revisions(ev), d, 1, today)
+            tickets.append((delivery.create_sheet(store, ev, d, rev, mono, day=today), d, rev, today.isoformat()))
             if board is not None:
                 board.on_print(d)
+        elif kind == "post_stale_sheet":
+            d = rng.choice(doors)
+            yesterday = now.date() - timedelta(days=1)
+            rev = door_rev(store.revisions(ev), d, 1, now.date())
+            tk = delivery.create_sheet(store, ev, d, rev, mono, day=yesterday)
+            delivery.record_sheet_event(store, ev, tk.sheet_id, "posted", "script:vol", f"ps{seed}-{step}",
+                                        tk.check_code)
+            oracle.on_sheet(tk.sheet_id, d, rev, "posted", True, day=yesterday.isoformat())
+            tickets.append((tk, d, rev, yesterday.isoformat()))
         elif kind in ("post", "remove", "wrong_code") and tickets:
-            ticket, d, rev = rng.choice(tickets)
+            ticket, d, rev, sheet_day = rng.choice(tickets)
             action = "removed" if kind == "remove" or (kind == "wrong_code" and rng.random() < 0.5) else "posted"
             code = ticket.check_code if kind != "wrong_code" else "ZZZZ"
             delivery.record_sheet_event(store, ev, ticket.sheet_id, action, "script:vol", f"s{seed}-{step}", code)
-            oracle.on_sheet(ticket.sheet_id, d, rev, action, kind != "wrong_code")
+            oracle.on_sheet(ticket.sheet_id, d, rev, action, kind != "wrong_code", day=sheet_day)
         elif kind == "screen_off":
             d = rng.choice(doors)
             delivery.confirm_screen_off(store, ev, d, "script:vol")
             oracle.on_screen_off(d)
+        elif kind == "hide_sign":
+            d = rng.choice(doors)
+            new_val = not store.head(ev).snapshot.rooms[d].has_screen
+            if update_rooms(store, ev, [{"id": d, "has_screen": new_val}], True, "script:seq").kind == "ok":
+                oracle.on_set_has_screen(d, new_val)
+                revs = store.revisions(ev)
+                oracle.on_publish({r: door_rev(revs, r, 1, now.date()) for r in doors})
+                if board is not None:
+                    board.on_publish({})
         elif kind == "advance_clock":
             mono += rng.choice([1.0, 5.0, 12.0, 35.0])
+        elif kind == "advance_day":
+            now = now + timedelta(days=1)
+            store.set_replay_now(ev, now)
+            oracle.on_day(now.date().isoformat())
+            revs = store.revisions(ev)
+            oracle.on_publish({r: door_rev(revs, r, 1, now.date()) for r in doors})
 
         # Compare the desk's derived state with the oracle's after every step.
         mono += 0.01
@@ -155,6 +189,9 @@ def run_sequence(seed: int, steps: int = 40, naive=None, tally: Optional[Dict[st
             desk, want = state.doors[d].screen.kind, oracle.state(d, mono)
             if desk != want:
                 disagreements.append(f"SEQ01 seed={seed} step={step} ({kind}): {d} oracle={want} desk={desk}")
+            if state.doors[d].covered != oracle.covered(d, mono):
+                disagreements.append(f"SEQ01 seed={seed} step={step} ({kind}): {d} covered "
+                                     f"oracle={oracle.covered(d, mono)} desk={state.doors[d].covered}")
         if state.closed != oracle.closed(mono):
             disagreements.append(f"SEQ01 seed={seed} step={step} ({kind}): closed oracle={oracle.closed(mono)} "
                                  f"desk={state.closed}")

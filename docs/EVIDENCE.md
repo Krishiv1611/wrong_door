@@ -29,7 +29,7 @@ The naive desk is what a simple status board would do, with none of Wrong Door's
 - **printing** a sheet for a door marks that door **done**;
 - the incident is **closed** once every door is updated or done.
 
-It runs on exactly the SEQ01 seeds and steps. We count, per step and door, a **false current** (the board says updated, the oracle says the screen is not current) and, per step, a **false closed** (the board says closed, the oracle says not). Wrong Door's own counts must be 0; the naive desk's are reported as they come out.
+It runs on exactly the SEQ01 seeds and steps. Both denominators are reported explicitly: **160,000 freshness door-steps** (1,000 seeds × 40 steps × 4 doors) and **40,000 four-door closure steps** (1,000 seeds × 40 steps) at `--full`; these are simulated state transitions, not people. We count, per step and door, a **false current** (the board says updated, the oracle says the screen is not current) and, per step, a **false closed** (the board says closed, the oracle says not). Wrong Door's own counts must be 0; the naive desk's are reported as they come out. The naive desk starts with every screen **unknown** (not current).
 
 ## Recorded evidence
 

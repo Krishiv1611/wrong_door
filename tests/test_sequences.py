@@ -55,6 +55,71 @@ class OracleSpecExamples(unittest.TestCase):
         o.on_sheet("S-B-2-01", "B", 2, "removed", True)
         self.assertTrue(o.closed(12.2))
 
+    def test_oracle_fixture_wall_role(self):
+        o = Oracle(DOORS, "e1", event_kind="live")
+        o.on_rebind("A", "a1", kind="wall")
+        o.on_publish({"A": 2})
+        o.on_issue("A", "a1", "e1", 1, 2, 10.0)
+        self.assertTrue(o.on_receipt("A", "a1", "e1", 1, 2, True, 10.1))
+        self.assertFalse(o.covered("A", 10.2))
+        self.assertFalse(o.closed(10.2))
+
+    def test_oracle_fixture_off_plus_current_report(self):
+        o = Oracle(DOORS, "e1")
+        o.on_rebind("B", "b1")
+        o.on_publish({"B": 2})
+        o.on_issue("B", "b1", "e1", 1, 2, 10.0)
+        o.on_receipt("B", "b1", "e1", 1, 2, True, 10.1)
+        o.on_screen_off("B")
+        self.assertFalse(o.covered("B", 10.2))
+        self.assertFalse(o.closed(10.2))
+
+    def test_oracle_fixture_day_rollover(self):
+        o = Oracle(DOORS, "e1", day="2025-02-01")
+        o.on_rebind("B", "b1")
+        o.on_publish({"B": 2})
+        o.on_issue("B", "b1", "e1", 1, 2, 10.0, day="2025-02-01")
+        o.on_receipt("B", "b1", "e1", 1, 2, True, 10.1)
+        self.assertTrue(o.covered("B", 10.2))
+        o.on_day("2025-02-02")
+        self.assertFalse(o.covered("B", 10.2))
+        self.assertEqual(o.state("B", 10.2), "waiting")
+
+    def test_oracle_fixture_late_issue(self):
+        o = Oracle(DOORS, "e1")
+        o.on_rebind("B", "b1")
+        o.on_publish({"B": 2})
+        o.on_issue("B", "b1", "e1", 1, 2, 10.0)
+        o.on_screen_off("B")
+        o.on_receipt("B", "b1", "e1", 1, 2, True, 10.1)
+        self.assertFalse(o.covered("B", 10.2))
+        o.on_issue("B", "b1", "e1", 2, 2, 10.3)
+        o.on_receipt("B", "b1", "e1", 2, 2, True, 10.4)
+        self.assertTrue(o.covered("B", 10.5))
+
+    def test_oracle_fixture_hidden_sign(self):
+        o = Oracle({"A": False, "B": True}, "e1")
+        o.on_rebind("A", "a1")
+        o.on_publish({"A": 2})
+        o.on_issue("A", "a1", "e1", 1, 2, 10.0)
+        o.on_receipt("A", "a1", "e1", 1, 2, True, 10.1)
+        self.assertFalse(o.covered("A", 10.2))
+        o.on_sheet("S-A-2-01", "A", 2, "posted", True)
+        self.assertTrue(o.covered("A", 10.2))
+        # Quiet after 8 s on a live screen
+        o.on_rebind("B", "b1")
+        o.on_issue("B", "b1", "e1", 1, 1, 10.0)
+        o.on_receipt("B", "b1", "e1", 1, 1, True, 10.1)
+        self.assertEqual(o.state("B", 17.9), "current")
+        self.assertEqual(o.state("B", 18.1), "quiet")
+        self.assertEqual(o.state("B", 40.1), "no_contact")
+
+    def test_oracle_fixture_stale_paper(self):
+        o = Oracle(DOORS, "e1", day="2025-02-01")
+        o.on_sheet("S-A-1-01", "A", 1, "posted", True, day="2025-01-31")
+        self.assertIn("S-A-1-01", o.stale())
+        self.assertFalse(o.closed(10.0))
+
 
 class Seq01(unittest.TestCase):
     def check(self, seeds):

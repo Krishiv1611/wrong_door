@@ -12,7 +12,8 @@ from typing import Dict, Iterable, Mapping
 
 class NaiveDesk:
     def __init__(self, doors: Mapping[str, bool], epoch: str = ""):
-        self.updated: Dict[str, bool] = {d: True for d in doors}
+        # Every screen starts unknown until a receipt arrives (not current).
+        self.updated: Dict[str, bool] = {d: False for d in doors}
         self.done: Dict[str, bool] = {d: False for d in doors}
 
     def on_publish(self, door_revs: Mapping[str, int]) -> None:

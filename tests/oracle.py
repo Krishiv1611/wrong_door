@@ -8,53 +8,78 @@ Spec rules restated:
   process, its serve_seq was issued to that binding, its update and fingerprint match what was
   issued, and it arrives within 10 s of issue. A receipt whose serve_seq is lower than one
   already counted for the binding is late and never counts.
-- Status comes from the counted receipt with the highest serve_seq; age is measured from that
-  card's issue time. current = that receipt's update equals the door's update; otherwise behind;
-  no contact once the age passes 30 s. No counted receipt: waiting, or unknown since restart if
-  the door had counted receipts in an earlier process. No binding: unassigned.
+- Status comes from the counted receipt with the highest serve_seq for the current event day
+  (undated legacy receipts require a fresh report); age is measured from that card's issue
+  time. current = update matches and age <= 8 s; quiet = update matches and 8 s < age <= 30 s;
+  otherwise behind; no contact once the age passes 30 s. No counted receipt for today:
+  waiting, or unknown since restart if the door had counted receipts in an earlier process.
+  No binding: unassigned.
+- Wall bindings are trusted only in rehearsal/teaching events ("simulated-incident", "teaching").
 - A sheet is up after a valid "posted" and down after a valid "removed"; a wrong code changes
-  nothing. A sheet up for an older update of its door is stale.
-- A screen confirmed covered/off stays so until the door's next counted receipt.
-- A door is covered when its screen is current, or a current sheet is up and the screen is
-  confirmed off (or the room has no screen). The incident is closed when every door whose
-  update moved past the baseline is covered and no stale sheet is up anywhere.
+  nothing. A sheet up for an older update of its door or another day is stale.
+- A screen confirmed covered/off stays so until a counted receipt arrives for a card issued
+  AFTER the off confirmation.
+- display = has_screen AND trusted_source AND NOT screen_off AND status == "current".
+- paper_ok = current_sheet AND (screen_off OR NOT has_screen).
+- covered = display OR paper_ok.
+- The incident is closed when every door whose update moved past the baseline is covered and
+  no stale sheet is up anywhere.
 """
 from __future__ import annotations
 
 from typing import Dict, Mapping, Optional, Set, Tuple
 
+HIDE_AFTER = 8.0
 RECEIPT_WINDOW = 10.0
 NO_CONTACT = 30.0
 BASELINE = 1
+WALL_KINDS = ("simulated-incident", "teaching")
 
 
 class Oracle:
-    def __init__(self, doors: Mapping[str, bool], epoch: str):
+    def __init__(self, doors: Mapping[str, bool], epoch: str, event_kind: str = "simulated-incident",
+                 day: str = "2025-02-01"):
         self.has_screen: Dict[str, bool] = dict(doors)
+        self.event_kind = event_kind
+        self.day = day
         self.door_rev: Dict[str, int] = {d: BASELINE for d in doors}
         self.epoch = epoch
         self.binding: Dict[str, Optional[str]] = {d: None for d in doors}
-        self.issued: Dict[Tuple[str, str, int], Tuple[str, int, float]] = {}
-        self.best_seq: Dict[Tuple[str, str], int] = {}          # (binding, epoch) -> highest counted serve_seq
-        self.latest: Dict[Tuple[str, str], Tuple[int, float]] = {}  # (binding, epoch) -> (update, issued at)
+        self.binding_kind: Dict[str, Optional[str]] = {d: None for d in doors}
+        self._seq = 0
+        # (binding, epoch, serve_seq) -> (door, door_rev, issued_mono, day, issued_seq)
+        self.issued: Dict[Tuple[str, str, int], Tuple[str, int, float, Optional[str], int]] = {}
+        self.best_seq: Dict[Tuple[str, str], int] = {}
+        # (binding, epoch, day) -> (serve_seq, door_rev, issued_mono)
+        self.latest_by_day: Dict[Tuple[str, str, str], Tuple[int, int, float]] = {}
         self.counted_epochs: Dict[str, Set[str]] = {d: set() for d in doors}
-        self.sheets: Dict[str, Tuple[str, int]] = {}
+        self.sheets: Dict[str, Tuple[str, int, Optional[str]]] = {}
         self.up: Set[str] = set()
-        self.screen_off: Set[str] = set()
+        self.off_seq: Dict[str, int] = {}
 
     # ---------------------------------------------------------------- events
 
     def on_publish(self, door_revs: Mapping[str, int]) -> None:
         self.door_rev.update(door_revs)
 
-    def on_rebind(self, door: str, binding: str) -> None:
+    def on_set_has_screen(self, door: str, has_screen: bool) -> None:
+        self.has_screen[door] = has_screen
+
+    def on_day(self, day: str) -> None:
+        self.day = day
+
+    def on_rebind(self, door: str, binding: str, kind: str = "device") -> None:
         self.binding[door] = binding
+        self.binding_kind[door] = kind
 
     def on_restart(self, epoch: str) -> None:
         self.epoch = epoch
 
-    def on_issue(self, door: str, binding: str, epoch: str, serve_seq: int, door_rev: int, mono: float) -> None:
-        self.issued[(binding, epoch, serve_seq)] = (door, door_rev, mono)
+    def on_issue(self, door: str, binding: str, epoch: str, serve_seq: int, door_rev: int, mono: float,
+                 day: Optional[str] = "__default__") -> None:
+        self._seq += 1
+        card_day = self.day if day == "__default__" else day
+        self.issued[(binding, epoch, serve_seq)] = (door, door_rev, mono, card_day, self._seq)
 
     def on_receipt(self, door: str, binding: Optional[str], epoch: str, serve_seq: int, door_rev: int,
                    fingerprint_ok: bool, mono: float) -> bool:
@@ -69,15 +94,22 @@ class Oracle:
         key = (binding, epoch)
         if serve_seq < self.best_seq.get(key, 0):
             return False
-        if serve_seq >= self.best_seq.get(key, 0):
-            self.best_seq[key] = serve_seq
-            self.latest[key] = (door_rev, card[2])
+        self.best_seq[key] = serve_seq
+        card_day, issued_seq = card[3], card[4]
+        if card_day is not None:
+            dk = (binding, epoch, card_day)
+            prev = self.latest_by_day.get(dk)
+            if prev is None or serve_seq >= prev[0]:
+                self.latest_by_day[dk] = (serve_seq, door_rev, card[2])
         self.counted_epochs[door].add(epoch)
-        self.screen_off.discard(door)
+        if door in self.off_seq and issued_seq > self.off_seq[door]:
+            del self.off_seq[door]
         return True
 
-    def on_sheet(self, sheet_id: str, door: str, door_rev: int, action: str, code_ok: bool) -> None:
-        self.sheets.setdefault(sheet_id, (door, door_rev))
+    def on_sheet(self, sheet_id: str, door: str, door_rev: int, action: str, code_ok: bool,
+                 day: Optional[str] = "__default__") -> None:
+        sheet_day = self.day if day == "__default__" else day
+        self.sheets.setdefault(sheet_id, (door, door_rev, sheet_day))
         if not code_ok:
             return
         if action == "posted":
@@ -86,7 +118,8 @@ class Oracle:
             self.up.discard(sheet_id)
 
     def on_screen_off(self, door: str) -> None:
-        self.screen_off.add(door)
+        self._seq += 1
+        self.off_seq[door] = self._seq
 
     # ---------------------------------------------------------------- derived
 
@@ -94,22 +127,38 @@ class Oracle:
         binding = self.binding.get(door)
         if binding is None:
             return "unassigned"
-        latest = self.latest.get((binding, self.epoch))
+        latest = self.latest_by_day.get((binding, self.epoch, self.day))
         if latest is None:
             earlier = self.counted_epochs[door] - {self.epoch}
             return "unknown_since_restart" if earlier else "waiting"
-        update, issued_at = latest
-        if mono - issued_at > NO_CONTACT:
+        _, update, issued_at = latest
+        age = mono - issued_at
+        if age > NO_CONTACT:
             return "no_contact"
-        return "current" if update == self.door_rev[door] else "behind"
+        if update == self.door_rev[door]:
+            return "quiet" if age > HIDE_AFTER else "current"
+        return "behind"
 
     def stale(self) -> Set[str]:
-        return {s for s in self.up if self.sheets[s][1] < self.door_rev[self.sheets[s][0]]}
+        out: Set[str] = set()
+        for s in self.up:
+            d, rev, sheet_day = self.sheets[s]
+            if rev < self.door_rev[d] or (sheet_day is not None and sheet_day != self.day):
+                out.add(s)
+        return out
 
     def covered(self, door: str, mono: float) -> bool:
-        current_sheet = any(self.sheets[s] == (door, self.door_rev[door]) for s in self.up)
-        screen_ok = self.has_screen[door] and self.state(door, mono) == "current"
-        return screen_ok or (current_sheet and (door in self.screen_off or not self.has_screen[door]))
+        bkind = self.binding_kind.get(door)
+        trusted = bkind == "device" or (bkind == "wall" and self.event_kind in WALL_KINDS)
+        off = door in self.off_seq
+        display = self.has_screen[door] and trusted and not off and self.state(door, mono) == "current"
+        current_sheet = any(
+            self.sheets[s][0] == door and self.sheets[s][1] == self.door_rev[door]
+            and (self.sheets[s][2] is None or self.sheets[s][2] == self.day)
+            for s in self.up
+        )
+        paper_ok = current_sheet and (off or not self.has_screen[door])
+        return display or paper_ok
 
     def closed(self, mono: float) -> bool:
         affected = [d for d, rev in self.door_rev.items() if rev > BASELINE]
