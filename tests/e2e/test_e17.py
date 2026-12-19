@@ -476,7 +476,7 @@ class BrowserE17(unittest.TestCase):
         expect(page.locator("#event-name")).to_have_text("Campus Fest", timeout=10000)
         events = srv.call("GET", "/api/events", operator=True)[1]["events"]
         ev_id = next(e["id"] for e in events if e["name"] == "Campus Fest")
-        self.assertEqual(page.locator("#event-switch").input_value(), ev_id)
+        expect(page.locator("#event-switch")).to_have_value(ev_id, timeout=5000)  # waits: heading can lead
 
     def test_publish_retry_after_lost_response(self):
         crashing = self.start(fault="after_commit_before_response")
@@ -630,6 +630,69 @@ class BrowserE17(unittest.TestCase):
             self.assertLessEqual(sw, width, f"horizontal overflow at {width}x{height}: {sw} > {width}")
             expect(page.locator("#lose-open")).to_be_in_viewport()
             expect(page.locator("#drill-title")).to_be_in_viewport()
+
+    def test_narrow_rows_never_split_words(self):
+        """At phone width every word in the door rows stays on one line (no "UA2.2 20", "Icebe rg")."""
+        srv = self.start()
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_be_visible(timeout=15000)
+        split = page.evaluate("""() => {
+            const bad = [];
+            const walker = document.createTreeWalker(document.getElementById("doors"), NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                const re = /\\S+/g; let m;
+                while ((m = re.exec(n.data))) {
+                    const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+                    const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+                    if (tops.size > 1) bad.push(m[0]);
+                }
+            }
+            return bad;
+        }""")
+        self.assertEqual(split, [])
+
+    def test_screen_column_speaks_plainly(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
+        text = self.row(B).inner_text()
+        self.assertNotIn("req ", text)
+        self.assertNotIn("rep ", text)
+        self.assertIn("update 1", text)
+
+    def test_drill_says_where_the_wall_is(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(page.locator("#drill-steps li")).to_have_count(8, timeout=15000)
+        steps = page.locator("#drill-steps").evaluate("(el) => el.textContent")
+        pause = next(line for line in steps.split("Pause")[1:2])
+        self.assertIn("Tools", "Pause" + pause, steps)
+
+    def test_unknown_seats_send_the_operator_to_the_seat_field(self):
+        srv = self.start()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        expect(self.row(B)).to_be_visible(timeout=15000)
+        page.locator("#tools").evaluate("(d) => { d.open = true; }")
+        page.locator("#rooms-open").click()
+        page.get_by_label("Seats in UD2.218A").fill("")
+        page.get_by_role("button", name="Save rooms and settings").click()
+        if page.locator("#rooms-confirm-wrap").is_visible():
+            page.locator("#rooms-confirm").check()
+            page.get_by_role("button", name="Save rooms and settings").click()
+        page.locator("#lose-open").click()
+        page.locator("#lose-room").select_option("UD2.120")
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-kind")).to_have_text("Enter missing seats", timeout=10000)
+        expect(page.locator("#seats-rooms")).to_have_text("UD2.218A")
+        page.get_by_role("button", name="Enter seats now").click()
+        focused = page.evaluate("document.activeElement && document.activeElement.getAttribute('aria-label')")
+        self.assertEqual(focused, "Seats in UD2.218A")
 
     def test_e17_with_lose_a_room(self):
         srv = self.start()

@@ -37,7 +37,7 @@ class RepairUnitTests(unittest.TestCase):
         s = scenario({GO: 340}, rooms=[Room(B, B, None)])
         out = repair(s, [close(A)], t("10:20"))
         self.assertEqual(out.kind, "needs_seats", out)
-        self.assertIn(B, out.needs_decision)
+        self.assertIn(B, out.needs_seats_rooms)
         self.assertIn("Enter seats for", " ".join(out.explanation))
 
     def test_unknown_demand_is_needs_seats(self):
@@ -47,7 +47,7 @@ class RepairUnitTests(unittest.TestCase):
         s = replace(s, sessions={**s.sessions, GO: replace(s.sessions[GO], demand=None, demand_kind=None)})
         out = repair(s, [close(A)], t("10:20"))
         self.assertEqual(out.kind, "needs_seats", out)
-        self.assertIn(A, out.needs_decision)
+        self.assertIn(A, out.needs_seats_rooms)
         self.assertIn("Enter seats for", " ".join(out.explanation))
 
     def test_293_340_364_with_all_numbers_known(self):

@@ -164,6 +164,8 @@ function ensureDoorRow(door) {
   paper.className = "paper";
   const covered = document.createElement("td");
   const act = document.createElement("td");
+  // Labels for the stacked phone layout, where the column headings are hidden.
+  here.dataset.label = "Here"; screen.dataset.label = "Screen"; paper.dataset.label = "Sheet"; covered.dataset.label = "Door";
   act.className = "row-actions";
   const printBtn = document.createElement("button");
   printBtn.type = "button";
@@ -333,7 +335,11 @@ function renderState() {
       entry.screen.textContent = "No screen (paper only)";
     } else {
       const [cls, words] = screenWords(d.screen);
-      let txt = `${words} · req ${d.required_rev} / rep ${d.reported_rev ?? "—"}`;
+      // Plain words for which update the door needs and which one its screen last showed.
+      let txt = d.reported_rev === null || d.reported_rev === undefined
+        ? `${words} · needs update ${d.required_rev}`
+        : (d.reported_rev === d.required_rev ? `${words} · update ${d.required_rev}`
+          : `${words} · needs update ${d.required_rev}, showing ${d.reported_rev}`);
       if (d.screen.age_s !== null && d.screen.age_s !== undefined && d.screen.kind !== "quiet") {
         txt += ` · ${Math.max(0, Math.round(d.screen.age_s))}s`;
       }
@@ -477,7 +483,29 @@ function renderPreview(p, diffHash = null) {
   syncPublishButton();
 }
 
+// "needs_seats": missing data, not a proof. Send the operator straight to the seat fields that block the plan.
+function renderSeatsNeeded(o) {
+  const rooms = o.kind === "needs_seats" ? (o.needs_seats_rooms || []) : [];
+  $("seats-needed").hidden = rooms.length === 0;
+  $("seats-rooms").textContent = rooms.join(", ");
+  $("seats-go").dataset.rooms = rooms.join("\n");
+}
+
+$("seats-go").addEventListener("click", () => {
+  const rooms = ($("seats-go").dataset.rooms || "").split("\n").filter(Boolean);
+  $("tools").open = true;
+  if ($("rooms-form").hidden) $("rooms-open").click();
+  let first = null;
+  for (const tr of document.querySelectorAll("#rooms-body tr")) {
+    const missing = rooms.includes(tr.dataset.room);
+    tr.classList.toggle("needs-seats", missing);
+    if (missing && !first) first = tr.querySelector("[name=seats]");
+  }
+  if (first) { first.scrollIntoView({ block: "center" }); first.focus(); }
+});
+
 function renderDecision(o) {
+  renderSeatsNeeded(o);
   $("decision").hidden = o.kind !== "needs_decision";
   $("decision-talks").replaceChildren(...(o.needs_decision || []).map((guid) => {
     const s = state.sessions.find((x) => x.guid === guid);

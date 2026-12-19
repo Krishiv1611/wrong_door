@@ -15,13 +15,13 @@ DRILL_EVENT_KINDS = ("simulated-incident", "teaching")
 
 STEPS: Tuple[Tuple[str, str], ...] = (
     ("preview", f"Lose {DRILL_A} for 10:30-11:00 and preview the fix"),
-    ("pause", f"Pause the {DRILL_B} tile on the wall"),
+    ("pause", f"Pause the {DRILL_B} tile on the wall (Tools > Open door wall)"),
     ("publish", "Publish the fix"),
     ("print", f"Print {DRILL_B}'s sheet (its 4-letter check code is on the print view)"),
     ("second_change", f"Reopen {DRILL_A} and lose {DRILL_B}, in one update"),
-    ("post_old_sheet", "Report the old sheet up (volunteer view, with its code) before resuming"),
+    ("post_old_sheet", "Report the old sheet up (Tools > Open volunteer view, with its code) before resuming"),
     ("resume", f"Resume the {DRILL_B} tile"),
-    ("remove_old_sheet", "Report the old sheet taken down (volunteer view, with its code)"),
+    ("remove_old_sheet", "Report the old sheet taken down (Tools > Open volunteer view, with its code)"),
 )
 STEP_KEYS = tuple(k for k, _ in STEPS)
 

@@ -48,7 +48,8 @@ class RepairOutcome:
     tie_break_checked: bool
     searched_to_k: int
     explanation: Tuple[str, ...]
-    needs_decision: Tuple[str, ...]
+    needs_decision: Tuple[str, ...]  # talk GUIDs a person must decide about (never room IDs)
+    needs_seats_rooms: Tuple[str, ...] = ()  # rooms whose seat count the desk must enter ("needs_seats")
 
 
 class _Interrupted(Exception):
@@ -206,7 +207,7 @@ def _repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min:
                 rooms_txt = ", ".join(missing)
                 msg = (f"Enter seats for {rooms_txt} (and/or a seat need for {p.live[g].title}) "
                        "— the planner can't rule them in or out.")
-                return RepairOutcome("needs_seats", (), False, 0, (msg,), tuple(missing))
+                return RepairOutcome("needs_seats", (), False, 0, (msg,), (), tuple(missing))
             return RepairOutcome("impossible", (), False, 0, tuple(_no_room_reason(p, g)), ())
 
     # 3. Iterative deepening.
@@ -237,7 +238,7 @@ def _repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min:
         if missing:
             rooms_txt = ", ".join(missing)
             msg = f"Enter seats for {rooms_txt} — the planner can't rule them in or out."
-            return RepairOutcome("needs_seats", (), False, max_moves, (msg,), tuple(missing))
+            return RepairOutcome("needs_seats", (), False, max_moves, (msg,), (), tuple(missing))
         return RepairOutcome("impossible", (), False, max_moves, tuple(_exhausted_reasons(p, displaced)), ())
     return RepairOutcome("no_plan_within_k", (), False, max_moves,
                          (f"No plan moves {max_moves} or fewer talks. Larger plans were not searched.",), ())

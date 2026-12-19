@@ -13,7 +13,7 @@ from tests.test_formats import TITLES
 from wrongdoor.fixtures import load_sample
 from wrongdoor.publish import preview_closure, publish
 from wrongdoor.store import Store
-from wrongdoor.views import render_static_site
+from wrongdoor.views import _slug, render_static_site
 
 
 class StaticSiteTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class StaticSiteTests(unittest.TestCase):
     def test_A01(self):
         out, files = self.render()
         self.assertTrue((out / "index.html").exists())
-        room_b = (out / "rooms" / "UD2.218A.html").read_text(encoding="utf-8")
+        room_b = (out / "rooms" / f"{_slug('UD2.218A')}.html").read_text(encoding="utf-8")  # exact case (Linux)
         self.assertIn("Looking for The state of Go? Go to UD2.120 · 10:30", html.unescape(room_b))
         self.assertIn("Spegel? Go to UB5.132 · 10:30", html.unescape(room_b))
         for f in files:

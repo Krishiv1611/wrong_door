@@ -252,5 +252,18 @@ tr.selected-door { background: #edf4ff; }
   .tools { margin: 0 0.65rem 0.65rem; }
   .happening { font-size: 1.15rem; }
   .desk-aside { order: 2; }
-  table.doors th, table.doors td { padding: 0.35rem; font-size: 0.88rem; overflow-wrap: anywhere; }
+  table.doors th, table.doors td { padding: 0.35rem; font-size: 0.88rem; overflow-wrap: break-word; }
 }
+
+/* Phones: each door becomes a card, so words never break mid-word in narrow columns. */
+@media (max-width: 600px) {
+  table.doors thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.doors, table.doors tbody, table.doors tr, table.doors th, table.doors td { display: block; width: auto; }
+  table.doors tr { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 0.6rem; padding: 0.4rem 0.55rem; }
+  table.doors th, table.doors td { padding: 0.15rem 0; font-size: 0.95rem; overflow-wrap: normal; word-break: normal; }
+  table.doors td[data-label]::before { content: attr(data-label) ": "; font-weight: 600; }
+  table.doors td.row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; padding-top: 0.35rem; }
+}
+
+/* A room whose missing seat count blocks a plan (needs_seats). Text in the panel says which; colour only helps. */
+#rooms-body tr.needs-seats { outline: 3px solid #ffdc52; outline-offset: -3px; }
