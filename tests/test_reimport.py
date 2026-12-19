@@ -147,6 +147,65 @@ class ReimportTests(unittest.TestCase):
         self.assertEqual(res.kind, "rejected")
         self.assertEqual(self.store.head(self.event).number, 1)
 
+    def test_upstream_removal_then_return(self):
+        dropped = FRAB.replace(
+            '    <room name="UB5.132">\n      <event guid="g-iceberg" id="3">'
+            '<date>2025-02-01T11:00:00+01:00</date><start>11:00</start>\n        <duration>01:00</duration>'
+            '<room>UB5.132</room><title>Iceberg</title></event>\n    </room>\n',
+            "",
+        ).encode()
+        p1, _ = preview_reimport(self.store, self.event, dropped, "frab", self.now)
+        self.assertEqual(p1.draft.sessions["g-iceberg"].status, "removed")
+        self.assertEqual(publish(self.store, self.event, p1.id, "u1", "d1", "desk", self.now,
+                                 ack_diff_hash=p1.diff_hash).kind, "ok")
+        p2, _ = preview_reimport(self.store, self.event, FRAB.encode(), "frab", self.now)
+        self.assertEqual(p2.draft.sessions["g-iceberg"].status, "scheduled")
+
+    def test_hold_and_demand_survive(self):
+        from wrongdoor.publish import ManualChange, hold, preview_manual
+
+        self.assertEqual(hold(self.store, self.event, "g-go", "desk", "h1", self.now).kind, "ok")
+        # Give g-spegel an explicit demand via a manual add? Or direct update on revision via store.
+        head = self.store.head(self.event)
+        from dataclasses import replace
+        s_dem = replace(head.snapshot, sessions={
+            **head.snapshot.sessions,
+            "g-spegel": replace(head.snapshot.sessions["g-spegel"], demand=123, demand_kind="given"),
+        })
+        with self.store.transaction() as conn:
+            self.store.append_revision(conn, self.event, s_dem, head.closures, head.number, "manual",
+                                       "set demand", "desk", "dm1", "dm1")
+        _ = (ManualChange, preview_manual)
+        renamed = FRAB.replace("<title>Iceberg</title>", "<title>Iceberg v2</title>").encode()
+        p, _ = preview_reimport(self.store, self.event, renamed, "frab", self.now)
+        self.assertEqual(p.draft.sessions["g-go"].status, "held")
+        self.assertEqual(p.draft.sessions["g-spegel"].demand, 123)
+        self.assertEqual(publish(self.store, self.event, p.id, "f1", "df1", "desk", self.now,
+                                 ack_diff_hash=p.diff_hash).kind, "ok")
+        p2, _ = preview_reimport(self.store, self.event, renamed, "frab", self.now)
+        self.assertEqual(p2.draft.sessions["g-go"].status, "held")
+        self.assertEqual(p2.draft.sessions["g-spegel"].demand, 123)
+
+    def test_addition_guid_collision(self):
+        from wrongdoor.model import Session
+        from wrongdoor.publish import ManualChange, preview_manual
+
+        added = Session("added-1", "Desk talk", "UB5.132", self.now.replace(hour=13, minute=0),
+                        self.now.replace(hour=13, minute=30))
+        p = preview_manual(self.store, self.event, [ManualChange("add", None, None, None, None, added, None, True)],
+                           self.now)
+        self.assertEqual(publish(self.store, self.event, p.id, "add1", "d", "desk", self.now).kind, "ok")
+        collided = FRAB.replace(
+            "</day>",
+            '  <room name="UB5.132"><event guid="added-1" id="99"><date>2025-02-01T13:00:00+01:00</date>'
+            '<start>13:00</start><duration>00:30</duration><room>UB5.132</room>'
+            '<title>File talk</title></event></room>\n  </day>',
+        ).encode()
+        q, _ = preview_reimport(self.store, self.event, collided, "frab", self.now)
+        self.assertEqual(q.draft.sessions["added-1"].title, "File talk")
+        self.assertTrue(any("check:" in line.lower() and "file talk" in line.lower()
+                            for line in q.outcome.explanation), q.outcome.explanation)
+
 
 class ReimportHttpTests(unittest.TestCase):
     def test_reimport_route_then_publish(self):

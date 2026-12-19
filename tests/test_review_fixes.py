@@ -278,6 +278,33 @@ class I4ReimportKeepsDeskDecisionsTests(unittest.TestCase):
             self.assertIn("Spegel", text)
             self.assertIn("Lightning talks", text)
 
+    def test_decisions_survive_two_imports_and_restart(self):
+        from tests.test_formats import FRAB
+        from wrongdoor.formats import parse_frab
+        from wrongdoor.publish import ManualChange, preview_manual, preview_reimport, publish
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wd.db"
+            store = Store.open(path, durable=False)
+            first = parse_frab(FRAB.encode()).schedule
+            when = first.sessions["g-go"].start.replace(hour=9)
+            ev = store.create_event("rehearsal", first, when)
+            added = Session("added-1", "Lightning talks", "UB5.132", when.replace(hour=13, minute=0),
+                            when.replace(hour=13, minute=30))
+            p = preview_manual(store, ev, [ManualChange("cancel", "g-spegel", None, None, None, None, None),
+                                           ManualChange("add", None, None, None, None, added, None, True)], when)
+            self.assertEqual(publish(store, ev, p.id, "m", "d", "desk", when).kind, "ok")
+            file1 = FRAB.replace("<title>Iceberg</title>", "<title>Iceberg v2</title>").encode()
+            q, _ = preview_reimport(store, ev, file1, "frab", when)
+            self.assertEqual(publish(store, ev, q.id, "file1", "d1", "desk", when,
+                                     ack_diff_hash=q.diff_hash).kind, "ok")
+            self.assertIsNotNone(store.head(ev).file_digest)
+            store.close()
+            store = Store.open(path, durable=False)
+            again, _ = preview_reimport(store, ev, file1, "frab", when)
+            self.assertEqual(again.draft.sessions["g-spegel"].status, "removed")
+            self.assertEqual(again.draft.sessions["added-1"].status, "scheduled")
+            self.assertEqual(again.outcome.kind, "unchanged")
+
 
 class I6HoldReleaseTests(unittest.TestCase):
     """I6 / E09: hold, restart, then release; directions stay withdrawn until a valid release."""

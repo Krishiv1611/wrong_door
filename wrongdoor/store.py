@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS revisions (
     event_id TEXT NOT NULL, number INTEGER NOT NULL, parent INTEGER,
     snapshot TEXT NOT NULL, closures TEXT NOT NULL, source TEXT NOT NULL,
     reason TEXT NOT NULL, actor TEXT NOT NULL, published_at TEXT NOT NULL,
-    idem_key TEXT, request_digest TEXT,
+    idem_key TEXT, request_digest TEXT, file_digest TEXT, desk_kept TEXT,
     chain_seq INTEGER NOT NULL, prev_hash TEXT NOT NULL, row_hash TEXT NOT NULL,
     PRIMARY KEY (event_id, number)
 );
@@ -112,6 +112,8 @@ _ADDED_COLUMNS = (
     ("sheets", "day", "TEXT"),
     ("issued_cards", "issued_chain_seq", "INTEGER"),
     ("issued_cards", "day", "TEXT"),
+    ("revisions", "file_digest", "TEXT"),
+    ("revisions", "desk_kept", "TEXT"),
 )
 _ADDED_INDEXES = (
     "CREATE INDEX IF NOT EXISTS receipts_binding ON receipts(binding_id, epoch, verdict, serve_seq)",
@@ -132,15 +134,20 @@ class Revision:
     published_at: str
     idem_key: Optional[str]
     request_digest: Optional[str]
+    file_digest: Optional[str] = None
+    desk_kept: Optional[str] = None
 
 
 def _row_to_revision(row: sqlite3.Row) -> Revision:
+    keys = row.keys()
     return Revision(
         event_id=row["event_id"], number=row["number"],
         snapshot=schedule_from_dict(json.loads(row["snapshot"])),
         closures=closures_from_list(json.loads(row["closures"])),
         parent=row["parent"], source=row["source"], reason=row["reason"], actor=row["actor"],
         published_at=row["published_at"], idem_key=row["idem_key"], request_digest=row["request_digest"],
+        file_digest=row["file_digest"] if "file_digest" in keys else None,
+        desk_kept=row["desk_kept"] if "desk_kept" in keys else None,
     )
 
 
@@ -303,7 +310,8 @@ class Store:
 
     def append_revision(self, conn: sqlite3.Connection, event_id: str, snapshot: Schedule,
                         closures: Sequence[Closure], parent: Optional[int], source: str, reason: str,
-                        actor: str, idem_key: Optional[str], request_digest: Optional[str]) -> Revision:
+                        actor: str, idem_key: Optional[str], request_digest: Optional[str],
+                        file_digest: Optional[str] = None, desk_kept: Optional[str] = None) -> Revision:
         number = conn.execute("SELECT head FROM events WHERE id=?", (event_id,)).fetchone()["head"] + 1
         row = {
             "event_id": event_id, "number": number, "parent": parent,
@@ -312,11 +320,15 @@ class Store:
             "source": source, "reason": reason, "actor": actor, "published_at": utc_now(),
             "idem_key": idem_key, "request_digest": request_digest,
         }
+        if file_digest is not None:
+            row["file_digest"] = file_digest
+        if desk_kept is not None:
+            row["desk_kept"] = desk_kept
         self.chain_append(conn, event_id, "revisions", row)
         conn.execute("UPDATE events SET head=? WHERE id=?", (number, event_id))
         self.fault("before_commit")
         return Revision(event_id, number, snapshot, tuple(closures), parent, source, reason, actor,
-                        row["published_at"], idem_key, request_digest)
+                        row["published_at"], idem_key, request_digest, file_digest, desk_kept)
 
     def head(self, event_id: str, conn: Optional[sqlite3.Connection] = None) -> Revision:
         def query(c: sqlite3.Connection) -> Revision:
@@ -498,7 +510,11 @@ def verify_chain(store: Store, event_id: str) -> Optional[ChainBreak]:
         row_id = row.get("id", row.get("number"))
         if row["prev_hash"] != prev:
             return ChainBreak(table, row_id, "broken_link")
-        body = {k: v for k, v in row.items() if k not in ("id", "chain_seq", "prev_hash", "row_hash")}
+        body = {
+            k: v for k, v in row.items()
+            if k not in ("id", "chain_seq", "prev_hash", "row_hash")
+            and not (table == "revisions" and k in ("file_digest", "desk_kept") and v is None)
+        }
         if hashlib.sha256((prev + canonical_json(body)).encode("utf-8")).hexdigest() != row["row_hash"]:
             return ChainBreak(table, row_id, "hash_mismatch")
         prev = row["row_hash"]

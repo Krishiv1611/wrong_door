@@ -29,11 +29,57 @@ from wrongdoor.schedule import (
     validate,
     schedule_to_dict,
 )
-from wrongdoor.store import Store, utc_now
+from wrongdoor.store import Revision, Store, utc_now
 
 RESULT_KINDS = ("ok", "duplicate", "conflict", "expired", "rejected", "not_saved")
 PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore", "manual")
 MANUAL_KINDS = ("move", "swap", "retime", "cancel", "add")
+KNOWN_SOURCES = ("create", "reimport", "manual", "repair", "restore", "hold", "release", "rooms", "settings")
+
+
+@dataclass(frozen=True)
+class DeskDecisions:
+    cancelled: FrozenSet[str]
+    added: FrozenSet[str]
+    ambiguous: FrozenSet[str]
+
+
+def desk_decisions(revs: Sequence[Revision]) -> DeskDecisions:
+    """Derive desk cancellations and additions from manual revisions across any number of file imports (B2)."""
+    by_num = {r.number: r for r in revs}
+    cancelled: set[str] = set()
+    added: set[str] = set()
+    ambiguous: set[str] = set()
+    for rev in revs:
+        is_file = rev.source in ("create", "reimport") or rev.reason.endswith("Newer version of the schedule.")
+        if rev.source == "manual" and rev.parent in by_num:
+            before = by_num[rev.parent].snapshot.sessions
+            after = rev.snapshot.sessions
+            for g in set(before) | set(after):
+                b, a = before.get(g), after.get(g)
+                if b is None and a is not None and a.status != "removed":
+                    added.add(g)
+                    cancelled.discard(g)
+                elif b is not None and a is not None:
+                    if b.status != "removed" and a.status == "removed":
+                        cancelled.add(g)
+                        added.discard(g)
+                    elif b.status == "removed" and a.status != "removed":
+                        cancelled.discard(g)
+        elif is_file:
+            kept_set = set(json.loads(rev.desk_kept)) if rev.desk_kept else set()
+            for g, x in rev.snapshot.sessions.items():
+                if g in added and x.status != "removed" and g not in kept_set:
+                    added.discard(g)
+                    ambiguous.add(g)
+        elif rev.source not in KNOWN_SOURCES and rev.parent in by_num:
+            before = by_num[rev.parent].snapshot.sessions
+            after = rev.snapshot.sessions
+            for g in set(before) | set(after):
+                b, a = before.get(g), after.get(g)
+                if (b is None) != (a is None) or (b and a and b.status != a.status):
+                    ambiguous.add(g)
+    return DeskDecisions(frozenset(cancelled), frozenset(added), frozenset(ambiguous))
 
 
 class ReimportRefused(ValueError):
@@ -509,14 +555,11 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
     rooms = dict(head.snapshot.rooms)
     for rid, r in new.rooms.items():
         rooms.setdefault(rid, replace(r, seats=None))
-    # What the desk decided since the last file (I4): a talk it cancelled stays cancelled, a talk it added stays.
-    file_base = next(r for r in reversed(store.revisions(event_id)) if r.source in ("create", "reimport")).snapshot
-    desk_removed = {g for g, x in head.snapshot.sessions.items() if x.status == "removed"
-                    and g in file_base.sessions and file_base.sessions[g].status != "removed"}
-    desk_added = {g for g, x in head.snapshot.sessions.items()
-                  if g not in file_base.sessions and g not in new.sessions and x.status != "removed"}
+    # What the desk decided across all manual revisions (B2): cancellations and additions survive repeated imports.
+    decisions = desk_decisions(store.revisions(event_id))
     kept: List[str] = []
     sessions = {}
+    collided: set[str] = set()
     for g, x in new.sessions.items():
         old = head.snapshot.sessions.get(g)
         if old is not None:  # keep what the desk knows that the file does not: demand, lock, hold
@@ -524,16 +567,24 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
                         demand_kind=x.demand_kind if x.demand is not None else old.demand_kind,
                         locked=old.locked, status="held" if old.status == "held" else x.status,
                         aliases=tuple(dict.fromkeys(old.aliases + ((old.title,) if old.title != x.title else ()))))
-        if g in desk_removed and x.status != "removed":
+        if g in decisions.added and x.status != "removed":
+            collided.add(g)
+            kept.append(f"check: {x.title} (added at the desk earlier and now in the file — file version used).")
+        if g in decisions.cancelled and x.status != "removed":
             x = replace(x, status="removed")
             kept.append(f"Kept the desk's cancellation: {x.title} stays cancelled although the file lists it.")
         sessions[g] = x
+    kept_added: List[str] = []
     for g, old in head.snapshot.sessions.items():
-        if g in desk_added:
+        if g in decisions.added and g not in new.sessions and old.status != "removed":
             sessions[g] = old
+            kept_added.append(g)
             kept.append(f"Kept {old.title}: it was added at the desk and is not in the file.")
         elif g not in sessions:
             sessions[g] = replace(old, status="removed")
+    for g in sorted(decisions.ambiguous - collided):
+        if g in sessions:
+            kept.append(f"check: {sessions[g].title} (earlier history unclear; review before publishing).")
     draft = replace(head.snapshot, rooms=rooms, sessions=sessions)
     had_ids = fmt == "frab" or res.summary.derived_ids == 0
     summary = reimport_summary(head.snapshot, draft, had_ids)
@@ -560,6 +611,7 @@ def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: da
         outcome = RepairOutcome("manual", moves, False, len(moves), lines + ("Newer version of the schedule.",), ())
     digest = hashlib.sha256(data).hexdigest()
     inputs = {"kind": "reimport", "file": digest, "diff_hash": diff_hash,
+              "desk_kept": sorted(kept_added),
               "confirmed": covered if confirm_shortfall else {},
               "closures": closures_to_list(head.closures), "notice": notice}
     p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs), now,
@@ -582,7 +634,8 @@ def _idempotent(store: Store, event_id: str, idem_key: str, digest: str) -> Opti
 
 
 def _write(store: Store, event_id: str, base_rev: int, draft: Schedule, closures: Sequence[Closure],
-           source: str, reason: str, actor: str, idem_key: str, digest: str) -> PublishResult:
+           source: str, reason: str, actor: str, idem_key: str, digest: str,
+           file_digest: Optional[str] = None, desk_kept: Optional[str] = None) -> PublishResult:
     try:
         with store.transaction() as conn:
             head = store.head(event_id, conn)
@@ -590,7 +643,8 @@ def _write(store: Store, event_id: str, base_rev: int, draft: Schedule, closures
                 return PublishResult("conflict", None, "Someone published another change first. Re-preview.")
             store.fault("write_fails")
             rev = store.append_revision(conn, event_id, draft, closures, parent=base_rev, source=source,
-                                        reason=reason, actor=actor, idem_key=idem_key, request_digest=digest)
+                                        reason=reason, actor=actor, idem_key=idem_key, request_digest=digest,
+                                        file_digest=file_digest, desk_kept=desk_kept)
     except sqlite3.IntegrityError:
         dup = _idempotent(store, event_id, idem_key, digest)
         return dup or PublishResult("conflict", None, "Someone published another change first. Re-preview.")
@@ -637,8 +691,11 @@ def publish(store: Store, event_id: str, preview_id: str, idem_key: str, request
         source = "reimport"  # the next re-import compares against this file, not the desk's later changes
     if inputs.get("override"):
         reason += f" [notice override: {inputs['override']}]"
+    file_digest = inputs.get("file") if inputs.get("kind") == "reimport" else None
+    desk_kept = (canonical_json(inputs["desk_kept"])
+                 if inputs.get("kind") == "reimport" and "desk_kept" in inputs else None)
     return _write(store, event_id, p.base_rev, p.draft, p.closures, source, reason, actor, idem_key,
-                  request_digest)
+                  request_digest, file_digest=file_digest, desk_kept=desk_kept)
 
 
 def hold(store: Store, event_id: str, guid: str, actor: str, idem_key: str, now: datetime) -> PublishResult:
