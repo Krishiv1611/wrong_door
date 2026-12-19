@@ -10,7 +10,7 @@ import unittest
 from contextlib import contextmanager
 from unittest import mock
 
-from wrongdoor import delivery, publish, repair, rules, views
+from wrongdoor import delivery, reimport, repair, rules, views
 
 
 @contextmanager
@@ -76,7 +76,7 @@ SABOTAGES = [
         delivery, "_paper", "return d is not None and today is not None and d != today.isoformat()", "return False"),
      ["tests.test_review_fixes.I8SheetDayTests.test_sheet_from_another_day_is_stale"]),
     ("a newer file undoes the desk's decisions", lambda: mock.patch.object(
-        publish, "desk_decisions", lambda revs: publish.DeskDecisions(frozenset(), frozenset(), frozenset())),
+        reimport, "desk_decisions", lambda revs: reimport.DeskDecisions(frozenset(), frozenset(), frozenset())),
      ["tests.test_review_fixes.I4ReimportKeepsDeskDecisionsTests.test_decisions_survive_two_imports_and_restart"]),
 ]
 

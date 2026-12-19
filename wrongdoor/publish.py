@@ -29,65 +29,12 @@ from wrongdoor.schedule import (
     validate,
     schedule_to_dict,
 )
-from wrongdoor.store import Revision, Store, utc_now
+from wrongdoor.store import Store, utc_now
 
 RESULT_KINDS = ("ok", "duplicate", "unchanged", "conflict", "expired", "rejected", "not_saved")
 PUBLISHABLE = ("plan_minimal", "plan_unproven", "restore", "manual")
 MANUAL_KINDS = ("move", "swap", "retime", "cancel", "add")
 KNOWN_SOURCES = ("create", "reimport", "manual", "repair", "restore", "hold", "release", "rooms", "settings", "setup")
-
-
-@dataclass(frozen=True)
-class DeskDecisions:
-    cancelled: FrozenSet[str]
-    added: FrozenSet[str]
-    ambiguous: FrozenSet[str]
-
-
-def desk_decisions(revs: Sequence[Revision]) -> DeskDecisions:
-    """Derive desk cancellations and additions from manual revisions across any number of file imports (B2)."""
-    by_num = {r.number: r for r in revs}
-    cancelled: set[str] = set()
-    added: set[str] = set()
-    ambiguous: set[str] = set()
-    for rev in revs:
-        is_file = rev.source in ("create", "reimport") or rev.reason.endswith("Newer version of the schedule.")
-        if rev.source == "manual" and rev.parent in by_num:
-            before = by_num[rev.parent].snapshot.sessions
-            after = rev.snapshot.sessions
-            for g in set(before) | set(after):
-                b, a = before.get(g), after.get(g)
-                if b is None and a is not None and a.status != "removed":
-                    added.add(g)
-                    cancelled.discard(g)
-                elif b is not None and a is not None:
-                    if b.status != "removed" and a.status == "removed":
-                        cancelled.add(g)
-                        added.discard(g)
-                    elif b.status == "removed" and a.status != "removed":
-                        cancelled.discard(g)
-        elif is_file:
-            kept_set = set(json.loads(rev.desk_kept)) if rev.desk_kept else set()
-            for g, x in rev.snapshot.sessions.items():
-                if g in added and x.status != "removed" and g not in kept_set:
-                    added.discard(g)
-                    ambiguous.add(g)
-        elif rev.source not in KNOWN_SOURCES and rev.parent in by_num:
-            before = by_num[rev.parent].snapshot.sessions
-            after = rev.snapshot.sessions
-            for g in set(before) | set(after):
-                b, a = before.get(g), after.get(g)
-                if (b is None) != (a is None) or (b and a and b.status != a.status):
-                    ambiguous.add(g)
-    return DeskDecisions(frozenset(cancelled), frozenset(added), frozenset(ambiguous))
-
-
-class ReimportRefused(ValueError):
-    """A replacement file had rejected rows, fatal errors, or no talks; nothing changed."""
-
-    def __init__(self, problems: Sequence[str]):
-        self.problems: Tuple[str, ...] = tuple(problems)
-        super().__init__("; ".join(self.problems) or "Replacement file refused.")
 
 
 @dataclass(frozen=True)
@@ -139,142 +86,6 @@ def _notice(store: Store, event_id: str) -> int:
     return event_settings(store, event_id).notice_min
 
 
-def update_settings(store: Store, event_id: str, changes: Mapping[str, Any], actor: str) -> PublishResult:
-    """Event name, notice minutes and assumed-demand % (K9). Recorded as a revision so history shows it."""
-    current = event_settings(store, event_id)
-    name = str(changes.get("name", current.name))[:120]
-    notice = changes["notice_min"] if "notice_min" in changes else current.notice_min
-    pct = changes["assumed_demand_pct"] if "assumed_demand_pct" in changes else current.assumed_demand_pct
-    if not _is_strict_int(notice) or not _is_strict_int(pct):
-        return PublishResult("rejected", None, "Notice minutes and demand % must be whole numbers.")
-    if not 0 <= notice <= 120 or not 1 <= pct <= 100:
-        return PublishResult("rejected", None, "Notice must be 0-120 minutes and assumed demand 1-100%.")
-    said = []
-    if name != current.name:
-        said.append(f"name '{name}'")
-    if notice != current.notice_min:
-        said.append(f"notice {notice} min")
-    if pct != current.assumed_demand_pct:
-        said.append(f"assumed demand {pct}%")
-    if not said:
-        return PublishResult("duplicate", store.head(event_id).number, "Nothing changed.")
-    try:
-        with store.transaction() as conn:
-            conn.execute("UPDATE events SET name=?, notice_min=?, assumed_demand_pct=? WHERE id=?",
-                         (name, notice, pct, event_id))
-            head = store.head(event_id, conn)
-            rev = store.append_revision(conn, event_id, head.snapshot, head.closures, head.number, "settings",
-                                        "Settings: " + ", ".join(said), actor, None, None)
-    except (sqlite3.OperationalError, OSError) as exc:
-        return PublishResult("not_saved", None, f"Nothing was published: the desk could not save ({exc}).")
-    return PublishResult("ok", rev.number, "Settings: " + ", ".join(said))
-
-
-def update_rooms(store: Store, event_id: str, edits: Sequence[Mapping[str, Any]], confirm_shortfall: bool,
-                 actor: str) -> PublishResult:
-    """Seats, label and screen per room. Seats below a given demand need an explicit confirmation."""
-    head = store.head(event_id)
-    rooms = dict(head.snapshot.rooms)
-    for e in edits:
-        rid = str(e.get("id", ""))
-        if rid not in rooms:
-            return PublishResult("rejected", None, f"Unknown room {rid!r}.")
-        r = rooms[rid]
-        raw_seats = e.get("seats", r.seats)
-        if raw_seats in (None, ""):
-            seats = None
-        elif not _is_strict_int(raw_seats):
-            return PublishResult("rejected", None, f"Seats for {rid} must be a whole number.")
-        elif raw_seats < 0:
-            return PublishResult("rejected", None, f"Seats for {rid} must be 0 or more.")
-        else:
-            seats = raw_seats
-        rooms[rid] = replace(r, seats=seats, label=str(e.get("label") or r.label)[:80],
-                             has_screen=bool(e.get("has_screen", r.has_screen)))
-    draft = replace(head.snapshot, rooms=rooms)
-    if draft == head.snapshot:
-        return PublishResult("unchanged", head.number, "Nothing changed.")
-    short = [v.message for v in validate(draft) if v.code == "over_capacity"]
-    if short and not confirm_shortfall:
-        return PublishResult("rejected", None, "Seat warning: " + "; ".join(short) + ". Confirm to save anyway.")
-    reason = "Rooms: " + ", ".join(sorted(str(e.get("id")) for e in edits))
-    if short:
-        reason += " (confirmed seat shortfall: " + "; ".join(short) + ")"
-    return _write(store, event_id, head.number, draft, head.closures, "rooms", reason, actor,
-                  f"rooms-{secrets.token_hex(6)}", "rooms")
-
-
-def update_event_setup(store: Store, event_id: str, base_rev: int, rooms_edits: Sequence[Mapping[str, Any]],
-                       settings_changes: Mapping[str, Any], confirm_shortfall: bool, actor: str) -> PublishResult:
-    """Validate and save rooms and settings together in one base-revision-checked transaction (B7)."""
-    if not _is_strict_int(base_rev):
-        return PublishResult("rejected", None, "base_rev must be a whole number.")
-    current = event_settings(store, event_id)
-    name = str(settings_changes.get("name", current.name))[:120]
-    notice = settings_changes["notice_min"] if "notice_min" in settings_changes else current.notice_min
-    pct = (settings_changes["assumed_demand_pct"] if "assumed_demand_pct" in settings_changes
-           else current.assumed_demand_pct)
-    if not _is_strict_int(notice) or not _is_strict_int(pct):
-        return PublishResult("rejected", None, "Notice minutes and demand % must be whole numbers.")
-    if not 0 <= notice <= 120 or not 1 <= pct <= 100:
-        return PublishResult("rejected", None, "Notice must be 0-120 minutes and assumed demand 1-100%.")
-    try:
-        with store.transaction() as conn:
-            head = store.head(event_id, conn)
-            if head.number != base_rev:
-                return PublishResult("conflict", None, "Someone published another change first. Re-open settings.")
-            rooms = dict(head.snapshot.rooms)
-            changed_rooms: List[str] = []
-            for e in rooms_edits:
-                if not isinstance(e, Mapping):
-                    return PublishResult("rejected", None, "Each room edit must be an object.")
-                rid = str(e.get("id", ""))
-                if rid not in rooms:
-                    return PublishResult("rejected", None, f"Unknown room {rid!r}.")
-                r = rooms[rid]
-                raw_seats = e.get("seats", r.seats)
-                if raw_seats in (None, ""):
-                    seats = None
-                elif not _is_strict_int(raw_seats):
-                    return PublishResult("rejected", None, f"Seats for {rid} must be a whole number.")
-                elif raw_seats < 0:
-                    return PublishResult("rejected", None, f"Seats for {rid} must be 0 or more.")
-                else:
-                    seats = raw_seats
-                updated = replace(r, seats=seats, label=str(e.get("label") or r.label)[:80],
-                                  has_screen=bool(e.get("has_screen", r.has_screen)))
-                if updated != r:
-                    changed_rooms.append(rid)
-                rooms[rid] = updated
-            draft = replace(head.snapshot, rooms=rooms)
-            short = [v.message for v in validate(draft) if v.code == "over_capacity"]
-            if short and not confirm_shortfall:
-                return PublishResult("rejected", None,
-                                     "Seat warning: " + "; ".join(short) + ". Confirm to save anyway.")
-            said: List[str] = []
-            if name != current.name:
-                said.append(f"name '{name}'")
-            if notice != current.notice_min:
-                said.append(f"notice {notice} min")
-            if pct != current.assumed_demand_pct:
-                said.append(f"assumed demand {pct}%")
-            if changed_rooms:
-                said.append("rooms " + ", ".join(sorted(changed_rooms)))
-            if not said:
-                return PublishResult("unchanged", head.number, "Nothing changed.")
-            reason = "Setup: " + ", ".join(said)
-            if short:
-                reason += " (confirmed seat shortfall: " + "; ".join(short) + ")"
-            conn.execute("UPDATE events SET name=?, notice_min=?, assumed_demand_pct=? WHERE id=?",
-                         (name, notice, pct, event_id))
-            store.fault("write_fails")
-            rev = store.append_revision(conn, event_id, draft, head.closures, head.number, "setup", reason, actor,
-                                        f"setup-{secrets.token_hex(6)}", "setup")
-    except (sqlite3.OperationalError, OSError) as exc:
-        return PublishResult("not_saved", None, f"Nothing was saved ({exc}).")
-    return PublishResult("ok", rev.number, reason)
-
-
 def _inputs_hash(base: Schedule, base_rev: int, inputs: Mapping[str, Any]) -> str:
     held = sorted(g for g, x in base.sessions.items() if x.status == "held")
     locked = sorted(g for g, x in base.sessions.items() if x.locked)
@@ -308,52 +119,6 @@ def _diff_from_list(items: Sequence[Mapping[str, Any]]) -> Tuple[TalkChange, ...
 
 def _diff_hash(diff: Sequence[TalkChange]) -> str:
     return hashlib.sha256(canonical_json(_diff_to_list(diff)).encode("utf-8")).hexdigest()
-
-
-def _talk_diff(old: Schedule, new: Schedule, now: datetime, notice_min: int) -> Tuple[TalkChange, ...]:
-    out: List[TalkChange] = []
-    for guid in sorted(set(old.sessions) | set(new.sessions)):
-        before = old.sessions.get(guid)
-        after = new.sessions.get(guid)
-        changes: List[Tuple[str, str, str]] = []
-        flags: set[str] = set()
-        if before is None and after is not None:
-            if after.status == "removed":
-                continue
-            changes = [("status", "", after.status), ("room", "", after.room),
-                       ("start", "", after.start.isoformat()), ("end", "", after.end.isoformat()),
-                       ("title", "", after.title)]
-            if after.track:
-                changes.append(("track", "", after.track))
-            if after.demand is not None:
-                changes.append(("demand", "", str(after.demand)))
-            title = after.title
-        elif before is not None and after is not None:
-            for field in ("room", "start", "end", "title", "track", "status", "demand"):
-                bv = getattr(before, field)
-                av = getattr(after, field)
-                if bv != av:
-                    bs = bv.isoformat() if isinstance(bv, datetime) else ("" if bv is None else str(bv))
-                    as_ = av.isoformat() if isinstance(av, datetime) else ("" if av is None else str(av))
-                    changes.append((field, bs, as_))
-            if not changes:
-                continue
-            title = after.title
-            if after.status == "removed" and before.status != "removed":
-                flags.add("destructive")
-            if before.start <= now:
-                flags.add("started")
-            elif (before.start - now).total_seconds() < notice_min * 60:
-                flags.add("near_start")
-            if before.locked:
-                flags.add("locked")
-            if before.status == "held":
-                flags.add("held")
-        else:
-            continue
-        out.append(TalkChange(guid, title, tuple(changes), frozenset(flags)))
-    out.sort(key=lambda tc: (not bool(tc.flags), tc.title.casefold(), tc.guid))
-    return tuple(out)
 
 
 def _save_preview(store: Store, event_id: str, p: Preview, inputs: Mapping[str, Any]) -> None:
@@ -659,93 +424,6 @@ def _confirmation_still_holds(store: Store, event_id: str, head: Schedule, confi
     return True
 
 
-def preview_reimport(store: Store, event_id: str, data: bytes, fmt: str, now: datetime,
-                     confirm_shortfall: bool = False) -> Tuple[Preview, Any]:
-    """A newer export of the same schedule, diffed by GUID into one reviewed draft (K3).
-
-    Seats carry over by room ID; new rooms arrive with unknown seats. Talks missing from the new file
-    become removed, never deleted, so old tickets still resolve. The draft obeys the manual-change rules.
-    """
-    from wrongdoor.formats import parse_csv, parse_frab, reimport_summary
-
-    head = store.head(event_id)
-    offset = next(iter(head.snapshot.sessions.values())).start.utcoffset() if head.snapshot.sessions else None
-    res = parse_frab(data) if fmt == "frab" else parse_csv(data, None, utc_offset=offset)
-    fatal_errors = [f"{e.where}: {e.message}" for e in res.errors if not e.message.startswith("Warning:")]
-    if res.schedule is None or res.summary.rejected > 0 or fatal_errors:
-        raise ReimportRefused(fatal_errors or ["The file could not be read."])
-    if not res.schedule.sessions:
-        raise ReimportRefused(["The replacement file has no talks."])
-    new = res.schedule
-    rooms = dict(head.snapshot.rooms)
-    for rid, r in new.rooms.items():
-        rooms.setdefault(rid, replace(r, seats=None))
-    # What the desk decided across all manual revisions (B2): cancellations and additions survive repeated imports.
-    decisions = desk_decisions(store.revisions(event_id))
-    kept: List[str] = []
-    sessions = {}
-    collided: set[str] = set()
-    for g, x in new.sessions.items():
-        old = head.snapshot.sessions.get(g)
-        if old is not None:  # keep what the desk knows that the file does not: demand, lock, hold
-            x = replace(x, demand=x.demand if x.demand is not None else old.demand,
-                        demand_kind=x.demand_kind if x.demand is not None else old.demand_kind,
-                        locked=old.locked, status="held" if old.status == "held" else x.status,
-                        aliases=tuple(dict.fromkeys(old.aliases + ((old.title,) if old.title != x.title else ()))))
-        if g in decisions.added and x.status != "removed":
-            collided.add(g)
-            kept.append(f"check: {x.title} (added at the desk earlier and now in the file — file version used).")
-        if g in decisions.cancelled and x.status != "removed":
-            x = replace(x, status="removed")
-            kept.append(f"Kept the desk's cancellation: {x.title} stays cancelled although the file lists it.")
-        sessions[g] = x
-    kept_added: List[str] = []
-    for g, old in head.snapshot.sessions.items():
-        if g in decisions.added and g not in new.sessions and old.status != "removed":
-            sessions[g] = old
-            kept_added.append(g)
-            kept.append(f"Kept {old.title}: it was added at the desk and is not in the file.")
-        elif g not in sessions:
-            sessions[g] = replace(old, status="removed")
-    for g in sorted(decisions.ambiguous - collided):
-        if g in sessions:
-            kept.append(f"check: {sessions[g].title} (earlier history unclear; review before publishing).")
-    draft = replace(head.snapshot, rooms=rooms, sessions=sessions)
-    had_ids = fmt == "frab" or res.summary.derived_ids == 0
-    summary = reimport_summary(head.snapshot, draft, had_ids)
-    notice = _notice(store, event_id)
-    diff = _talk_diff(head.snapshot, draft, now, notice)
-    diff_hash = _diff_hash(diff)
-    violations = [v for v in validate(draft, head.closures) if v.code != "over_capacity"]
-    covered, short_lines = _shortfalls(head.snapshot, draft, unknown_counts=False, given_only=True)
-    moves = tuple(Move(g, head.snapshot.sessions[g].room, sessions[g].room) for g in summary.moved)
-    counts = (f"{len(summary.moved)} moved · {len(summary.retimed)} retimed · {len(summary.added)} added · "
-              f"{len(summary.removed)} removed")
-    if violations:
-        outcome = RepairOutcome("impossible", (), False, 0, tuple(f"{v.message}." for v in violations[:20]), ())
-    elif not diff:
-        outcome = RepairOutcome("unchanged", (), False, 0, (counts,) + tuple(kept) + ("No talks changed.",), ())
-    elif covered and not confirm_shortfall:
-        outcome = RepairOutcome("needs_confirmation", moves, False, len(moves), (counts,) + tuple(kept)
-                                + short_lines + ("Confirm the seat warning to publish anyway.",), ())
-    else:
-        lines = (counts,) + tuple(kept) + tuple(f"Confirmed seat shortfall: {line}" for line in short_lines)
-        if summary.looks_replaced:
-            lines += (f"{summary.looks_replaced} talks look removed and re-added. If they are the same talks, "
-                      "add an id column so moves are tracked.",)
-        outcome = RepairOutcome("manual", moves, False, len(moves), lines + ("Newer version of the schedule.",), ())
-    digest = hashlib.sha256(data).hexdigest()
-    inputs = {"kind": "reimport", "file": digest, "diff_hash": diff_hash,
-              "desk_kept": sorted(kept_added),
-              "confirmed": covered if confirm_shortfall else {},
-              "closures": closures_to_list(head.closures), "notice": notice}
-    p = Preview("pv_" + secrets.token_hex(6), head.number, _inputs_hash(head.snapshot, head.number, inputs), now,
-                outcome, draft if outcome.kind != "impossible" else head.snapshot, tuple(head.closures),
-                diff=diff, diff_hash=diff_hash)
-    _save_preview(store, event_id, p, inputs)
-    return p, summary
-
-
 # ---------------------------------------------------------------- publish
 
 
@@ -891,3 +569,17 @@ def check_own_plan(store: Store, event_id: str, closures: Sequence[Closure], dem
     full = [replace(m, from_room=base.sessions[m.guid].room) if m.guid in base.sessions else m for m in moves]
     return evaluate_manual_plan(base, all_closures, now, full, notice_min=settings.notice_min,
                                 assumed_pct=settings.assumed_demand_pct)
+
+
+# Names that moved to their own modules stay importable from here (loaded on first use, so no import cycle).
+_MOVED = {"DeskDecisions": "reimport", "desk_decisions": "reimport", "ReimportRefused": "reimport",
+          "preview_reimport": "reimport", "update_settings": "eventsetup", "update_rooms": "eventsetup",
+          "update_event_setup": "eventsetup"}
+
+
+def __getattr__(name: str) -> Any:
+    if name in _MOVED:
+        import importlib
+
+        return getattr(importlib.import_module(f"wrongdoor.{_MOVED[name]}"), name)
+    raise AttributeError(f"module 'wrongdoor.publish' has no attribute {name!r}")
