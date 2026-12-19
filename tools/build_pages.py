@@ -161,11 +161,16 @@ def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
         if got != want:
             raise SystemExit(f"Pyodide file {name} does not match PROVENANCE.md ({got} != {want}).")
         (live / "pyodide" / name).write_bytes(data)
-    for name in LIVE_FILES:
-        shutil.copy2(root / "pages_src" / "live" / name, live / name)
     with zipfile.ZipFile(live / "wrongdoor.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for arc, path in live_zip_members(root).items():
             z.write(path, arc)
+    build = hashlib.sha256()
+    for name in LIVE_FILES:
+        shutil.copy2(root / "pages_src" / "live" / name, live / name)
+        build.update((live / name).read_bytes())
+    build.update((live / "wrongdoor.zip").read_bytes())
+    sw = live / "sw.js"  # a new cache name whenever any packed file changes, so a deploy is never stale
+    sw.write_text(sw.read_text(encoding="utf-8").replace("$build", build.hexdigest()[:16]), encoding="utf-8")
     return True
 
 

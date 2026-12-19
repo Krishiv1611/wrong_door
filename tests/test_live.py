@@ -45,6 +45,9 @@ class LiveBundleTests(unittest.TestCase):
         for name in ("index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip",
                      "pyodide/pyodide.mjs", "pyodide/pyodide.asm.wasm", "pyodide/python_stdlib.zip"):
             self.assertTrue((live / name).is_file(), name)
+        sw = (live / "sw.js").read_text(encoding="utf-8")
+        self.assertNotIn("$build", sw)
+        self.assertRegex(sw, r'const CACHE = "wrongdoor-live-[0-9a-f]{16}"')
 
     def test_live_bundle_matches_provenance(self):
         hashes = fake_cache(self.cache)

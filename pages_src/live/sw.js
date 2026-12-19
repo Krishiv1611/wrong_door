@@ -7,11 +7,29 @@ import createPyodideModule from "./pyodide/pyodide.asm.mjs"; // static: service 
 const SCOPE = new URL(self.registration.scope);
 const BASE = SCOPE.pathname.replace(/\/$/, ""); // e.g. /wrong_door/live
 const OWN = new Set(["", "index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip"]);
+const PYODIDE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"];
+const CACHE = "wrongdoor-live-$build"; // tools/build_pages.py puts a hash of the packed code here
 const DB_NAME = "wrongdoor-live";
 const STORE = "db";
 const KEY = "snapshot";
 
 let ready = null; // Promise<{ py, server, key }>
+
+// After the first visit everything comes from this cache, so the demo also starts offline. Pyodide's own
+// downloads use fetch() inside this worker, which never reaches the fetch handler: route them here too.
+const netFetch = self.fetch.bind(self);
+self.fetch = async (input, init) => {
+  const hit = await caches.match(input, { cacheName: CACHE });
+  return hit || netFetch(input, init);
+};
+
+async function cached(request) {
+  const hit = await caches.match(request, { cacheName: CACHE, ignoreSearch: true });
+  if (hit) { return hit; }
+  const res = await netFetch(request);
+  if (res.ok && request.method === "GET") { (await caches.open(CACHE)).put(request, res.clone()); }
+  return res;
+}
 
 function idb() {
   return new Promise((resolve, reject) => {
@@ -109,14 +127,24 @@ async function control(rel) {
   return Response.json({ error: "Not found." }, { status: 404 });
 }
 
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("install", (event) => {
+  const files = [...OWN].filter((f) => f !== "sw.js").map((f) => new URL(f, SCOPE).href)
+    .concat(PYODIDE.map((f) => new URL(`pyodide/${f}`, SCOPE).href));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(files)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (event) => event.waitUntil((async () => {
+  for (const name of await caches.keys()) {
+    if (name.startsWith("wrongdoor-live-") && name !== CACHE) { await caches.delete(name); }
+  }
+  await self.clients.claim();
+})()));
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) { return; }
   const rel = url.pathname.slice(SCOPE.pathname.length);
-  if (OWN.has(rel) || rel.startsWith("pyodide/")) { return; } // the demo's own files: the network
+  if (rel === "sw.js") { return; }
+  if (OWN.has(rel) || rel.startsWith("pyodide/")) { event.respondWith(cached(event.request)); return; }
   const work = rel.startsWith("__live/") ? control(rel) : answer(event.request, rel);
   event.respondWith(work.catch((err) => new Response(
     `Wrong Door's in-browser server failed: ${err && err.message ? err.message : err}`,

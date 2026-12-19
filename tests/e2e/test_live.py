@@ -16,6 +16,14 @@ except ImportError:  # pragma: no cover - optional dev dependency
     sync_playwright = None
 
 SITE = os.environ.get("WRONGDOOR_LIVE_SITE", "")
+B = "UD2.218A"
+
+
+def serve_site():
+    handler = functools.partial(_Quiet, directory=str(Path(SITE)))
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/wrong_door/live/"
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
@@ -28,11 +36,7 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
 class LiveDemo(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        handler = functools.partial(_Quiet, directory=str(Path(SITE)))
-        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
-        cls.thread.start()
-        cls.root = f"http://127.0.0.1:{cls.httpd.server_address[1]}/wrong_door/live/"
+        cls.httpd, cls.root = serve_site()
         cls.pw = sync_playwright().start()
         cls.browser = getattr(cls.pw, os.environ.get("WRONGDOOR_BROWSER", "chromium")).launch()
 
@@ -50,12 +54,35 @@ class LiveDemo(unittest.TestCase):
     def tearDown(self):
         self.context.close()
 
-    def open_desk(self, query=""):
+    def open_desk(self, query="", root=None):
         page = self.page
-        page.goto(self.root + query)
+        page.goto((root or self.root) + query)
         expect(page.locator("#status")).to_contain_text("Ready", timeout=90000)
         page.locator("#open-desk").click()
         expect(page.locator("#doors tr")).to_have_count(4, timeout=30000)
+
+    def stop_workers(self):
+        """Stop the service worker as the browser does when a tab sits idle (Chromium's DevTools protocol)."""
+        if os.environ.get("WRONGDOOR_BROWSER", "chromium") != "chromium":
+            self.skipTest("stopping a service worker on demand needs Chromium's DevTools protocol")
+        cdp = self.context.new_cdp_session(self.page)
+        cdp.send("ServiceWorker.enable")
+        cdp.send("ServiceWorker.stopAllWorkers")
+
+    def row(self, door):
+        return self.page.locator("#doors tr", has=self.page.locator("th", has_text=door))
+
+    def sign(self, door):
+        return self.page.frame_locator("#wall-frame").frame_locator(f'iframe[title="Sign for {door}"]')
+
+    def tile_button(self, door):
+        return self.page.frame_locator("#wall-frame").locator(".wall-tile", has_text=door).get_by_role("button")
+
+    def open_wall(self):
+        tools = self.page.locator("#tools")
+        if not tools.evaluate("el => el.open"):
+            self.page.locator("#tools > summary").click()
+        self.page.locator("#wall-open").click()
 
     def test_live_desk_loads(self):
         self.open_desk()
@@ -70,9 +97,7 @@ class LiveDemo(unittest.TestCase):
         expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
         page.locator("#publish").click()
         expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=30000)
-        cdp = self.context.new_cdp_session(page)
-        cdp.send("ServiceWorker.enable")
-        cdp.send("ServiceWorker.stopAllWorkers")
+        self.stop_workers()
         page.reload()
         expect(page.locator("#doors tr")).to_have_count(4, timeout=90000)
         expect(page.locator("#problem-meta")).to_contain_text("update 2")
@@ -81,6 +106,77 @@ class LiveDemo(unittest.TestCase):
         self.test_live_state_survives_worker_restart()
         self.open_desk("?reset=1")
         expect(self.page.locator("#problem-meta")).to_contain_text("update 1")
+
+    def test_live_demo_full_incident(self):
+        """L4: the whole E17 incident, with desk, wall, signs, print view and volunteer tab all in the demo."""
+        requests = []
+        self.context.on("request", lambda r: requests.append(r.url))
+        self.open_desk()
+        page = self.page
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=30000)
+        # Pause B, then preview and publish the repair (update 2).
+        self.tile_button(B).click()
+        expect(self.tile_button(B)).to_have_text("Resume")
+        page.locator("#try-go").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=30000)
+        expect(self.row(B)).to_contain_text("Screen hasn't updated (last: update 1)", timeout=15000)
+        # Print B's sheet; read its check code from the print view.
+        with page.expect_popup() as pop:
+            self.row(B).get_by_role("button", name="Print sheet").click()
+        sheet = pop.value
+        sheet_id = sheet.locator(".sheet-id").inner_text()
+        code = sheet.locator(".sheet-code").inner_text()
+        self.assertEqual(sheet_id, "S-UD2.218A-2-01")
+        # Reopen UD2.120 and lose B in one publish (update 3).
+        page.locator("#lose-open").click()
+        page.locator("#lose-room").select_option(B)
+        page.locator("#reopen input[value='UD2.120']").check()
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-moves")).to_contain_text("UD2.218A → UD2.120", timeout=30000)
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 3.", timeout=30000)
+        # The volunteer reports the old sheet up: amber, never done.
+        with page.expect_popup() as vpop:
+            page.locator("#volunteer").click()
+        vol = vpop.value
+        expect(vol.get_by_role("note")).to_contain_text("Live demo")
+        vol.locator("#actor").fill("Sam")
+        vol.locator("#sheet-id").fill(sheet_id)
+        vol.locator("#code").fill(code)
+        vol.get_by_role("button", name="I put it up").click()
+        expect(vol.locator("#sheet-result")).to_have_text("Recorded · this sheet is old · take it down")
+        expect(self.row(B)).to_contain_text("OLD SHEET STILL UP · S-UD2.218A-2-01 · remove it", timeout=15000)
+        # Resume B: both directions on its sign; still not done.
+        self.tile_button(B).click()
+        sign = self.sign(B)
+        expect(sign.locator("#directions")).to_contain_text("Looking for The state of Go? Go to UD2.120 · 10:30",
+                                                            timeout=15000)
+        expect(sign.locator("#directions")).to_contain_text("Spegel? Go to UB5.132 · 10:30")
+        expect(page.locator("#incident")).to_have_text("Not done yet")
+        # The volunteer takes it down: closed, derived.
+        vol.locator("#code").fill(code)
+        vol.get_by_role("button", name="I took it down").click()
+        expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
+        origin = self.root.split("/wrong_door/")[0]
+        leaked = [u for u in requests if not u.startswith((origin + "/", "blob:", "data:"))]
+        self.assertEqual(leaked, [], "requests left the demo's own origin")
+
+    def test_live_works_offline_after_first_load(self):
+        """L4: after one visit the demo starts with its web server gone (worker restarted, nothing to fetch)."""
+        httpd, root = serve_site()
+        try:
+            self.open_desk(root=root)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        self.stop_workers()
+        self.page.reload()
+        expect(self.page.locator("#doors tr")).to_have_count(4, timeout=90000)
+        self.page.goto(root)
+        expect(self.page.locator("#status")).to_contain_text("Ready", timeout=90000)
 
 
 if __name__ == "__main__":
