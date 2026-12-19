@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from pathlib import Path
+from importlib import resources
 from typing import Tuple
 
 from wrongdoor.model import Schedule
 from wrongdoor.schedule import schedule_from_dict
 
-SAMPLE_PATH = Path(__file__).with_name("sample_4room.json")
+SAMPLE_PATH = resources.files("wrongdoor") / "fixtures" / "sample_4room.json"  # also inside wrongdoor.pyz
 
 
 def load_sample() -> Tuple[Schedule, datetime]:

@@ -62,5 +62,49 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("commit unknown", done.stdout)
 
 
+class PyzTests(unittest.TestCase):
+    """Q4: one file to download and run; no repository, no install."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "tools"))
+        from build_release import build_pyz
+        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.pyz = build_pyz(Path(cls.tmp.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_pyz_runs_the_whole_drill(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as elsewhere:  # far from the repository
+            proc = subprocess.run([sys.executable, str(self.pyz), "drill"], capture_output=True, text=True,
+                                  cwd=elsewhere, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("step 8", proc.stdout)
+
+    def test_pyz_serves_the_desk_and_its_files(self):
+        import re
+        import urllib.request
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as elsewhere:
+            server = subprocess.Popen([sys.executable, str(self.pyz), "--port", "0", "--data-dir", elsewhere],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=elsewhere)
+            try:
+                port = None
+                for _ in range(200):
+                    line = server.stdout.readline()
+                    m = re.search(r"127\.0\.0\.1:(\d+)/desk", line)
+                    if m:
+                        port = m.group(1)
+                        break
+                self.assertIsNotNone(port, "the desk link was never printed")
+                for path in ("/desk", "/static/styles.css", "/static/desk.js"):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=10) as r:
+                        self.assertEqual(r.status, 200, path)
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+
+
 if __name__ == "__main__":
     unittest.main()

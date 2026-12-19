@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 import json
+from importlib import resources
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Optional, Tuple
 
 from wrongdoor.model import Schedule
 from wrongdoor.schedule import schedule_from_dict
 from wrongdoor.store import Revision
 
-DATA = Path(__file__).resolve().parent / "data" / "fosdem2025"
+DATA = resources.files("wrongdoor") / "data" / "fosdem2025"  # a folder or inside wrongdoor.pyz
 HISTORY_EVENT = "fosdem2025-history"
 HISTORY_NAME = "FOSDEM 2025 history (real 30 Jan → final changes)"
 HISTORY_SOURCE = "FOSDEM 2025: schedule of 30 Jan 09:56 UTC vs final schedule (archive.fosdem.org)"

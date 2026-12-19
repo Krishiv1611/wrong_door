@@ -273,7 +273,7 @@ class App:
         if name is None:
             return json_response(404, {"error": "Not found."})
         file = STATIC_DIR / name
-        ctype = CONTENT_TYPES.get(file.suffix, "application/octet-stream")
+        ctype = CONTENT_TYPES.get(Path(name).suffix, "application/octet-stream")
         return Response(200, file.read_bytes(), ctype, {"Cache-Control": "no-store"})
 
 

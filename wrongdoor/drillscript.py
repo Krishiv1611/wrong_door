@@ -23,6 +23,9 @@ REV3_BODY = {"closures": [{"room": B, "start": "2025-02-01T10:30:00+01:00", "end
 class _Server:
     def __init__(self, data_dir: Path, port: Optional[int] = None, fault: Optional[str] = None):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        # The child must import this same wrongdoor: the folder above the package, or the .pyz file itself.
+        root = str(Path(__file__).resolve().parent.parent)
+        env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         env.pop("WRONGDOOR_FAULT", None)
         if fault:
             env["WRONGDOOR_FAULT"] = fault

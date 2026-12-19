@@ -66,6 +66,26 @@ def build_release(out_dir: Path | None = None, repo: Path | None = None, allow_d
     return zip_path
 
 
+def build_pyz(out_dir: Path | None = None, repo: Path | None = None) -> Path:
+    """One runnable file: python wrongdoor.pyz [drill|verify|...]. Holds only the wrongdoor package."""
+    import shutil
+    import tempfile
+    import zipapp
+
+    root = repo or ROOT
+    dest_dir = out_dir or (root / "dist")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / "wrongdoor.pyz"
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp) / "app"
+        shutil.copytree(root / "wrongdoor", stage / "wrongdoor",
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+        (stage / "__main__.py").write_text(
+            "import runpy\nrunpy.run_module('wrongdoor', run_name='__main__', alter_sys=True)\n", encoding="utf-8")
+        zipapp.create_archive(stage, target, interpreter="/usr/bin/env python3", compressed=True)
+    return target
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=None)
@@ -74,6 +94,7 @@ def main() -> int:
     out = Path(args.out) if args.out else None
     path = build_release(out_dir=out, allow_dirty=args.allow_dirty)
     print(f"wrote {path}")
+    print(f"wrote {build_pyz(out_dir=out)}")
     return 0
 
 

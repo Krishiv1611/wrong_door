@@ -3,6 +3,7 @@ input parsing shared by several routes. No route handlers live here.
 """
 from __future__ import annotations
 
+from importlib import resources
 import hashlib
 import json
 import re
@@ -10,7 +11,6 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, Tuple
 from urllib.parse import quote, urlencode
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:  # annotation only; web.py imports this module
     from wrongdoor.web import App
 
 
-STATIC_DIR = Path(__file__).with_name("static")
+STATIC_DIR = resources.files("wrongdoor") / "static"  # works from a folder or from inside wrongdoor.pyz
 
 
 STATIC_FILES: Dict[str, str] = {

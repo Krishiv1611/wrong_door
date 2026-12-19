@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import html
-from pathlib import Path
+from importlib import resources
 from string import Template
 from typing import Mapping
 
-DIR = Path(__file__).parent
+DIR = resources.files("wrongdoor") / "templates"  # a folder or inside wrongdoor.pyz
 
 
 def esc(value: object) -> str:
