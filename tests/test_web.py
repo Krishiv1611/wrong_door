@@ -116,6 +116,19 @@ class PortTests(unittest.TestCase):
         self.assertTrue(re.fullmatch(r"[A-Za-z0-9_-]{32}", key))
         self.assertEqual(operator_key(store), key)
 
+    def test_server_bind_skips_getfqdn(self):
+        from unittest.mock import patch
+        from wrongdoor.web import make_server
+
+        store = Store.open(self.data / "wrongdoor.db")
+        with patch("socket.getfqdn", side_effect=AssertionError("server_bind must not call socket.getfqdn")):
+            srv = make_server(store, 0, False)
+            try:
+                self.assertEqual(srv.server_name, "127.0.0.1")
+                self.assertEqual(srv.server_port, srv.server_address[1])
+            finally:
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

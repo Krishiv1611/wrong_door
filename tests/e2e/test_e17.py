@@ -193,10 +193,14 @@ class BrowserE17(unittest.TestCase):
         expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)")
         page.locator("#try-go").click()
         expect(page.locator("#preview-kind")).to_have_text("Needs your decision")
-        page.locator("#decision-talks li", has_text="The state of Go").get_by_role("button", name="Put on hold").click()
+        go_item = page.locator("#decision-talks li", has_text="The state of Go")
+        with page.expect_response(lambda r: r.url.endswith("/preview") and r.request.method == "POST"):
+            go_item.get_by_role("button", name="Put on hold").click()
+        expect(page.locator("#held")).to_be_visible()
+        # Wait for the automatic re-preview to finish rendering, then confirm the hold message was not wiped.
+        expect(page.locator("#publish")).to_be_visible(timeout=5000)
         expect(page.locator("#publish-result")).to_contain_text("On hold · update 2")
         expect(self.sign("UD2.120").locator("#now")).to_contain_text("on hold", timeout=10000)
-        expect(page.locator("#held")).to_be_visible()
         page.locator("#held-talks").get_by_role("button", name="Release").click()
         expect(page.locator("#publish-result")).to_contain_text("Released · update 3")
         expect(page.locator("#held")).to_be_hidden(timeout=10000)

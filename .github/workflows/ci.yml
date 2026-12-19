@@ -44,8 +44,10 @@ jobs:
       - name: Independent checks on a fresh drill database
         shell: bash
         run: |
-          python -m wrongdoor drill --data-dir drill-data
-          python tools/audit_db.py drill-data/wrongdoor.db
+          DRILL_DIR="$(python -c 'import pathlib, tempfile; print(pathlib.Path(tempfile.gettempdir()) / "wrongdoor-drill-data")')"
+          rm -rf "$DRILL_DIR"
+          python -m wrongdoor drill --data-dir "$DRILL_DIR"
+          python tools/audit_db.py "$DRILL_DIR/wrongdoor.db"
 
   e2e:
     strategy:

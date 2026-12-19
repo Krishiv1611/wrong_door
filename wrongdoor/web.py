@@ -10,6 +10,7 @@ import ipaddress
 import json
 import secrets
 import socket
+import socketserver
 import sys
 import threading
 import traceback
@@ -349,7 +350,9 @@ class Server(ThreadingHTTPServer):
     def server_bind(self) -> None:
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # Skip HTTPServer.server_bind's socket.getfqdn(host): unused, and blocks ~35 s on macOS 15+ runners.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def make_server(store: Store, port: int, lan: bool, extra_routes: Sequence[Route] = ()) -> Server:

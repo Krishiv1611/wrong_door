@@ -437,7 +437,7 @@ $("demand-form").addEventListener("submit", (e) => {
           overrideText || null);
 });
 
-function renderPreview(p, diffHash = null) {
+function renderPreview(p, diffHash = null, keepResult = false) {
   currentPreview = p;
   renderOwnPlan(p);
   const ideas = (p.outcome && p.outcome.suggestions) || [];
@@ -474,7 +474,7 @@ function renderPreview(p, diffHash = null) {
   $("reimport-ack-wrap").hidden = !needsAck;
   $("reimport-ack").checked = false;
   $("confirm-wrap").hidden = o.kind !== "needs_confirmation";
-  $("publish-result").textContent = "";
+  if (!keepResult) { $("publish-result").textContent = ""; }
   syncPublishButton();
 }
 
@@ -540,7 +540,7 @@ async function holdOrRelease(action, guid) {
   await refresh();
   if (action === "hold" && lastClosureRequest) {
     await preview(lastClosureRequest.closures, Object.fromEntries(explicitDemands), lastClosureRequest.reopen,
-                  overrideText || null);
+                  overrideText || null, true);
   }
 }
 
@@ -578,7 +578,7 @@ function closureFor(room, from, to) {
   return { room, start: at(state.event_day, from), end: at(state.event_day, to) };
 }
 
-async function preview(closures, demands, reopen = [], overrideReason = null) {
+async function preview(closures, demands, reopen = [], overrideReason = null, keepResult = false) {
   invalidatePreview("preview");
   lastClosureRequest = { closures, reopen, demands };
   const token = begin("preview");
@@ -588,7 +588,7 @@ async function preview(closures, demands, reopen = [], overrideReason = null) {
   const { status, data, aborted } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/preview`,
                                               body, previewAbort.signal);
   if (aborted || !isCurrent(token)) { return; }
-  if (status === 200) { renderPreview(data); } else { showError(data.error || `Preview failed (${status})`); }
+  if (status === 200) { renderPreview(data, null, keepResult); } else { showError(data.error || `Preview failed (${status})`); }
 }
 
 function showError(message) {
