@@ -21,8 +21,8 @@ def run_checker(doc):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         path = Path(tmp) / "plans.json"
         path.write_text(json.dumps(doc), encoding="utf-8")
-        proc = subprocess.run([sys.executable, "-I", str(TOOL), str(path)], capture_output=True, text=True,
-                              timeout=300)
+        proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOL), str(path)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)
     return proc.returncode, proc.stdout + proc.stderr
 
 

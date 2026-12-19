@@ -17,8 +17,8 @@ TOOL = ROOT / "tools" / "audit_db.py"
 
 
 def audit(db, *extra):
-    proc = subprocess.run([sys.executable, "-I", str(TOOL), str(db), *extra], capture_output=True, text=True,
-                          timeout=120)
+    proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOL), str(db), *extra],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
     return proc.returncode, proc.stdout + proc.stderr
 
 
