@@ -143,7 +143,7 @@ def _door_card(app: "App", req: Request) -> Response:
     now = app.store.event_time(ev)
     card = views.door_card(app.store.revisions(ev), door, 1, now.date(), now=now)
     fp = views.card_fingerprint(card)
-    issued = delivery.issue_card(app.store, ev, door, binding_id, card, fp, time.monotonic())
+    issued = delivery.issue_card(app.store, ev, door, binding_id, card, fp, time.monotonic(), day=now.date())
     return json_response(200, {
         "card": views.card_to_dict(card), "fingerprint": fp, "door_rev": issued.door_rev, "epoch": issued.epoch,
         "serve_seq": issued.serve_seq, "event_time": now.isoformat(),
@@ -435,7 +435,9 @@ def _create_sheet(app: "App", req: Request) -> Response:
     if door not in head.snapshot.rooms:
         raise HTTPError(400, f"Unknown room {door!r}.")
     revs = app.store.revisions(ev)
-    ticket = delivery.create_sheet(app.store, ev, door, views.door_rev(revs, door, 1), time.monotonic())
+    today = app.store.event_time(ev).date()
+    ticket = delivery.create_sheet(app.store, ev, door, views.door_rev(revs, door, 1, day=today),
+                                   time.monotonic(), day=today)
     return json_response(200, {"sheet_id": ticket.sheet_id, "url": f"/print/{ev}/{ticket.sheet_id}"})
 
 

@@ -105,7 +105,8 @@ def _redirect(x: Optional[Session], guid: str, title: str, now: Optional[datetim
 
 
 def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional[date],
-           now: Optional[datetime], hist: Optional[Dict[str, List[Placement]]] = None) -> Dict[str, Any]:
+           now: Optional[datetime], hist: Optional[Dict[str, List[Placement]]] = None,
+           truncate: bool = True) -> Dict[str, Any]:
     head = revs[-1]
     current = head.snapshot.sessions
     if hist is None:
@@ -137,21 +138,24 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
     redirects.sort(key=lambda item: (item[0], item[1].title, item[1].guid))
 
     grouped: List[TrackRedirect] = []
-    tracks = sorted({trk for _, r, trk in redirects if trk and r.state in ("go_to", "started", "ended")})
-    for trk in tracks:
-        members = [(old, r) for old, r, k in redirects if k == trk]
-        same_day = [x for x in current.values()
-                    if x.track == trk and x.status == "scheduled" and on_day(x.start)]
-        rooms = {x.room for x in same_day}
-        unchanged = all(r.to_start == old for old, r in members)
-        if len(members) >= GROUP_MIN and len(rooms) == 1 and unchanged and door not in rooms:
-            titles = tuple(r.title for _, r in members[:2])
-            grouped.append(TrackRedirect(trk, rooms.pop(), len(members), titles, True))
-            redirects = [item for item in redirects if item[2] != trk]
+    if truncate:
+        tracks = sorted({trk for _, r, trk in redirects if trk and r.state in ("go_to", "started", "ended")})
+        for trk in tracks:
+            members = [(old, r) for old, r, k in redirects if k == trk]
+            same_day = [x for x in current.values()
+                        if x.track == trk and x.status == "scheduled" and on_day(x.start)]
+            rooms = {x.room for x in same_day}
+            unchanged = all(r.to_start == old for old, r in members)
+            if len(members) >= GROUP_MIN and len(rooms) == 1 and unchanged and door not in rooms:
+                titles = tuple(r.title for _, r in members[:2])
+                grouped.append(TrackRedirect(trk, rooms.pop(), len(members), titles, True))
+                redirects = [item for item in redirects if item[2] != trk]
 
-    lines = [r for _, r, _ in redirects]
-    room_lines = max(0, MAX_LINES - len(grouped))
-    shown, more = lines[:room_lines], len(lines) - len(lines[:room_lines])
+        lines = [r for _, r, _ in redirects]
+        room_lines = max(0, MAX_LINES - len(grouped))
+        shown, more = lines[:room_lines], len(lines) - len(lines[:room_lines])
+    else:
+        shown, more = [r for _, r, _ in redirects], 0
 
     unavailable = tuple(sorted(
         (c.start, c.end) for c in head.closures if c.room == door and (day is None or on_day(c.start))))
@@ -170,12 +174,13 @@ class _DoorRevMemo:
         self.doors: Dict[str, List[Any]] = {}  # door -> [latest rev, content key of the last prefix]
 
 
-_MEMO: "OrderedDict[Tuple[int, int], _DoorRevMemo]" = OrderedDict()
+_MEMO: "OrderedDict[Tuple[int, int, Optional[date]], _DoorRevMemo]" = OrderedDict()
 _MEMO_LOCK = threading.Lock()
 _MEMO_MAX = 64
 
 
-def _advance(memo: _DoorRevMemo, revs: Sequence[Revision], doors: Sequence[str], start: int, baseline: int) -> None:
+def _advance(memo: _DoorRevMemo, revs: Sequence[Revision], doors: Sequence[str], start: int, baseline: int,
+             day: Optional[date]) -> None:
     """Fold prefixes revs[:start+1] .. revs[:len] into each door's state; one history pass per prefix."""
     for i in range(start, len(revs)):
         if revs[i].number < baseline:
@@ -184,15 +189,16 @@ def _advance(memo: _DoorRevMemo, revs: Sequence[Revision], doors: Sequence[str],
         hist = published_history(prefix, baseline)
         for door in doors:
             state = memo.doors[door]
-            # Frozen dataclasses, tuples and datetimes have a stable repr: a cheap, exact comparison key.
-            key = repr(_build(prefix, door, baseline, None, None, hist))
+            # Compare logical facts before grouping and line caps (A4).
+            key = repr(_build(prefix, door, baseline, day, None, hist, truncate=False))
             if key != state[1]:
                 state[0], state[1] = revs[i].number, key
 
 
-def _door_revs(revs: Sequence[Revision], doors: Sequence[str], baseline: int) -> Dict[str, int]:
+def _door_revs(revs: Sequence[Revision], doors: Sequence[str], baseline: int,
+               day: Optional[date] = None) -> Dict[str, int]:
     with _MEMO_LOCK:
-        slot = (id(revs[0]), baseline)
+        slot = (id(revs[0]), baseline, day)
         memo = _MEMO.get(slot)
         if memo is None or len(memo.revs) > len(revs) or any(a is not b for a, b in zip(memo.revs, revs)):
             memo = _MEMO[slot] = _DoorRevMemo()
@@ -203,31 +209,33 @@ def _door_revs(revs: Sequence[Revision], doors: Sequence[str], baseline: int) ->
         for door in new_doors:
             memo.doors[door] = [baseline, None]
         if new_doors and memo.revs:
-            _advance(memo, memo.revs, new_doors, 0, baseline)
+            _advance(memo, memo.revs, new_doors, 0, baseline, day)
         if len(revs) > len(memo.revs):
             done = len(memo.revs)
             memo.revs = list(revs)
-            _advance(memo, revs, sorted(memo.doors), done, baseline)
+            _advance(memo, revs, sorted(memo.doors), done, baseline, day)
         return {door: memo.doors[door][0] for door in doors}
 
 
-def door_revs(revs: Sequence[Revision], baseline_rev: Optional[int] = None) -> Dict[str, int]:
-    """door_rev for every room of the latest revision, computed together."""
+def door_revs(revs: Sequence[Revision], baseline_rev: Optional[int] = None,
+              day: Optional[date] = None) -> Dict[str, int]:
+    """door_rev for every room of the latest revision, computed together for ``day`` (None = all days)."""
     base = baseline_rev if baseline_rev is not None else revs[0].number
-    return _door_revs(revs, sorted(revs[-1].snapshot.rooms), base)
+    return _door_revs(revs, sorted(revs[-1].snapshot.rooms), base, day)
 
 
-def door_rev(revs: Sequence[Revision], door: str, baseline_rev: Optional[int] = None) -> int:
-    """The latest revision that changed this door's card (all days, no clock)."""
+def door_rev(revs: Sequence[Revision], door: str, baseline_rev: Optional[int] = None,
+             day: Optional[date] = None) -> int:
+    """The latest revision that changed this door's logical facts for ``day`` (before grouping and caps)."""
     base = baseline_rev if baseline_rev is not None else revs[0].number
-    return _door_revs(revs, sorted(set(revs[-1].snapshot.rooms) | {door}), base)[door]
+    return _door_revs(revs, sorted(set(revs[-1].snapshot.rooms) | {door}), base, day)[door]
 
 
 def door_card(revs: Sequence[Revision], door: str, baseline_rev: int, event_day: date,
               now: Optional[datetime] = None) -> DoorCard:
     """What door ``door`` must say on ``event_day``. ``now`` only decides started/ended."""
     built = _build(revs, door, baseline_rev, event_day, now)
-    return DoorCard(door_rev=door_rev(revs, door, baseline_rev), **built)
+    return DoorCard(door_rev=door_rev(revs, door, baseline_rev, event_day), **built)
 
 
 def _jsonable(value: Any) -> Any:
@@ -385,11 +393,12 @@ class Report:
     rows: Tuple[ReportRow, ...]
 
 
-def door_revisions(revs: Sequence[Revision], door: str, baseline_rev: int = 1) -> Tuple[int, ...]:
-    """Every revision after the baseline that changed this door's card."""
+def door_revisions(revs: Sequence[Revision], door: str, baseline_rev: int = 1,
+                   day: Optional[date] = None) -> Tuple[int, ...]:
+    """Every revision after the baseline that changed this door's logical facts for ``day``."""
     changed, previous = [], None
     for i in range(len(revs)):
-        key = repr(_build(revs[: i + 1], door, baseline_rev, None, None))
+        key = repr(_build(revs[: i + 1], door, baseline_rev, day, None, truncate=False))
         if previous is not None and key != previous:
             changed.append(revs[i].number)
         previous = key

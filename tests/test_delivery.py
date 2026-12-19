@@ -153,6 +153,23 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(at_301.screen.kind, "no_contact")
         self.assertFalse(at_301.display)
 
+    def test_yesterdays_receipt_does_not_cover_today(self):
+        from datetime import datetime, timedelta, timezone
+
+        issued = self.issue(100.0)
+        self.assertEqual(self.receipt(issued, 100.5), "counted")
+        self.assertTrue(delivery.incident_state(self.store, self.event, 101.0).doors[B].display)
+        self.store.set_replay_now(self.event, datetime(2025, 2, 2, 9, 0, tzinfo=timezone(timedelta(hours=1))))
+        day2 = delivery.incident_state(self.store, self.event, 101.0).doors[B]
+        self.assertFalse(day2.display)
+        self.assertFalse(day2.covered)
+        # Legacy rows with NULL day require a fresh report too.
+        with self.store.transaction() as conn:
+            conn.execute("UPDATE issued_cards SET day=NULL WHERE event_id=?", (self.event,))
+        self.store.set_replay_now(self.event, datetime(2025, 2, 1, 10, 20, tzinfo=timezone(timedelta(hours=1))))
+        legacy = delivery.incident_state(self.store, self.event, 101.0).doors[B]
+        self.assertFalse(legacy.display)
+
 
 if __name__ == "__main__":
     unittest.main()

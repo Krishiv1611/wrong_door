@@ -133,6 +133,30 @@ class DoorCardTests(unittest.TestCase):
         hist = published_history(revs, 1)
         self.assertEqual([(p.room, p.rev) for p in hist[GO]], [(A, 1), (B, 2)])
 
+    def test_hidden_day_two_change_bumps_the_door(self):
+        day2 = date(2025, 2, 2)
+        rooms = {r: Room(r, r, 100) for r in (A, B, C)}
+        d1_talks = [talk(f"d1-{i}", A, f"{10 + i}:00", f"{10 + i}:30", 20) for i in range(4)]
+        d2_talk = replace(talk("d2-0", A, "10:00", "10:30", 20), start=t("10:00", day=2), end=t("10:30", day=2))
+        base = Schedule(rooms, {x.guid: x for x in [*d1_talks, d2_talk]})
+        rev2 = moved(base, **{x.guid: B for x in [*d1_talks, d2_talk]})
+        rev3 = moved(rev2, **{"d2-0": C})
+        revs = revs_of((base, []), (rev2, []), (rev3, []))
+        self.assertEqual(door_rev(revs, A, 1, day2), 3)
+        self.assertEqual(door_rev(revs, A, 1, DAY), 2)
+        self.assertEqual(door_card(revs, A, 1, day2).door_rev, 3)
+        self.assertEqual(door_card(revs, A, 1, DAY).door_rev, 2)
+
+    def test_fifth_redirect_change_bumps_the_door(self):
+        rooms = {r: Room(r, r, 100) for r in (A, B, C)}
+        talks = [talk(f"t{i}", A, f"{10 + i}:00", f"{10 + i}:30", 20) for i in range(5)]
+        base = Schedule(rooms, {x.guid: x for x in talks})
+        rev2 = moved(base, **{x.guid: B for x in talks})
+        rev3 = moved(rev2, t4=C)
+        revs = revs_of((base, []), (rev2, []), (rev3, []))
+        self.assertEqual(door_rev(revs, A, 1, DAY), 3)
+        self.assertEqual(door_card(revs, A, 1, DAY).door_rev, 3)
+
 
 class AttendeeLookupTests(unittest.TestCase):
     def test_lookup_by_old_room(self):

@@ -90,8 +90,8 @@ def create_start_of_day_sheets(store: Store, event_id: str, day: Optional[date] 
     from wrongdoor import views
 
     revs = store.revisions(event_id)
-    revs_by_door = views.door_revs(revs, 1)
     day = day or store.event_time(event_id).date()
+    revs_by_door = views.door_revs(revs, 1, day=day)
     return tuple(create_sheet(store, event_id, door, revs_by_door[door], 0.0, day)
                  for door in sorted(revs[-1].snapshot.rooms))
 
@@ -151,9 +151,10 @@ def binding_kinds(store: Store, event_id: str) -> Dict[str, str]:
 
 
 def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: Any, fingerprint: str,
-               mono: float) -> IssuedCard:
-    """Record that ``card`` was served to ``binding_id`` now. ``card`` is a views.DoorCard."""
+               mono: float, day: Optional[date] = None) -> IssuedCard:
+    """Record that ``card`` was served to ``binding_id`` now for ``day`` (default: event's day now)."""
     epoch = current_epoch()
+    card_day = (day or store.event_time(event_id).date()).isoformat()
     with store.transaction() as conn:
         last = conn.execute("SELECT MAX(serve_seq) AS m FROM issued_cards WHERE binding_id=? AND epoch=?",
                             (binding_id, epoch)).fetchone()["m"]
@@ -162,8 +163,8 @@ def issue_card(store: Store, event_id: str, door: str, binding_id: str, card: An
         seq = (last or 0) + 1
         conn.execute(
             "INSERT INTO issued_cards (event_id, door, binding_id, epoch, serve_seq, door_rev, fingerprint,"
-            " issued_mono, issued_at, issued_chain_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (event_id, door, binding_id, epoch, seq, card.door_rev, fingerprint, mono, utc_now(), chain_seq))
+            " issued_mono, issued_at, issued_chain_seq, day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (event_id, door, binding_id, epoch, seq, card.door_rev, fingerprint, mono, utc_now(), chain_seq, card_day))
     return IssuedCard(epoch, seq, card.door_rev, fingerprint, mono)
 
 
@@ -208,23 +209,33 @@ def accept_receipt(store: Store, event_id: str, door: str, receipt: Dict[str, An
     return verdict
 
 
-def screen_status(store: Store, event_id: str, door: str, current_door_rev: int, mono: float) -> ScreenStatus:
+def screen_status(store: Store, event_id: str, door: str, current_door_rev: int, mono: float,
+                  today: Optional[date] = None) -> ScreenStatus:
     """What the desk may claim about one door's screen."""
+    day = today or store.event_time(event_id).date()
     with store.read() as conn:
-        return _screen_status(conn, event_id, door, current_door_rev, mono)
+        return _screen_status(conn, event_id, door, current_door_rev, mono, day)
 
 
-def _screen_status(conn: Any, event_id: str, door: str, current_door_rev: int, mono: float) -> ScreenStatus:
+def _screen_status(conn: Any, event_id: str, door: str, current_door_rev: int, mono: float,
+                   today: Optional[date] = None) -> ScreenStatus:
     active = conn.execute("SELECT id FROM bindings WHERE event_id=? AND door=? AND active=1",
                           (event_id, door)).fetchone()
     if active is None:
         return ScreenStatus("unassigned", None, None)
     binding = active["id"]
     epoch = current_epoch()
-    row = conn.execute(
-        "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
-        "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
-        "AND r.verdict='counted' ORDER BY r.serve_seq DESC LIMIT 1", (binding, epoch)).fetchone()
+    if today is not None:
+        row = conn.execute(
+            "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
+            "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
+            "AND r.verdict='counted' AND i.day=? ORDER BY r.serve_seq DESC LIMIT 1",
+            (binding, epoch, today.isoformat())).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT r.door_rev, i.issued_mono FROM receipts r JOIN issued_cards i ON i.binding_id=r.binding_id "
+            "AND i.epoch=r.epoch AND i.serve_seq=r.serve_seq WHERE r.binding_id=? AND r.epoch=? "
+            "AND r.verdict='counted' ORDER BY r.serve_seq DESC LIMIT 1", (binding, epoch)).fetchone()
     earlier = conn.execute(
         "SELECT 1 FROM receipts WHERE event_id=? AND door=? AND verdict='counted' AND epoch<>? LIMIT 1",
         (event_id, door, epoch)).fetchone()
@@ -408,14 +419,14 @@ def incident_state(store: Store, event_id: str, mono: float, baseline_rev: int =
     event_kind = store.event(event_id)["kind"]
     doors: Dict[str, DoorState] = {}
     actions: List[str] = []
-    revs_by_door = views.door_revs(revs, baseline_rev)
     today = store.event_time(event_id).date()
+    revs_by_door = views.door_revs(revs, baseline_rev, day=today)
     with store.read() as conn:
         kinds = {r["door"]: r["kind"] for r in conn.execute(
             "SELECT door, kind FROM bindings WHERE event_id=? AND active=1", (event_id,)).fetchall()}
         for door in sorted(head.snapshot.rooms):
             rev = revs_by_door[door]
-            screen = _screen_status(conn, event_id, door, rev, mono)
+            screen = _screen_status(conn, event_id, door, rev, mono, today)
             paper = _paper(conn, event_id, door, rev, today)
             off = _screen_off(conn, event_id, door)
             has_screen = head.snapshot.rooms[door].has_screen
@@ -505,8 +516,9 @@ def drill_checks(store: Store, event_id: str, mono: float) -> Tuple[DrillCheck, 
         f"Sheet {b_sheets[0]['sheet_id']} printed." if b_sheets else "No sheet printed for this door yet.")
     add(f"Reopen {DRILL_A} and lose {DRILL_B}, in one update", b_closed_rev is not None,
         f"Update {b_closed_rev} does both." if b_closed_rev else f"No update reopens {DRILL_A} and closes {DRILL_B}.")
-    b_now = views.door_rev(revs, DRILL_B, 1)
-    status = screen_status(store, event_id, DRILL_B, b_now, mono)
+    today = store.event_time(event_id).date()
+    b_now = views.door_rev(revs, DRILL_B, 1, day=today)
+    status = screen_status(store, event_id, DRILL_B, b_now, mono, today)
     resumed = b_closed_rev is not None and status.kind == "current"
     add(f"Resume the {DRILL_B} tile", resumed,
         f"{DRILL_B} reports update {b_now}." if resumed else f"Waiting for {DRILL_B} to report update {b_now}.")

@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS issued_cards (
     event_id TEXT NOT NULL, door TEXT NOT NULL, binding_id TEXT NOT NULL,
     epoch TEXT NOT NULL, serve_seq INTEGER NOT NULL, door_rev INTEGER NOT NULL,
     fingerprint TEXT NOT NULL, issued_mono REAL NOT NULL, issued_at TEXT NOT NULL,
-    issued_chain_seq INTEGER,
+    issued_chain_seq INTEGER, day TEXT,
     PRIMARY KEY (binding_id, epoch, serve_seq)
 );
 CREATE TABLE IF NOT EXISTS receipts (
@@ -111,6 +111,7 @@ _ADDED_COLUMNS = (
     ("bindings", "kind", "TEXT NOT NULL DEFAULT 'device'"),
     ("sheets", "day", "TEXT"),
     ("issued_cards", "issued_chain_seq", "INTEGER"),
+    ("issued_cards", "day", "TEXT"),
 )
 
 
