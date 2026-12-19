@@ -127,6 +127,13 @@ class LiveBundleTests(unittest.TestCase):
         self.assertIn("moment", boot)
         self.assertIn("__live/moment", boot)
 
+    def test_sw_guards_stale_writes_across_reset_and_moment(self):
+        """T4: an in-flight non-GET or boot must not overwrite IndexedDB after reset/moment starts."""
+        sw = (ROOT / "pages_src" / "live" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("let gen = 0;", sw)
+        self.assertIn("const myGen = ++gen;", sw)
+        self.assertIn("myGen === gen", sw)
+
 
 class LivePagesBuildTests(unittest.TestCase):
     def test_workflow_fetches_the_recorded_pyodide(self):

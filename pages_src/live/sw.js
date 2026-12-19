@@ -16,6 +16,7 @@ const STORE = "db";
 const KEY = "snapshot";
 
 let ready = null; // Promise<{ py, server, key }>
+let gen = 0; // bumped on reset/moment so stale writes never overwrite the new snapshot
 
 // After the first visit everything comes from this cache, so the demo also starts offline. Pyodide's own
 // downloads use fetch() inside this worker, which never reaches the fetch handler: route them here too.
@@ -56,7 +57,7 @@ async function idbDo(mode, fn) {
   }
 }
 
-async function boot(fresh, preset = null) {
+async function boot(fresh, preset = null, myGen = gen) {
   const py = await loadPyodide({ indexURL: new URL("pyodide/", SCOPE).href, createPyodideModule });
   const zip = await (await fetch(new URL("wrongdoor.zip", SCOPE), { cache: "no-cache" })).arrayBuffer();
   py.unpackArchive(zip, "zip", { extractDir: "/home/pyodide/" });
@@ -67,7 +68,7 @@ async function boot(fresh, preset = null) {
   const saved = preset ? preset : (fresh ? null : await idbDo("readonly", (s) => s.get(KEY)).catch(() => null));
   const bytes = saved ? (saved instanceof Uint8Array ? saved : new Uint8Array(saved)) : null;
   const key = server.start(bytes, BASE);
-  if (!saved) { await save(py, server); }
+  if (!saved && myGen === gen) { await save(py, server); }
   return { py, server, key };
 }
 
@@ -79,11 +80,15 @@ async function save(py, server) {
 }
 
 function live() {
-  if (!ready) { ready = boot(false).catch((err) => { ready = null; throw err; }); }
+  if (!ready) {
+    const myGen = gen;
+    ready = boot(false, null, myGen).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
+  }
   return ready;
 }
 
 async function answer(request, rel) {
+  const myGen = gen;
   const { py, server } = await live();
   const headers = {};
   for (const [k, v] of request.headers) { headers[k] = v; }
@@ -99,7 +104,7 @@ async function answer(request, rel) {
   let bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   const framed = request.destination === "iframe"; // the wall and its signs sit inside the bannered desk
   if (!framed && (out.get("Content-Type") || "").startsWith("text/html")) { bytes = withBanner(bytes); }
-  if (request.method !== "GET" && request.method !== "HEAD") { await save(py, server); }
+  if (request.method !== "GET" && request.method !== "HEAD" && myGen === gen) { await save(py, server); }
   const nullBody = status === 204 || status === 304 || request.method === "HEAD";
   return new Response(nullBody ? null : bytes, { status, headers: out });
 }
@@ -122,25 +127,31 @@ async function control(rel, url) {
     return Response.json({ key, base: BASE });
   }
   if (rel === "__live/reset") {
+    const myGen = ++gen;
     await idbDo("readwrite", (s) => s.delete(KEY));
-    ready = boot(true).catch((err) => { ready = null; throw err; });
-    const { key } = await ready;
+    const next = boot(true, null, myGen).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
+    if (myGen === gen) { ready = next; }
+    const { key } = await next;
     return Response.json({ key, base: BASE });
   }
   if (rel === "__live/moment") {
     const name = url.searchParams.get("name") || "";
+    const myGen = ++gen;
     if (!MOMENTS.includes(name)) {
       await idbDo("readwrite", (s) => s.delete(KEY));
-      ready = boot(true).catch((err) => { ready = null; throw err; });
-      const { key } = await ready;
+      const next = boot(true, null, myGen).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
+      if (myGen === gen) { ready = next; }
+      const { key } = await next;
       return Response.json({ key, base: BASE, moment: null, unknown: name });
     }
     const res = await cached(new Request(new URL(`moments/${name}.db`, SCOPE)));
     if (!res.ok) { throw new Error(`Could not load moment "${name}" (${res.status}).`); }
     const buf = await res.arrayBuffer();
-    await idbDo("readwrite", (s) => s.put(buf, KEY));
-    ready = boot(false, new Uint8Array(buf)).catch((err) => { ready = null; throw err; });
-    const { key } = await ready;
+    if (myGen === gen) { await idbDo("readwrite", (s) => s.put(buf, KEY)); }
+    const next = boot(false, new Uint8Array(buf), myGen)
+      .catch((err) => { if (myGen === gen) { ready = null; } throw err; });
+    if (myGen === gen) { ready = next; }
+    const { key } = await next;
     return Response.json({ key, base: BASE, moment: name, unknown: null });
   }
   return Response.json({ error: "Not found." }, { status: 404 });
