@@ -782,6 +782,41 @@ class BrowserE17(unittest.TestCase):
         self.assertIn("UB5.132", sign_text)
         self.assertLess(sign_text.index("Go"), sign_text.index("Spegel"))
 
+    def test_all_64_lines_render(self):
+        import json
+        from datetime import datetime
+        from wrongdoor import delivery
+        from wrongdoor.history import DATA, create_history_event
+        from wrongdoor.store import Store
+
+        srv = self.start()
+        store = Store.open(self.data / "wrongdoor.db")
+        ev = create_history_event(store)
+        spec = json.loads((DATA / "expected_answers.json").read_text(encoding="utf-8"))
+        page = self.page
+        bindings = {}
+        for item in spec["rows"]:
+            room = item["old_room"]
+            if room not in bindings:
+                bindings[room] = delivery.bind_door(store, ev, room)
+        for item in spec["rows"]:
+            room = item["old_room"]
+            binding, token = bindings[room]
+            arrive = datetime.fromisoformat(item["arrive_at"])
+            store.set_replay_now(ev, arrive)
+            page.goto("about:blank")
+            page.goto(f"http://127.0.0.1:{srv.port}/sign#event={ev}&door={room}&binding={binding}&token={token}")
+            expect(page.locator("#directions")).not_to_be_empty(timeout=5000)
+            text = page.locator("#directions").inner_text()
+            exp = item["expected"]
+            if exp["state"] == "not_listed":
+                self.assertIn("no longer on the schedule", text, item["title"])
+            else:
+                hhmm = datetime.fromisoformat(exp["start"]).strftime("%H:%M")
+                if exp["room"] in text and hhmm in text:
+                    continue
+                self.assertIn("same times", text, f"{item['title']}: {text!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

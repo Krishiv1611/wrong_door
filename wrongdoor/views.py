@@ -302,7 +302,7 @@ def redirect_text(r: Redirect, day: Optional[date] = None) -> str:
     if r.state == "started":
         return f"{r.title} started at {when} in {r.to_room}"
     if r.state == "ended":
-        return f"{r.title} has ended"
+        return f"{r.title} has ended · it was held in {r.to_room} at {when}"
     if r.state == "not_listed":
         return f"{r.title} is no longer on the schedule"
     if r.state == "on_hold":

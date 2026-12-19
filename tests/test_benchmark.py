@@ -1,7 +1,11 @@
 """H06: the old-ticket benchmark against its committed expected answers."""
+import tempfile
 import unittest
+from pathlib import Path
 
-from wrongdoor.benchmark import SYSTEMS, run_benchmark
+from wrongdoor.benchmark import SYSTEMS, run_benchmark, score_line_text
+from wrongdoor.history import create_history_event
+from wrongdoor.store import Store
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -11,10 +15,11 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_H06_denominators_and_systems(self):
         self.assertEqual(len(self.result.rows), 64)
-        self.assertEqual(SYSTEMS, ("current_only", "timetable_search", "wrong_door"))
+        self.assertEqual(SYSTEMS, ("current_only", "timetable_by_id", "title_exact", "wrong_door"))
         for system in SYSTEMS:
             c = self.result.counts[system]
-            self.assertEqual(sum(c[k] for k in ("correct", "wrong", "missing", "needs_review")), 64, system)
+            total = sum(c[k] for k in ("correct", "wrong", "missing", "needs_review", "ambiguous"))
+            self.assertEqual(total, 64, system)
 
     def test_wrong_door_never_wrong_and_answers_removed_talks(self):
         wd = self.result.counts["wrong_door"]
@@ -22,14 +27,32 @@ class BenchmarkTests(unittest.TestCase):
         removed = [r for r in self.result.rows if r.expected_state == "not_listed"]
         self.assertEqual(len(removed), 18)
         self.assertTrue(all(r.outcomes["wrong_door"] == "correct" for r in removed))
-        self.assertTrue(all(r.outcomes["timetable_search"] == "missing" for r in removed))
+        self.assertTrue(all(r.outcomes["timetable_by_id"] == "missing" for r in removed))
 
     def test_nextcloud_row(self):
         row = next(r for r in self.result.rows if r.guid == "300f8a08-5aea-5a74-81bf-7eca3dc24f9c")
-        self.assertEqual(row.outcomes,
-                         {"current_only": "missing", "timetable_search": "correct", "wrong_door": "correct"})
+        self.assertEqual(row.outcomes["wrong_door"], "correct")
+        self.assertEqual(row.outcomes["timetable_by_id"], "correct")
+        self.assertEqual(row.outcomes["current_only"], "missing")
         self.assertTrue(row.direct["wrong_door"])
-        self.assertFalse(row.direct["timetable_search"])
+        self.assertFalse(row.direct["timetable_by_id"])
+
+    def test_benchmark_uses_visible_text(self):
+        exp = {"state": "go_to", "room": "H.3244", "start": "2025-02-01T17:00:00+01:00"}
+        self.assertEqual(score_line_text(exp, "Talk has ended"), "wrong")
+        self.assertEqual(score_line_text(exp, "Talk has ended · it was held in H.3244 at 17:00"), "correct")
+
+    def test_title_exact_counts(self):
+        te = self.result.counts["title_exact"]
+        self.assertEqual(te["correct"], 42, te)
+
+    def test_benchmark_same_through_import_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store.open(Path(tmp) / "h.db", durable=False)
+            ev = create_history_event(store)
+            revs = store.revisions(ev)
+            via_import = run_benchmark(revs)
+            self.assertEqual(via_import.counts, self.result.counts)
 
 
 if __name__ == "__main__":

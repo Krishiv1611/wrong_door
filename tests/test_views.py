@@ -296,6 +296,13 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(row.source, inc.doors[B].source)
             self.assertIn("restart", row.restart_state.lower())
 
+    def test_ended_line_names_where_it_was(self):
+        from wrongdoor.views import Redirect, redirect_text
+        r = Redirect("g1", "Demo talk", "H.3244", t("17:00"), "ended")
+        line = redirect_text(r, DAY)
+        self.assertEqual(line, "Demo talk has ended · it was held in H.3244 at 17:00")
+        self.assertNotIn("go to", line.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
