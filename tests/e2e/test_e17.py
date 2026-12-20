@@ -753,15 +753,22 @@ class BrowserE17(unittest.TestCase):
                                   operator=True)[0], 200)
         expect(page.locator("#publish")).to_be_hidden(timeout=10000)
 
-    def test_power_cut_keeps_paper_requires_screens(self):
-        """J8: after a simulated power cut the desk says what survived; screens report again on their own."""
-        srv = self.start()
+    def test_desk_restart_button_restarts_the_process(self):
+        """B1: clicking Restart the server now confirms, replaces the child PID, and keeps state."""
+        from tests.test_supervisor import _child_pids
+
+        srv = self.start(supervised=True)
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
         self.open_wall()
         expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
-        page.get_by_role("button", name="Simulate a power cut").click()
-        expect(page.locator("#restart-banner")).to_contain_text("screens must report again", timeout=10000)
+        before_pids = set(_child_pids(srv.proc.pid))
+        self.assertTrue(before_pids, "expected supervised child process")
+        page.locator("#restart-server").click()
+        page.locator("#restart-confirm").click()
+        expect(page.locator("#restart-banner")).to_contain_text("Restarted at", timeout=20000)
+        after_pids = set(_child_pids(srv.proc.pid))
+        self.assertTrue(after_pids and after_pids.isdisjoint(before_pids), (before_pids, after_pids))
         expect(self.row(B)).to_contain_text("Up to date", timeout=20000)  # the tiles re-report by themselves
 
     def test_narrow_rows_never_split_words(self):

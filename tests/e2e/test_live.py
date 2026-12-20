@@ -337,6 +337,22 @@ class LiveDemo(unittest.TestCase):
         finally:
             ctx.close()
 
+    def test_live_restart_reboots_python_from_saved_data(self):
+        """B1: Restart the server now reboots Pyodide from the saved snapshot and shows Restarted at."""
+        self.open_desk()
+        page = self.page
+        self.open_wall()
+        expect(self.row(B)).to_contain_text("Up to date", timeout=30000)
+        page.locator("#lose-open").click()
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=30000)
+        page.locator("#restart-server").click()
+        page.locator("#restart-confirm").click()
+        expect(page.locator("#restart-banner")).to_contain_text("Restarted at", timeout=60000)
+        expect(page.locator("#problem-meta")).to_contain_text("update 2")
+
 
 if __name__ == "__main__":
     unittest.main()

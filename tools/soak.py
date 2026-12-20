@@ -69,7 +69,7 @@ def build_event(data_dir: Path, doors: int) -> tuple:
 class Server:
     def __init__(self, data_dir: Path, port: int = 0, startup_timeout: float = 30.0):
         data_dir.mkdir(parents=True, exist_ok=True)
-        args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir), "--port", str(port)]
+        args = [sys.executable, "-m", "wrongdoor", "--no-supervisor", "--data-dir", str(data_dir), "--port", str(port)]
         self.stderr_path = data_dir / f"soak-stderr-{time.monotonic_ns()}.log"
         self._err = open(self.stderr_path, "w", encoding="utf-8")
         try:

@@ -23,7 +23,6 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/hold` | operator | no | Put a talk on hold: its directions are withdrawn until released |
 | `GET` | `/api/events/{event}/invariants` | operator | no | Structural health checks for an event |
 | `POST` | `/api/events/{event}/pairing-code` | operator | no | A one-time 6-digit code to pair a phone or tablet |
-| `POST` | `/api/events/{event}/power-cut` | operator | no | Sandbox only: simulate a power cut scoped to this sandbox event; other events stay untouched |
 | `POST` | `/api/events/{event}/preview` | operator | no | Preview a closure repair, a manual change, or a restore; publishes nothing |
 | `POST` | `/api/events/{event}/publish` | operator | no | Publish a preview as one atomic update (idempotent by key) |
 | `POST` | `/api/events/{event}/reimport` | operator | no | Compare a newer schedule export with what is published |
@@ -49,6 +48,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `GET` | `/api/policy` | public | yes | Timing rules shared by the server and every sign client |
+| `POST` | `/api/restart` | operator | no | Request a real server process restart (loopback operator only) |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen switched off |
 | `POST` | `/api/vol/{event}/screen-covered` | volunteer | yes | A volunteer reports a screen physically covered (persists until operator confirms restoration) |
 | `POST` | `/api/vol/{event}/sheet` | volunteer | yes | A volunteer reports a sheet up or down, with its code and observed version |

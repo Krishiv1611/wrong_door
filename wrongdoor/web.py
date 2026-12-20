@@ -31,8 +31,8 @@ from wrongdoor.httpbase import (
 from wrongdoor.routes_attendee import _door_page, _find, _history_ticket_json, _history_ticket_page, _print_sheet, _talk
 from wrongdoor.routes_desk import (
     _check_plan, _clock, _events, _go_live, _hold, _import,
-    _preview, _publish, _reimport, _release, _rooms_route, _settings_route,
-    _power_cut, _setup_route, _state, _tamper_demo,
+    _preview, _publish, _reimport, _release, _restart, _rooms_route, _settings_route,
+    _setup_route, _state, _tamper_demo,
 )
 from wrongdoor.routes_public import (
     _door_card, _door_receipt, _health, _page, _page_file, _pair,
@@ -98,7 +98,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/publish", _publish, "operator", False),
     Route("POST", "/api/events/{event}/hold", _hold, "operator", False),
     Route("POST", "/api/events/{event}/tamper-demo", _tamper_demo, "operator", False),
-    Route("POST", "/api/events/{event}/power-cut", _power_cut, "operator", False),
+    Route("POST", "/api/restart", _restart, "operator", False),
     Route("POST", "/api/events/{event}/check-plan", _check_plan, "operator", False),
     Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),
@@ -174,6 +174,7 @@ class App:
         self.request_counts: Dict[str, int] = {}
         self._count_lock = threading.Lock()
         self._history_cache: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+        self.on_restart: Optional[Any] = None
 
     def history_summary(self, ev: str, revs: Sequence[Any]) -> List[Dict[str, Any]]:
         """History summary cached per (event_id, head revision number)."""
@@ -364,6 +365,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if resp.body and self.command != "HEAD":
             self.wfile.write(resp.body)
+        self.wfile.flush()
+        if getattr(self.server, "restart_pending", False):
+            self.server.restart_pending = False
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def do_GET(self) -> None:  # noqa: N802 - http.server naming
         self.server.app.handle(self, "GET")
@@ -432,7 +437,8 @@ def ensure_sandbox(store: Store) -> Optional[str]:
         return store.create_event("simulated-incident", sample, now, name="FOSDEM 2025 (real schedule)")
 
 
-def serve(data_dir: Path, port: Optional[int], lan: bool, base_path: str = "") -> None:
+def serve(data_dir: Path, port: Optional[int], lan: bool, base_path: str = "",
+          supervised: bool = False) -> None:
     store = Store.open(Path(data_dir) / "wrongdoor.db")
     ensure_sandbox(store)
     chosen = resolve_port(store, port)
@@ -442,6 +448,14 @@ def serve(data_dir: Path, port: Optional[int], lan: bool, base_path: str = "") -
         print(f"Port {chosen} is in use. Close the other Wrong Door or start with --port <another>.",
               file=sys.stderr)
         raise SystemExit(2)
+    server.restart_pending = False
+    server.restart_requested = False
+    if supervised:
+        def _req_restart() -> None:
+            server.restart_requested = True
+            server.restart_pending = True
+
+        server.app.on_restart = _req_restart
     bound = server.server_address[1]
     remember_port(store, bound)
     print(f"Desk: http://127.0.0.1:{bound}{server.app.base_path}/desk#k={server.app.operator_key}", flush=True)
@@ -453,6 +467,11 @@ def serve(data_dir: Path, port: Optional[int], lan: bool, base_path: str = "") -
         print("Stopped.", flush=True)
     finally:
         server.server_close()
+        store.close()
+    if server.restart_requested:
+        from wrongdoor.supervisor import RESTART_EXIT
+
+        raise SystemExit(RESTART_EXIT)
 
 
 _SPLIT_MODULES = ("httpbase", "routes_desk", "routes_tools", "routes_public", "routes_attendee")

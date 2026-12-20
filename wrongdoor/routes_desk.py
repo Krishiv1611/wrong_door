@@ -117,20 +117,12 @@ def _check_plan(app: "App", req: Request) -> Response:
                                            for m in v.optimal]})
 
 
-def _power_cut(app: "App", req: Request) -> Response:
-    """Sandbox only: simulate a power cut scoped to this sandbox event; other events stay untouched."""
-    ev = req.params["event"]
-    try:
-        info = app.store.event(ev)
-    except KeyError:
-        raise HTTPError(404, "Unknown event.")
-    if EVENT_MODES.get(info["kind"]) != "sandbox":
-        raise HTTPError(409, "A simulated power cut runs only in the sandbox, never on a real event.")
-    delivery.simulate_power_cut(app.store, ev)
-    return json_response(200, {"note": "A simulated outage scoped to this sandbox event only: its earlier screen "
-                                       "reports stop counting, while history and paper reports are kept and other "
-                                       "events are untouched. Real process restarts are tested in the crash drills "
-                                       "(python -m wrongdoor drill)."})
+def _restart(app: "App", req: Request) -> Response:
+    """Request a real server process restart (loopback operator only)."""
+    if app.on_restart is None:
+        raise HTTPError(409, "Restart needs the supervisor (run without --no-supervisor).")
+    app.on_restart()
+    return json_response(202, {"restarting": True})
 
 
 def _tamper_demo(app: "App", req: Request) -> Response:

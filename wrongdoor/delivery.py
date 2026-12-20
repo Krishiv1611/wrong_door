@@ -49,30 +49,9 @@ def reset_epoch() -> str:
     return _EPOCH
 
 
-def _sim_epoch(conn: Any, event_id: str) -> Optional[str]:
-    row = conn.execute("SELECT value FROM settings WHERE key=?", (f"{event_id}:sim_epoch",)).fetchone()
-    return row["value"] if row else None
-
-
 def effective_epoch(conn: Any, event_id: str) -> str:
-    """Process epoch composed with any sandbox-only simulated outage generation for this event."""
-    sim = _sim_epoch(conn, event_id)
-    return f"{_EPOCH}:{sim}" if sim else _EPOCH
-
-
-def simulate_power_cut(store: Store, event_id: str) -> str:
-    """Advance one sandbox event's simulated generation without touching other events or the shared store."""
-    gen = secrets.token_hex(4)
-    at = utc_now()
-    with store.transaction() as conn:
-        row = conn.execute("SELECT kind FROM events WHERE id=?", (event_id,)).fetchone()
-        if row is None:
-            raise KeyError(event_id)
-        if row["kind"] not in WALL_EVENT_KINDS:
-            raise PermissionError("A simulated power cut runs only in a sandbox event, never on a real event.")
-        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (f"{event_id}:sim_epoch", gen))
-        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (f"{event_id}:sim_restart_at", at))
-    return f"{_EPOCH}:{gen}"
+    """The current process epoch."""
+    return _EPOCH
 
 
 def _hash_token(token: str) -> str:
@@ -563,8 +542,7 @@ def restart_facts(store: Store, event_id: str, incident: IncidentState, head_num
             (event_id, epoch)).fetchone()
         if earlier is None:
             return None
-        sim_at_row = c.execute("SELECT value FROM settings WHERE key=?", (f"{event_id}:sim_restart_at",)).fetchone()
-        at = max(started_at(), sim_at_row["value"]) if sim_at_row else started_at()
+        at = started_at()
         row = c.execute("SELECT seq FROM chain_heads WHERE event_id=?", (event_id,)).fetchone()
         history_rows = int(row["seq"]) if row else 0
         sheets_up = sorted({sid for d in incident.doors.values() for sid in d.paper.posted_sheets})

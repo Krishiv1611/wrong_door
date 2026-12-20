@@ -180,8 +180,14 @@
       <button type="button" id="reimport-open">Load a newer version…</button>
       <button type="button" id="pair-open">Pair a phone…</button>
       <button type="button" id="tamper-open" hidden>Try to break the history</button>
-      <button type="button" id="power-cut" hidden>Simulate a power cut</button>
+      <button type="button" id="restart-server">Restart the server now (real process restart; every screen must report again)</button>
       <button type="button" id="alt-sandbox">Try alternate venue</button>
+    </div>
+    <div id="restart-confirm-box" class="panel-form" hidden>
+      <p>Restart the server process now? History and paper reports are kept; every screen must report again.</p>
+      <button type="button" id="restart-confirm">Confirm restart</button>
+      <button type="button" id="restart-cancel">Cancel</button>
+      <span id="restart-status" role="status"></span>
     </div>
     <div id="tamper" class="panel-form" hidden>
       <p>A copy of this sandbox's database gets one character changed in its newest history row. Then the

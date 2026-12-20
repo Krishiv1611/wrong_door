@@ -43,7 +43,7 @@ class _Server:
             env["WRONGDOOR_FAULT"] = fault
         data_dir.mkdir(parents=True, exist_ok=True)
         self.stderr_path = data_dir / f"drill-stderr-{time.monotonic_ns()}.log"
-        args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
+        args = [sys.executable, "-m", "wrongdoor", "--no-supervisor", "--data-dir", str(data_dir)]
         if port is not None:
             args += ["--port", str(port)]
         self._err = open(self.stderr_path, "w", encoding="utf-8")

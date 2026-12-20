@@ -40,6 +40,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="serve under a path prefix, e.g. /wrong_door/live (default: the root)")
     parser.add_argument("--data-dir", default=None,
                         help="where the database lives (default: ./wrongdoor-data for serve, temp dir for drill)")
+    parser.add_argument("--no-supervisor", action="store_true",
+                        help="serve in a single process without automatic restart")
+    parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
@@ -63,9 +66,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if drillscript.run(Path(args.data_dir), sys.stdout) else 1
         with tempfile.TemporaryDirectory() as tmp:
             return 0 if drillscript.run(Path(tmp) / "data", sys.stdout) else 1
+    if not args.child and not args.no_supervisor:
+        from wrongdoor import supervisor
+
+        child_argv: list[str] = []
+        if args.data_dir is not None:
+            child_argv += ["--data-dir", args.data_dir]
+        if args.port is not None:
+            child_argv += ["--port", str(args.port)]
+        if args.lan:
+            child_argv.append("--lan")
+        if args.base_path:
+            child_argv += ["--base-path", args.base_path]
+        return supervisor.run(child_argv)
     from wrongdoor.web import serve
 
-    serve(Path(args.data_dir or "wrongdoor-data"), args.port, args.lan, args.base_path)
+    serve(Path(args.data_dir or "wrongdoor-data"), args.port, args.lan, args.base_path, supervised=args.child)
     return 0
 
 

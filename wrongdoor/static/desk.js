@@ -486,7 +486,6 @@ function renderState() {
   $("event-mode").textContent = state.mode || "";
   $("go-live").hidden = state.mode !== "rehearsal";
   $("tamper-open").hidden = state.mode !== "sandbox";  // never offered on a real event's history
-  $("power-cut").hidden = state.mode !== "sandbox";
   renderNaive();
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
@@ -1445,10 +1444,32 @@ function renderNaive() {
 }
 $("naive-toggle").addEventListener("change", renderNaive);
 
-// "Simulate a power cut" (sandbox only): advances this sandbox event's simulated generation only.
-// Other events and the shared store stay untouched; crash drills test real process restarts.
-$("power-cut").addEventListener("click", async () => {
-  const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/power-cut`, {});
-  $("publish-result").textContent = status === 200 ? data.note : (data.error || `Could not simulate (${status}).`);
-  refresh();
+// Real process restart (loopback operator only): exits 75 and the supervisor restarts on the same port.
+$("restart-server").addEventListener("click", () => {
+  $("restart-status").textContent = "";
+  $("restart-confirm-box").hidden = false;
+});
+$("restart-cancel").addEventListener("click", () => {
+  $("restart-confirm-box").hidden = true;
+});
+$("restart-confirm").addEventListener("click", async () => {
+  $("restart-confirm").disabled = true;
+  $("restart-status").textContent = "Restarting server…";
+  const { status, data } = await api("POST", "/api/restart", {});
+  if (status !== 202) {
+    $("restart-confirm").disabled = false;
+    $("restart-status").textContent = (data && data.error) || `Could not restart (${status}).`;
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const h = await api("GET", "/api/health");
+    if (h.status === 200) { break; }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  $("restart-confirm").disabled = false;
+  $("restart-confirm-box").hidden = true;
+  $("restart-status").textContent = "";
+  await refresh();
 });

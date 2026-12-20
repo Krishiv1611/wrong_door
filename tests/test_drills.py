@@ -43,7 +43,9 @@ def _has_saved_port(data_dir: Path) -> bool:
 class Server:
     """``python -m wrongdoor`` in a subprocess, on a data directory that survives restarts."""
 
-    def __init__(self, data_dir: Path, port: Optional[int] = None, fault: Optional[str] = None):
+    def __init__(self, data_dir: Path, port: Optional[int] = None, fault: Optional[str] = None,
+                 supervised: bool = False):
+        self.supervised = supervised
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("WRONGDOOR_FAULT", None)
         if fault:
@@ -51,6 +53,8 @@ class Server:
         self.stderr_path = data_dir / f"stderr-{time.monotonic_ns()}.log"
         data_dir.mkdir(parents=True, exist_ok=True)
         args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
+        if not supervised:
+            args.append("--no-supervisor")
         self.base = os.environ.get("WRONGDOOR_BASE_PATH", "").rstrip("/")  # B1: run any suite under a prefix
         if self.base:
             args += ["--base-path", self.base]
@@ -114,7 +118,10 @@ class Server:
 
     def stop(self) -> None:
         if self.proc.poll() is None:
-            self.proc.kill()
+            if self.supervised and sys.platform == "win32":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True, timeout=10)
+            else:
+                self.proc.kill()
             self.proc.wait(timeout=10)
         if not self.proc.stdout.closed:
             self.proc.stdout.close()

@@ -27,7 +27,7 @@ python -m wrongdoor
 1. **Open the desk link it prints** and tick **Compare with a naive status board** before printing any sheet.
 2. Follow the guided drill at the top: lose a room, pause a door, preview — open **Try your own moves** to test a double booking (refused) or a valid longer plan (told the proven minimum) — then publish, print its sheet, change again, put the old sheet up, resume, and take it down in **either order**. Watch the naive board claim "closed" too early while Wrong Door stays open.
 3. **Tools → Try alternate venue** loads a separate 4-room venue (`HALL-1`–`HALL-4`, no FOSDEM room IDs) so you can trigger your own A → B → A swap and verify the same rules.
-4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. **Tools → Simulate a power cut** triggers an event-scoped simulated restart (live and rehearsal events stay untouched) and shows what survives.
+4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. **Tools → Restart the server now** triggers a real process restart (exit 75, respawned by the supervisor on the same port) and shows what survives.
 5. In a second terminal, with the desk still open:
 
 ```powershell
@@ -47,7 +47,7 @@ One file instead of a clone: `python wrongdoor.pyz` from the release (`python to
 | FOSDEM 2025 rooms, talks, times and seat capacities | **Real** (CC BY 2.0 BE) |
 | The closed room and each talk's seat demand in the sandbox | **Simulated** |
 | The "FOSDEM 2025 history" event (30 January schedule → final schedule) | **Real** ([provenance](wrongdoor/data/fosdem2025/PROVENANCE.md)) |
-| Door wall tiles, the naive board, the tamper and power-cut buttons | Sandbox only; never on a live or historical event |
+| Door wall tiles, the naive board, and the tamper button | Sandbox only; never on a live or historical event |
 
 ## Try to break it
 

@@ -20,6 +20,7 @@ let runtime = null; // Promise<{ py, server }>
 let gen = 0; // bumped on reset/moment so stale writes never overwrite the new snapshot
 let storageBlocked = false; // set if a write failed and storage could not be read back either
 let memoryOnly = false; // set when browser storage is unavailable so the session stays usable in memory
+let memSnap = null; // keeps in-memory bytes across __live/restart when storage is unavailable
 let txQueue = Promise.resolve();
 let mutQueue = Promise.resolve();
 const UNAVAILABLE_MSG = "Browser storage is unavailable; event data is not saved in this browser.";
@@ -295,7 +296,31 @@ async function commitPreset(buf) {
   });
 }
 
+async function restartRuntime() {
+  return serialize(() => serializeMut(async () => {
+    let preset = null;
+    if (memoryOnly && runtime) {
+      const { server } = await runtime;
+      preset = copyBytes(server.snapshot());
+      memSnap = preset;
+    } else if (memoryOnly) {
+      preset = memSnap;
+    }
+    const myGen = ++gen;
+    runtime = null;
+    ready = null;
+    storageBlocked = false;
+    const state = await boot(false, preset, myGen);
+    if (myGen === gen) { ready = Promise.resolve(state); }
+    return state;
+  }));
+}
+
 async function control(rel, url) {
+  if (rel === "__live/restart") {
+    const { key, storageWarning } = await restartRuntime();
+    return Response.json({ key, base: BASE, restarted: true, storageWarning: storageWarning || "" });
+  }
   if (rel === "__live/key") {
     const { key, storageWarning } = await live();
     return Response.json({ key, base: BASE, storageWarning: storageWarning || "" });
@@ -383,6 +408,25 @@ self.addEventListener("fetch", (event) => {
   if (rel === "sw.js") { return; }
   if (OWN.has(rel) || rel.startsWith("pyodide/") || rel.startsWith("moments/")) {
     event.respondWith(cached(event.request));
+    return;
+  }
+  if (rel === "api/restart" && event.request.method === "POST") {
+    event.respondWith((async () => {
+      const { server } = await live();
+      const headers = {};
+      for (const [k, v] of event.request.headers) { headers[k] = v; }
+      if (headers.origin === SCOPE.origin) { headers.origin = "wrongdoor-live-same-origin"; }
+      const auth = server.handle("GET", BASE + "/api/events", JSON.stringify(headers), new Uint8Array());
+      const [status, headersJson, raw] = auth.toJs();
+      auth.destroy();
+      if (status !== 200) {
+        return new Response(raw, { status, headers: new Headers(JSON.parse(headersJson)) });
+      }
+      await restartRuntime();
+      return Response.json({ restarting: true }, { status: 202 });
+    })().catch((err) => new Response(
+      `Wrong Door's in-browser server failed: ${err && err.message ? err.message : err}`,
+      { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } })));
     return;
   }
   const work = rel.startsWith("__live/") ? control(rel, url) : answer(event.request, rel);
