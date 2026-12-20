@@ -42,11 +42,15 @@ class SabotageTests(unittest.TestCase):
         for path in pkg.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
-                names = ([a.name for a in node.names] if isinstance(node, ast.Import)
-                         else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
-                for name in names:
-                    self.assertFalse(name.startswith(("unittest", "tools.sabotage_catalogue", "sabotage_catalogue")),
-                                     f"{path.name} imports {name}")
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [f"{node.module or ''}.{a.name}" for a in node.names]
+                else:
+                    continue
+                banned = ("unittest.mock", "tools.sabotage_catalogue", "sabotage_catalogue")
+                for name in names:  # verify.py may run unittest suites; nothing may use mock or the catalogue
+                    self.assertFalse(name.startswith(banned), f"{path.name} imports {name}")
 
 
 if __name__ == "__main__":
