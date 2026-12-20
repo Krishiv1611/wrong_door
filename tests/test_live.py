@@ -131,6 +131,23 @@ class LiveBundleTests(unittest.TestCase):
         self.assertIn("moment", boot)
         self.assertIn("__live/moment", boot)
 
+    def test_instant_answers_equal_python(self):
+        import json
+        from dataclasses import asdict
+        from datetime import date
+        from wrongdoor import history
+
+        answers = json.loads(build_pages.instant_ticket_json())
+        revisions = history.load_history()
+        self.assertGreaterEqual(len(answers), len(revisions[0].snapshot.sessions))
+        for raw, recorded in answers.items():
+            room, day, clock, title, guid = json.loads(raw)
+            answer, choices = history.resolve_ticket(revisions, room, date.fromisoformat(day), clock, title, guid)
+            expected = asdict(answer) if answer else {
+                "choices": [{"guid": item.guid, "title": item.title} for item in choices],
+            }
+            self.assertEqual(recorded, expected, raw)
+
     def test_sw_guards_stale_writes_across_reset_and_moment(self):
         """T4: an in-flight non-GET or boot must not overwrite IndexedDB after reset/moment starts."""
         sw = (ROOT / "pages_src" / "live" / "sw.js").read_text(encoding="utf-8")

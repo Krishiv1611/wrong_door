@@ -20,6 +20,11 @@
   </noscript>
   <p id="status" class="live-status" role="status" aria-live="polite">Starting…</p>
   <progress id="progress" max="4" value="0"></progress>
+  <section id="instant-ticket" aria-label="Archived ticket preview" aria-live="polite" hidden>
+    <p id="instant-answer"></p>
+    <ul id="instant-choices" hidden></ul>
+    <small>Answer precomputed by the same code. Live check loading…</small>
+  </section>
   <p class="live-actions">
     <a id="open-desk" class="live-button" href="#" hidden>Open the desk</a>
     <button type="button" id="reset" hidden>Reset the demo</button>

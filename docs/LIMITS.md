@@ -21,6 +21,7 @@ Wall tiles bind doors **only** in `simulated-incident` and `teaching` sandbox ev
 - **Browser coverage:** Tested in Chromium, Firefox, and Playwright WebKit 27.2 on Windows (`tests.e2e.test_live`: Chromium 8/8; Firefox and WebKit each 5 passed + 3 skipped that need Chromium's DevTools protocol). Real Safari on macOS/iOS has not yet been tested.
 - **Download size:** First visit fetches Pyodide 314.0.8 core and stdlib (about 7 MB compressed; 13.5 MB raw) plus four prebuilt moment databases (`start`, `after-publish`, `old-sheet-up`, `closed`, 5.1 MB raw total) and `wrongdoor.zip`, cached by the service worker for offline reuse.
 - **Storage:** All data stays in this browser (IndexedDB); nothing is sent to a server. Clearing site data or clicking **Reset** removes the sandbox state.
+- **Ticket preview:** Links matching the precomputed archive inputs can show a labelled answer while Python starts. The preview uses the archived FOSDEM schedule and hands off to the live ticket checker when it is ready.
 - **Restart and offline tests:** Automated tests that force a service-worker restart or load offline after shutdown (`test_live_state_survives_worker_restart`, `test_live_reset_restores_sandbox`, `test_live_works_offline_after_first_load`) require Chromium's DevTools protocol (`ServiceWorker.stopAllWorkers`) and are skipped on Firefox.
 - **Single-browser scope:** The in-browser demo runs in a module service worker inside one browser profile; pairing a separate phone over Wi-Fi requires running `python -m wrongdoor --lan` locally.
 

@@ -53,6 +53,32 @@ function safeGo(raw) {
   return raw;
 }
 
+async function showInstantTicket() {
+  const path = safeGo(GO);
+  if (!path || !path.startsWith("history/ticket?")) { return; }
+  const params = new URL(path, location.href).searchParams;
+  const names = ["room", "day", "time", "title", "guid"];
+  if ([...params.keys()].some((key) => !names.includes(key) || params.getAll(key).length !== 1)) { return; }
+  const query = names.map((name) => params.get(name)?.trim() || null);
+  const answers = await ask("instant.json");
+  const answer = answers[JSON.stringify(query)];
+  if (!answer) { return; }
+  if (answer.answer_line) {
+    $("instant-answer").textContent = answer.answer_line;
+  } else if (answer.choices?.length > 1) {
+    $("instant-answer").textContent = "More than one talk matches that ticket.";
+    $("instant-choices").replaceChildren(...answer.choices.map((choice) => {
+      const item = document.createElement("li");
+      item.textContent = choice.title;
+      return item;
+    }));
+    $("instant-choices").hidden = false;
+  } else {
+    return;
+  }
+  $("instant-ticket").hidden = false;
+}
+
 function showReady(key, message, storageWarning = "") {
   const warn = storageWarning ? ` Note: ${storageWarning}` : "";
   setStatus(message + warn, 4);
@@ -197,4 +223,5 @@ $("confirm-reset").addEventListener("click", async () => {
   }
 });
 
+showInstantTicket().catch(() => {}); // The live route remains available if the preview is missing.
 runStart();

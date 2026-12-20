@@ -93,7 +93,11 @@ def create_history_event(store) -> str:
 def resolve_old_ticket(store, event_id: str, room: str, day: date, hhmm: str, title_part: str,
                        guid: Optional[str] = None):
     """Return (answer, candidates) for an archived historical-real event."""
-    revs = store.revisions(event_id)
+    return resolve_ticket(store.revisions(event_id), room, day, hhmm, title_part, guid)
+
+
+def resolve_ticket(revs, room: str, day: date, hhmm: str, title_part: str, guid: Optional[str] = None):
+    """Resolve the ticket against an explicit pair of archive revisions."""
     candidates = ticket_candidates(revs, room, day, hhmm, title_part)
     if not candidates:
         return None, ()

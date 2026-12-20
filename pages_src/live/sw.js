@@ -6,7 +6,7 @@ import createPyodideModule from "./pyodide/pyodide.asm.mjs"; // static: service 
 
 const SCOPE = new URL(self.registration.scope);
 const BASE = SCOPE.pathname.replace(/\/$/, ""); // e.g. /wrong_door/live
-const OWN = new Set(["", "index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip"]);
+const OWN = new Set(["", "index.html", "sw.js", "boot.js", "live.css", "server.py", "wrongdoor.zip", "instant.json"]);
 const MOMENTS = ["start", "after-publish", "old-sheet-up", "closed"];
 const MOMENT_FILES = MOMENTS.map((name) => `moments/${name}.db`);
 const PYODIDE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"];
@@ -383,10 +383,10 @@ async function control(rel, url) {
 }
 
 self.addEventListener("install", (event) => {
-  const required = [...OWN].filter((f) => f !== "sw.js")
+  const required = [...OWN].filter((f) => f !== "sw.js" && f !== "instant.json")
     .concat(PYODIDE.map((f) => `pyodide/${f}`))
     .map((f) => new URL(f, SCOPE).href);
-  const optional = MOMENT_FILES.map((f) => new URL(f, SCOPE).href);
+  const optional = [...MOMENT_FILES, "instant.json"].map((f) => new URL(f, SCOPE).href);
   // Mandatory runtime files must cache completely or install fails (keeping the prior release cache).
   // Optional preset snapshots settle individually so one missing example never blocks startup.
   event.waitUntil((async () => {

@@ -19,8 +19,8 @@ SITE = os.environ.get("WRONGDOOR_LIVE_SITE", "")
 B = "UD2.218A"
 
 
-def serve_site():
-    handler = functools.partial(_Quiet, directory=str(Path(SITE)))
+def serve_site(handler_type=None):
+    handler = functools.partial(handler_type or _Quiet, directory=str(Path(SITE)))
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/wrong_door/live/"
@@ -105,6 +105,31 @@ class LiveDemo(unittest.TestCase):
         expect(self.page.locator("body")).to_contain_text("Blink them to death using Embedded Swift")
         expect(self.page.locator("body")).to_contain_text("Why Swift is the Next Big Thing for IoT")
         self.assertIn("/wrong_door/live/history/ticket", self.page.url)
+
+    def test_ticket_answer_before_python_loads(self):
+        resume = threading.Event()
+
+        class DelayedRuntime(_Quiet):
+            def do_GET(self):
+                if "/pyodide/" in self.path:
+                    resume.wait(20)
+                super().do_GET()
+
+        server, root = serve_site(DelayedRuntime)
+        go = "history/ticket%3Froom%3DK.4.401%26day%3D2025-02-01%26time%3D15%3A10%26title%3DSwift"
+        try:
+            self.page.goto(root + "?go=" + go, wait_until="domcontentloaded")
+            expect(self.page.locator("#instant-ticket")).to_contain_text("More than one talk matches", timeout=1000)
+            expect(self.page.locator("#instant-ticket")).to_contain_text("precomputed by the same code")
+            expect(self.page.locator("#instant-ticket")).to_contain_text("Why Swift is the Next Big Thing for IoT")
+            resume.set()
+            expect(self.page.locator("body")).to_contain_text("More than one talk matches", timeout=90000)
+            self.page.wait_for_url("**/history/ticket?**", timeout=90000)
+            expect(self.page.locator("#instant-ticket")).to_have_count(0)
+        finally:
+            resume.set()
+            server.shutdown()
+            server.server_close()
 
     def test_deep_link_cold_visit(self):
         """F5 2b: a link into the demo opened in a fresh browser (a scanned QR code) still reaches its page."""

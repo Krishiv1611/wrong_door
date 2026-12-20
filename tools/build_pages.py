@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -221,6 +222,29 @@ def live_zip_members(root: Path) -> Dict[str, Path]:
     return members
 
 
+@lru_cache(maxsize=1)
+def instant_ticket_json() -> str:
+    """Generate the old-ticket preview with the same archive resolver as the live app."""
+    from dataclasses import asdict
+    from datetime import date
+    from wrongdoor import history
+
+    revisions = history.load_history()
+    tickets = {(s.room, s.start.date(), s.start.strftime("%H:%M"), s.title, None)
+               for s in revisions[0].snapshot.sessions.values() if s.status != "removed"}
+    swift = ("K.4.401", date(2025, 2, 1), "15:10", "Swift")
+    tickets.add((*swift, None))
+    tickets.update((*swift, s.guid) for s in history.ticket_candidates(revisions, *swift))
+    answers = {}
+    for room, day, clock, title, guid in sorted(tickets, key=lambda ticket: (*ticket[:4], ticket[4] or "")):
+        answer, choices = history.resolve_ticket(revisions, room, day, clock, title, guid)
+        key = json.dumps((room, day.isoformat(), clock, title, guid), ensure_ascii=False, separators=(",", ":"))
+        answers[key] = asdict(answer) if answer else {
+            "choices": [{"guid": session.guid, "title": session.title} for session in choices],
+        }
+    return json.dumps(answers, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
     """Pack the live demo into out/live/, or say on the landing page that this build has none."""
     if pyodide_cache is None:
@@ -245,6 +269,9 @@ def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
         shutil.copy2(root / "pages_src" / "live" / name, live / name)
         build.update((live / name).read_bytes())
     build.update((live / "wrongdoor.zip").read_bytes())
+    instant = instant_ticket_json()
+    (live / "instant.json").write_text(instant, encoding="utf-8", newline="\n")
+    build.update(instant.encode("utf-8"))
     for name in MOMENTS:
         build.update((live / "moments" / f"{name}.db").read_bytes())
     sw = live / "sw.js"  # a new cache name whenever any packed file changes, so a deploy is never stale
