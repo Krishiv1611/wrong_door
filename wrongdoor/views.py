@@ -153,8 +153,13 @@ def _build(revs: Sequence[Revision], door: str, baseline_rev: int, day: Optional
         stale = [p for p in hosted if not (live_here and (x.room, x.start, x.end) == (p.room, p.start, p.end))]
         if not stale:
             continue  # self-redirect: room and time both match the current state
-        title = x.title if x is not None else guid
-        redirects.append((stale[0].start, _redirect(x, guid, title, now), x.track if x else None))
+        if x is not None:
+            title, track = x.title, x.track
+        else:
+            prev_s = next((r.snapshot.sessions[guid] for r in reversed(revs) if guid in r.snapshot.sessions), None)
+            title = prev_s.title if prev_s is not None else guid
+            track = prev_s.track if prev_s is not None else None
+        redirects.append((stale[0].start, _redirect(x, guid, title, now), track))
     redirects.sort(key=lambda item: (item[0], item[1].title, item[1].guid))
 
     grouped: List[TrackRedirect] = []

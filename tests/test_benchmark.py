@@ -56,6 +56,27 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(score_line_text(rem_exp, "Looking for X? Go to UB5.132 · 17:00", sat), "wrong")
         self.assertEqual(score_line_text(rem_exp, "X is no longer on the schedule", sat), "correct")
 
+    def test_reinstated_message_is_not_a_removal(self):
+        text = "Talk is no longer on the schedule. Reinstated in H.3244 at 17:00"
+        self.assertEqual(score_line_text({"state": "not_listed"}, text), "wrong")
+        # Unrelated title with matching destination must also fail when expected_title is given.
+        exp = {"state": "go_to", "room": "H.3244", "start": "2025-02-01T17:00:00+01:00"}
+        self.assertEqual(score_line_text(exp, "Looking for Wrong Talk? Go to H.3244 · 17:00",
+                                         expected_title="Nextcloud BoF"), "wrong")
+        self.assertEqual(score_line_text(exp, "Looking for Nextcloud BoF? Go to H.3244 · 17:00",
+                                         expected_title="Nextcloud BoF"), "correct")
+        # Group notice checks require matching track and exact 'same times' suffix.
+        from wrongdoor.benchmark import _score_group_text
+        g_exp = {"state": "go_to", "room": "UA2.118", "start": "2025-02-01T10:30:00+01:00"}
+        g_item = {"old_start": "2025-02-01T10:30:00+01:00"}
+        self.assertEqual(_score_group_text("Free Java", "UA2.118", True,
+                                           "The Free Java devroom is now in UA2.118", g_exp, g_item), "wrong")
+        self.assertEqual(_score_group_text("Free Java", "UA2.118", True,
+                                           "The Other devroom is now in UA2.118 · same times", g_exp, g_item), "wrong")
+        self.assertEqual(_score_group_text("Free Java", "UA2.118", True,
+                                           "The Free Java devroom is now in UA2.118 · same times", g_exp, g_item),
+                         "correct")
+
     def test_benchmark_reports_grouped_and_individual_breakdown(self):
         wd = self.result.counts["wrong_door"]
         self.assertIn("individual_direct", wd)

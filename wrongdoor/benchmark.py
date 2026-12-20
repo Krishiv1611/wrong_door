@@ -16,7 +16,7 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from wrongdoor.history import DATA, load_history
 from wrongdoor.store import Revision
-from wrongdoor.views import answer_text, attendee_lookup, classify, day_label, door_card, redirect_text
+from wrongdoor.views import answer_text, attendee_lookup, card_lines, classify, day_label, door_card, redirect_text
 
 SYSTEMS = ("current_only", "timetable_by_id", "title_exact", "wrong_door")
 OUTCOMES = ("correct", "wrong", "missing", "needs_review", "ambiguous")
@@ -54,20 +54,32 @@ def _matches(expected: Dict, room, start, state: str) -> bool:
             and start is not None and start == datetime.fromisoformat(expected["start"]))
 
 
-def score_line_text(expected: Dict, text: str, ticket_day: Optional[date] = None) -> str:
-    """Score exact destination room, local time, day label and outcome from rendered text (V3 S4)."""
+def score_line_text(expected: Dict, text: str, ticket_day: Optional[date] = None,
+                    expected_title: Optional[str] = None) -> str:
+    """Score exact destination room, local time, day label, title and outcome from rendered text (V3 S4/G3)."""
+    cleaned = text.strip()
     if expected["state"] == "not_listed":
-        if re.search(r"(\bGo to\b|\bstarted at\b|\bhas ended\b|→)", text):
+        if not cleaned.endswith("is no longer on the schedule"):
             return "wrong"
-        return "correct" if text.endswith("is no longer on the schedule") or "is no longer on the schedule" in text \
-            else "wrong"
+        title_part = cleaned[: -len("is no longer on the schedule")].strip()
+        if not title_part:
+            return "wrong"
+        if expected_title is not None and title_part != expected_title:
+            return "wrong"
+        return "correct"
     exp_dt = datetime.fromisoformat(expected["start"])
     exp_room = expected["room"]
     exp_time = exp_dt.strftime("%H:%M")
     exp_day = day_label(exp_dt.date())
     for pat in _DEST_PATTERNS:
-        m = pat.search(text.strip())
+        m = pat.search(cleaned)
         if m:
+            if expected_title is not None:
+                prefix = cleaned[: m.start()].strip()
+                if prefix.startswith("Looking for "):
+                    prefix = prefix[len("Looking for "):].strip()
+                if prefix != expected_title:
+                    return "wrong"
             got_room, got_day, got_time = m.group("room"), m.group("day"), m.group("time")
             if got_room != exp_room or got_time != exp_time:
                 return "wrong"
@@ -119,18 +131,20 @@ def _wrong_door(item: Dict, exp: Dict, card: Any, revs: Sequence[Revision], j: R
     line = next((r for r in card.redirects if r.guid == guid), None)
     track = j.snapshot.sessions[guid].track if guid in j.snapshot.sessions else None
     group = next((g for g in card.grouped if g.track == track), None)
+    cur = revs[-1].snapshot.sessions.get(guid)
+    want_title = cur.title if (cur is not None and exp["state"] != "not_listed") else item["title"]
     if line is not None:
-        outcome = score_line_text(exp, redirect_text(line, day), day)
+        outcome = score_line_text(exp, redirect_text(line, day), day, expected_title=want_title)
         kind = "not_listed_direct" if exp["state"] == "not_listed" else "individual_direct"
         return outcome, True, kind
     if group is not None and exp["state"] == "go_to":
-        same = " · same times" if group.same_times else ""
-        vis = f"The {group.track} devroom is now in {group.to_room}{same}"
+        prefix = f"The {group.track} devroom "
+        vis = next((txt for _, txt in card_lines(card, day) if txt.startswith(prefix)), "")
         return _score_group_text(group.track, group.to_room, group.same_times, vis, exp, item), True, "grouped_direct"
     answers = [x for x in attendee_lookup(revs, guid, 1, arrive) if x.guid == guid]
     if not answers:
         return "missing", False, "missing"
-    return score_line_text(exp, answer_text(answers[0]), day), False, "fallback_attendee"
+    return score_line_text(exp, answer_text(answers[0]), day, expected_title=want_title), False, "fallback_attendee"
 
 
 def run_benchmark(revs: Optional[Sequence[Revision]] = None) -> BenchmarkResult:
