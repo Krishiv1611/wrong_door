@@ -155,8 +155,11 @@
       <h3 id="ticket-title">No sheet posted</h3>
       <p id="ticket-explain">A print request alone cannot confirm that paper is up.</p>
       <form id="desk-sheet-remove" class="desk-sheet-remove" hidden>
+        <label id="desk-sheet-pick-wrap" hidden>Sheet <select id="desk-sheet-pick"></select></label>
         <label>Why the desk is recording this without the sheet's code (kept in the history) <input id="desk-sheet-reason" maxlength="200" placeholder="Taken down at the door" required></label>
+        <p id="desk-sheet-discarded" class="hint" hidden></p>
         <button type="submit">Record: sheet taken down</button>
+        <button type="button" id="desk-sheet-recheck" hidden>I checked the door again</button>
       </form>
       <p id="ticket-result" role="status"></p>
     </section>

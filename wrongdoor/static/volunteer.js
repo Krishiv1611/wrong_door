@@ -77,15 +77,28 @@ $("sheet-form").addEventListener("submit", async (e) => {
     $("sheet-result").textContent = "Not confirmed · check connection and tap the same button to retry.";
     return;
   }
-  const body = await res.json().catch(() => ({}));
-  if (res.status < 500) { pendingIntents.delete(intent); }
+  const raw = await res.text();
+  let body = null;
+  try {
+    body = raw ? JSON.parse(raw) : null;
+  } catch (err) {
+    body = null;
+  }
+  if (res.status < 500 && body !== null) { pendingIntents.delete(intent); }
   if (res.ok) {
-    $("sheet-result").textContent = body.stale
-      ? "Recorded · this sheet is old · take it down"
-      : (body.verdict === "duplicate" ? "Already recorded." : "Recorded. Thank you.");
-    $("code").value = "";
+    if (!body || typeof body.verdict !== "string" || !Number.isInteger(body.version)
+        || typeof body.current_action !== "string") {
+      $("sheet-result").textContent = "Not confirmed · unexpected response from server · retry";
+    } else if (body.verdict === "duplicate" && body.current_action !== action) {
+      $("sheet-result").textContent = "This posting changed. Check the door again.";
+    } else {
+      $("sheet-result").textContent = body.stale
+        ? "Recorded · this sheet is old · take it down"
+        : (body.verdict === "duplicate" ? "Already recorded." : "Recorded. Thank you.");
+      $("code").value = "";
+    }
   } else {
-    $("sheet-result").textContent = body.error || "Not confirmed · retry";
+    $("sheet-result").textContent = (body && body.error) || "Not confirmed · retry";
   }
   load();
 });

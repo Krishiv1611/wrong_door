@@ -913,6 +913,117 @@ class BrowserE17(unittest.TestCase):
             "document.activeElement.closest('tr') && document.activeElement.closest('tr').dataset.door === 'UD2.218A'"
         ))
 
+    def test_desk_draft_cannot_follow_a_repost(self):
+        import io
+        from wrongdoor.drillscript import _Drill, _Server
+        srv = _Server(self.data, port=0)
+        self.servers.append(srv)
+        drill = _Drill(srv, io.StringIO())
+        drill.steps_1_to_4()
+        drill.steps_5_and_6()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        # The desk auto-selects the door with stale paper; select it explicitly anyway so the test
+        # cannot pass or fail because of the default selection.
+        page.locator("#doors tr", has=page.locator("th", has_text=B)).locator(".room-select").click()
+        form = page.locator("#desk-sheet-remove")
+        expect(form).to_be_visible(timeout=10000)
+        reason = page.locator("#desk-sheet-reason")
+        reason.fill("Confirmed first posting down")
+        self.assertEqual(drill.volunteer("removed", "other-down")[0], 200)
+        self.assertEqual(drill.volunteer("posted", "other-up")[0], 200)
+        expect(form).to_have_attribute("data-current-version", "3", timeout=10000)
+        expect(form.locator("button[type=submit]")).to_be_disabled()
+        expect(page.locator("#ticket-result")).to_contain_text("Check the door again")
+        self.assertIn(drill.sheet["sheet_id"], next(
+            x for x in drill.state()["doors"] if x["door"] == B)["paper"]["stale"])
+        # Once the operator explicitly rechecks and types a new reason, the removal succeeds.
+        page.locator("#desk-sheet-recheck").click()
+        reason.fill("Rechecked version 3 down")
+        form.locator("button[type=submit]").click()
+        expect(page.locator("#ticket-result")).to_contain_text("Recorded by the desk, without a check code")
+        self.assertNotIn(drill.sheet["sheet_id"], next(
+            x for x in drill.state()["doors"] if x["door"] == B)["paper"]["stale"])
+
+    def test_desk_removal_409_retry_bad_json_and_two_sheets(self):
+        import io
+        import json
+        from wrongdoor.drillscript import _Drill, _Server
+        srv = _Server(self.data, port=0)
+        self.servers.append(srv)
+        drill = _Drill(srv, io.StringIO())
+        drill.steps_1_to_4()
+        # Create and post a second sheet at B for update 2 as well.
+        st, sh2 = srv.call("POST", f"/api/events/{drill.ev}/sheets", {"door": B}, operator=True)
+        self.assertEqual(st, 200)
+        _, pg2 = srv.call("GET", sh2["url"], operator=True)
+        code2 = pg2.decode("utf-8").split('class="sheet-code">')[1].split("<")[0]
+        drill.steps_5_and_6()
+        st, _ = srv.call("POST", f"/api/vol/{drill.ev}/sheet",
+                         {"sheet_id": sh2["sheet_id"], "action": "posted", "code": code2, "actor": "Sam",
+                          "idem_key": "p2", "expected_version": 0}, headers=drill.vol)
+        self.assertEqual(st, 200)
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/desk#k={srv.key}")
+        pick = page.locator("#desk-sheet-pick")
+        expect(pick).to_be_visible(timeout=10000)
+        pick.select_option(drill.sheet["sheet_id"])
+        form = page.locator("#desk-sheet-remove")
+        reason = page.locator("#desk-sheet-reason")
+        reason.fill("Saw first sheet down")
+        # 1) Server-side 409 before poll catches up.
+        self.assertEqual(drill.volunteer("removed", "race-down")[0], 200)
+        self.assertEqual(drill.volunteer("posted", "race-up")[0], 200)
+        form.locator("button[type=submit]").click()
+        expect(page.locator("#ticket-result")).to_contain_text("Check the door again", timeout=10000)
+        expect(form.locator("button[type=submit]")).to_be_disabled()
+        # 2) Recheck, inject invalid JSON on 200 -> must NOT claim success.
+        page.locator("#desk-sheet-recheck").click()
+        reason.fill("Rechecked first sheet")
+        bad_url = f"**/api/events/{drill.ev}/sheets/{drill.sheet['sheet_id']}/events"
+        page.route(bad_url, lambda r: r.fulfill(status=200, content_type="application/json", body="{bad json"))
+        form.locator("button[type=submit]").click()
+        expect(page.locator("#ticket-result")).to_contain_text("unexpected response", timeout=10000)
+        page.unroute(bad_url)
+        # 3) Lost first response retries with identical idem_key.
+        keys = []
+
+        def capture_then_abort(route):
+            keys.append(json.loads(route.request.post_data)["idem_key"])
+            if len(keys) == 1:
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route(bad_url, capture_then_abort)
+        form.locator("button[type=submit]").click()
+        expect(page.locator("#ticket-result")).to_contain_text("Not confirmed", timeout=10000)
+        form.locator("button[type=submit]").click()
+        expect(page.locator("#ticket-result")).to_contain_text("Recorded by the desk", timeout=10000)
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(keys[0], keys[1])
+        page.unroute(bad_url)
+        # 4) Switching events clears any open draft.
+        reason.fill("Draft before switch")
+        page.locator("#event-switch").select_option(index=1)
+        expect(page.locator("#desk-sheet-reason")).to_have_value("", timeout=10000)
+
+    def test_volunteer_invalid_json_not_recorded(self):
+        srv = self.start()
+        ev = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
+        st, link = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)
+        self.assertEqual(st, 200)
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}{link['url']}")
+        page.route(f"**/api/vol/{ev}/sheet",
+                   lambda r: r.fulfill(status=200, content_type="application/json", body="{oops"))
+        page.locator("#actor").fill("Sam")
+        page.locator("#sheet-id").fill("S-UD2.218A-2-01")
+        page.locator("#code").fill("ABCD")
+        page.get_by_role("button", name="I took it down").click()
+        expect(page.locator("#sheet-result")).to_contain_text("unexpected response", timeout=10000)
+        expect(page.locator("#sheet-result")).not_to_contain_text("Recorded")
+
     def test_35_doors_long_titles(self):
         srv = self.start()
         events = srv.call("GET", "/api/events", operator=True)[1]["events"]
