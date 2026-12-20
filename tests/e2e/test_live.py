@@ -269,6 +269,74 @@ class LiveDemo(unittest.TestCase):
         expect(page.locator("#ticket-result")).to_contain_text("without a check code")
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
 
+    def test_failed_save_never_shows_unsaved_update(self):
+        """A2: a failed IndexedDB put rolls Python back so reload still shows update 1, then retry succeeds."""
+        self.open_desk()
+        page = self.page
+        page.locator("#lose-open").click()
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
+        sw = self.context.service_workers[0]
+        sw.evaluate("""() => {
+            const put = IDBObjectStore.prototype.put;
+            let once = true;
+            IDBObjectStore.prototype.put = function (...a) {
+                if (once) {
+                    once = false;
+                    throw new DOMException("quota", "QuotaExceededError");
+                }
+                return put.apply(this, a);
+            };
+        }""")
+        with page.expect_response(lambda r: r.url.endswith("/publish") and r.request.method == "POST") as resp:
+            page.locator("#publish").click()
+        self.assertEqual(resp.value.status, 503)
+        expect(page.locator("#publish-result")).to_contain_text("storage", ignore_case=True)
+        self.assertNotIn("Published as update 2", page.locator("#publish-result").inner_text())
+        page.reload()
+        expect(page.locator("#doors tr")).to_have_count(4, timeout=30000)
+        expect(page.locator("#problem-meta")).to_contain_text("update 1")
+        page.locator("#lose-open").click()
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
+        page.locator("#publish").click()
+        expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=30000)
+        self.stop_workers()
+        page.reload()
+        expect(page.locator("#doors tr")).to_have_count(4, timeout=60000)
+        expect(page.locator("#problem-meta")).to_contain_text("update 2")
+
+    def test_storage_unavailable_says_so_and_still_works(self):
+        """A2 (Review Focus 5): unavailable IndexedDB runs in memory and says not saved in this browser."""
+        ctx = self.browser.new_context()
+        try:
+            p = ctx.new_page()
+            p.goto(self.root)
+            expect(p.locator("#status")).to_contain_text("Ready", timeout=90000)
+            sw = ctx.service_workers[0]
+            sw.evaluate("""() => {
+                indexedDB.open = function () {
+                    const req = {};
+                    queueMicrotask(() => {
+                        req.error = new DOMException("denied", "SecurityError");
+                        if (req.onerror) req.onerror();
+                    });
+                    return req;
+                };
+            }""")
+            p.goto(self.root + "?reset=1")
+            expect(p.locator("#status")).to_contain_text("not saved in this browser", ignore_case=True, timeout=30000)
+            p.locator("#open-desk").click()
+            expect(p.locator("#doors tr")).to_have_count(4, timeout=30000)
+            expect(p.locator("[role='note']").first).to_contain_text("not saved in this browser", ignore_case=True)
+            p.locator("#lose-open").click()
+            p.get_by_role("button", name="Preview the fix").click()
+            expect(p.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
+            p.locator("#publish").click()
+            expect(p.locator("#publish-result")).to_have_text("Published as update 2.", timeout=30000)
+        finally:
+            ctx.close()
+
 
 if __name__ == "__main__":
     unittest.main()

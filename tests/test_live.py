@@ -216,6 +216,7 @@ class LiveGlueTests(unittest.TestCase):
             status, _, body = glue.handle("GET", "/wrong_door/live/api/events",
                                           json.dumps({"X-Operator-Key": key}), b"")
             self.assertEqual(json.loads(body)["events"], events)
+            self.assertEqual(glue.restore(saved), key)
             # Corrupt staged preset must fail without disturbing the live DB or key.
             with self.assertRaises(Exception):
                 glue.stage_start(b"not a sqlite database", "/wrong_door/live")

@@ -18,9 +18,11 @@ const KEY = "snapshot";
 let ready = null; // Promise<{ py, server, key, storageWarning? }>
 let runtime = null; // Promise<{ py, server }>
 let gen = 0; // bumped on reset/moment so stale writes never overwrite the new snapshot
-let storageBlocked = false; // set if a non-GET mutation failed to save to IndexedDB
+let storageBlocked = false; // set if a write failed and storage could not be read back either
+let memoryOnly = false; // set when browser storage is unavailable so the session stays usable in memory
 let txQueue = Promise.resolve();
 let mutQueue = Promise.resolve();
+const UNAVAILABLE_MSG = "Browser storage is unavailable; event data is not saved in this browser.";
 
 function serialize(fn) {
   const run = txQueue.then(fn, fn);
@@ -114,14 +116,40 @@ async function idbPutChecked(buf, expectedGen) {
   });
 }
 
+async function rollbackToCommitted(expectedGen = gen) {
+  const { py, server } = await loadRuntime();
+  const saved = await idbDo("readonly", (s) => s.get(KEY));
+  if (saved === undefined) {
+    throw new Error("No committed snapshot found in browser storage.");
+  }
+  const bytes = saved instanceof Uint8Array ? saved : new Uint8Array(saved);
+  const key = server.restore(bytes);
+  if (expectedGen === gen) {
+    memoryOnly = false;
+    storageBlocked = false;
+    ready = Promise.resolve({ py, server, key, storageWarning: "" });
+  }
+  return { key };
+}
+
 async function boot(fresh, preset = null, myGen = gen) {
   const { py, server } = await loadRuntime();
   // Distinguish absent bytes (undefined) from a failed storage read; never overwrite on read failure.
-  const saved = preset ?? (fresh ? null : await idbDo("readonly", (s) => s.get(KEY)));
+  let saved = preset;
+  let storageWarning = "";
+  let readFailed = false;
+  if (saved === null && !fresh) {
+    try {
+      saved = await idbDo("readonly", (s) => s.get(KEY));
+    } catch (_) {
+      readFailed = true;
+      saved = null;
+      storageWarning = UNAVAILABLE_MSG;
+    }
+  }
   const bytes = saved ? (saved instanceof Uint8Array ? saved : new Uint8Array(saved)) : null;
   server.stage_start(bytes, BASE);
-  let storageWarning = "";
-  if (!saved && myGen === gen) {
+  if (!saved && !readFailed && myGen === gen) {
     try {
       const buf = copyBytes(server.staged_snapshot());
       await idbPutChecked(buf, myGen);
@@ -130,10 +158,15 @@ async function boot(fresh, preset = null, myGen = gen) {
         server.discard_staged();
         throw err;
       }
-      storageWarning = `Browser storage write failed (${err && err.message ? err.message : err}); changes will not survive reload.`;
+      readFailed = true;
+      storageWarning = UNAVAILABLE_MSG;
     }
   }
   const key = server.commit_staged();
+  if (myGen === gen) {
+    memoryOnly = readFailed;
+    storageBlocked = false;
+  }
   return { py, server, key, storageWarning };
 }
 
@@ -163,9 +196,9 @@ async function answer(request, rel) {
                         { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }
   if (isWrite && storageBlocked) {
-    return new Response(
-      "Previous change was NOT saved in browser storage; reload to restore the last committed state.",
-      { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    return Response.json(
+      { error: "Not saved in browser storage. Reload to restore the last saved state." },
+      { status: 503 },
     );
   }
   const run = async () => {
@@ -174,9 +207,9 @@ async function answer(request, rel) {
                           { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
     if (isWrite && storageBlocked) {
-      return new Response(
-        "Previous change was NOT saved in browser storage; reload to restore the last committed state.",
-        { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+      return Response.json(
+        { error: "Not saved in browser storage. Reload to restore the last saved state." },
+        { status: 503 },
       );
     }
     const headers = {};
@@ -191,7 +224,7 @@ async function answer(request, rel) {
     let bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
     const framed = request.destination === "iframe"; // the wall and its signs sit inside the bannered desk
     if (!framed && (out.get("Content-Type") || "").startsWith("text/html")) { bytes = withBanner(bytes); }
-    if (isWrite) {
+    if (isWrite && !memoryOnly) {
       try {
         await save(py, server, myGen);
       } catch (err) {
@@ -199,12 +232,19 @@ async function answer(request, rel) {
           return new Response("Exercise changed in another tab; this change was not saved. Reload to continue.",
                               { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
         }
-        storageBlocked = true;
-        return new Response(
-          `Change was NOT saved in browser storage: ${err && err.message ? err.message : err}. `
-          + "Reload before making further changes.",
-          { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
-        );
+        try {
+          await rollbackToCommitted(myGen);
+          return Response.json(
+            { error: "Not saved in browser storage. Nothing was changed. Try again." },
+            { status: 503 },
+          );
+        } catch (_) {
+          storageBlocked = true;
+          return Response.json(
+            { error: "Not saved in browser storage. Reload to restore the last saved state." },
+            { status: 503 },
+          );
+        }
       }
     }
     const nullBody = status === 204 || status === 304 || request.method === "HEAD";
@@ -213,16 +253,20 @@ async function answer(request, rel) {
   return isWrite ? serializeMut(run) : run();
 }
 
-const BANNER = '<div role="note" style="background:#1d2939;color:#fff;padding:.4rem 1rem;font:14px system-ui,sans-serif">'
-  + "Live demo · your browser runs the real Wrong Door code · data stays in this browser · "
-  + `<a style="color:#fff;font-weight:700" href="${BASE}/?reset=1" target="_top">Reset</a></div>`;
+function bannerHtml() {
+  const note = memoryOnly ? " · not saved in this browser" : "";
+  return '<div role="note" style="background:#1d2939;color:#fff;padding:.4rem 1rem;font:14px system-ui,sans-serif">'
+    + "Live demo · your browser runs the real Wrong Door code · data stays in this browser"
+    + note + " · "
+    + `<a style="color:#fff;font-weight:700" href="${BASE}/?reset=1" target="_top">Reset</a></div>`;
+}
 
 function withBanner(bytes) {
   const html = new TextDecoder().decode(bytes);
   const at = html.search(/<body[^>]*>/i);
   if (at < 0) { return bytes; }
   const end = html.indexOf(">", at) + 1;
-  return new TextEncoder().encode(html.slice(0, end) + BANNER + html.slice(end));
+  return new TextEncoder().encode(html.slice(0, end) + bannerHtml() + html.slice(end));
 }
 
 async function commitPreset(buf) {
@@ -243,6 +287,7 @@ async function commitPreset(buf) {
     }
     const key = server.commit_staged();
     const myGen = ++gen;
+    memoryOnly = false;
     storageBlocked = false;
     const state = { py, server, key, storageWarning: "" };
     if (myGen === gen) { ready = Promise.resolve(state); }
@@ -255,6 +300,10 @@ async function control(rel, url) {
     const { key, storageWarning } = await live();
     return Response.json({ key, base: BASE, storageWarning: storageWarning || "" });
   }
+  if (rel === "__live/recover") {
+    const { key } = await serializeMut(() => rollbackToCommitted(gen));
+    return Response.json({ key, recovered: true });
+  }
   if (rel === "__live/reset") {
     const { key, storageWarning } = await serialize(async () => {
       const { py, server } = await loadRuntime();
@@ -266,14 +315,17 @@ async function control(rel, url) {
       }
       const snap = copyBytes(server.staged_snapshot());
       let warn = "";
+      let unavailable = false;
       try {
         await idbDo("readwrite", (s) => s.put(snap, KEY));
-      } catch (err) {
-        warn = `Browser storage write failed (${err && err.message ? err.message : err}); reset is in memory only.`;
+      } catch (_) {
+        unavailable = true;
+        warn = UNAVAILABLE_MSG;
       }
       const nextKey = server.commit_staged();
       const myGen = ++gen;
-      storageBlocked = warn !== "";
+      memoryOnly = unavailable;
+      storageBlocked = false;
       const state = { py, server, key: nextKey, storageWarning: warn };
       if (myGen === gen) { ready = Promise.resolve(state); }
       return state;

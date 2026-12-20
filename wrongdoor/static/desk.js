@@ -947,7 +947,9 @@ $("publish").addEventListener("click", async () => {
   publishBusy = false;
   if (aborted || !isCurrent(token)) { syncPublishButton(); return; }
   if (status === 0 || status >= 500) {
-    $("publish-result").textContent = "Not confirmed · check connection and retry.";
+    $("publish-result").textContent = (status === 503 && data && data.error)
+      ? data.error
+      : "Not confirmed · check connection and retry.";
     syncPublishButton();
     return;
   }

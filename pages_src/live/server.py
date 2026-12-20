@@ -21,6 +21,7 @@ HOST = f"127.0.0.1:{PORT}"
 SAME_ORIGIN = "wrongdoor-live-same-origin"
 _app: Optional[App] = None
 _staged: Optional[Tuple[Path, App]] = None
+_base_path: str = ""
 
 
 def _bytes(data: object) -> bytes:
@@ -87,10 +88,11 @@ def discard_staged() -> None:
 
 def commit_staged() -> str:
     """Replace the live DB and _app with the validated staged candidate."""
-    global _app, _staged
+    global _app, _staged, _base_path
     assert _staged is not None, "stage_start() first"
     stage_db, app = _staged
     _staged = None
+    _base_path = app.base_path
     old = _app
     if old is not None:
         old.store.close()
@@ -126,6 +128,12 @@ def staged_snapshot() -> bytes:
 def start(saved: object, base_path: str) -> str:
     """Open the saved database (or a fresh FOSDEM sandbox) and return the desk key."""
     stage_start(saved, base_path)
+    return commit_staged()
+
+
+def restore(saved: object) -> str:
+    """Reopen the Python store from committed snapshot bytes and return the desk key."""
+    stage_start(saved, _base_path)
     return commit_staged()
 
 
