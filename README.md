@@ -1,14 +1,16 @@
 # Wrong Door · Endurance
 
+> **You wrote down "Swift, K.4.401, 15:10". Before the day, two Swift talks in that room swapped times. Which one are you about to walk into?**
+
 ![At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door](docs/img/hero.svg)
 
-**[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · **Run it locally:** `python -m wrongdoor`
+**[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · **Run it locally:** `python -m wrongdoor` · **Check it in about 11 s:** `python -m wrongdoor judge` · **Kill it while it works:** `python -m wrongdoor chaos`
 
-**Code Olympics Winter 2026 · Endurance lane** · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
+**Code Olympics Winter 2026 · Endurance lane** · Python 3.10+, standard library only, offline · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
 
-> **A talk moves from A to B and back to A. What does the person standing at B see?**
+That happened at FOSDEM 2025: in K.4.401 on Saturday, *Why Swift is the Next Big Thing for IoT* moved from 15:10 to 15:25 and *Blink them to death using Embedded Swift* moved from 15:25 to 15:10 (30 January schedule → final schedule, [archived](wrongdoor/data/fosdem2025/PROVENANCE.md)). Someone holding the earlier schedule finds the right door and the wrong talk.
 
-When a conference loses a room, people holding different versions of the schedule walk to the same wrong door. At **UD2.218A**, one attendee carries an update-2 ticket for **The state of Go** (moved there in update 2, now back in **UD2.120**); another carries an update-1 ticket for **Spegel** (originally there, now in **UB5.132**). Comparing only the first and final schedules drops **The state of Go** completely. Wrong Door repairs the schedule with the **fewest moves it can prove**, commits one schedule revision, then tracks each door as it catches up, keeps **both directions on that one sign**, and keeps the incident **open until every affected screen has reported the update and every outdated paper sheet is reported removed**: no "mark done" button, ever.
+It gets worse when a room is lost and the schedule changes twice. In the simulated incident on the real FOSDEM schedule, one attendee at **UD2.218A** carries an update-2 ticket for **The state of Go** (moved there in update 2, now back in **UD2.120**); another carries an update-1 ticket for **Spegel** (originally there, now in **UB5.132**). Comparing only the first and final schedules drops **The state of Go** completely. Wrong Door repairs the schedule with the **fewest moves it can prove**, commits one schedule revision, then tracks each door as it catches up, keeps **both directions on that one sign**, and keeps the incident **open until every affected screen has reported the update and every outdated paper sheet is reported removed**: no "mark done" button, ever.
 
 **On FOSDEM 2025's historical schedule change, Wrong Door accounts for <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> changed tickets at their old doors** (<!-- claim:benchmark#details.counts.wrong_door.individual_direct -->17<!-- /claim --> individual directions, <!-- claim:benchmark#details.counts.wrong_door.grouped_direct -->29<!-- /claim --> shared track notices, and <!-- claim:benchmark#details.counts.wrong_door.not_listed_direct -->18<!-- /claim --> no-longer-listed notices; no attendance effect has been measured, and not-listed does not prove cancellation). Looking the talk up in the final timetable finds <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> by ID and <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> by title; a now-and-next door sign helps <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim -->.
 
@@ -23,6 +25,27 @@ git clone https://github.com/Krishiv1611/wrong_door
 cd wrong_door
 python -m wrongdoor
 ```
+
+**The fastest check, no browser needed:**
+
+```powershell
+python -m wrongdoor judge
+python -m wrongdoor chaos --seed 7 --duration 30
+python -m wrongdoor chaos --seed 7 --duration 15 --unsafe double-receipt
+```
+
+`judge` runs eleven fresh checks against the real code in about 11 s (planner, a real server in both recovery orders, a real kill and restart, a lost reply, the independent auditor, the real FOSDEM Swift swap, and the 12 planted bugs each caught by its guard test). `chaos` kills the real server at seeded moments while four doors and a volunteer keep working, some of them misbehaving on purpose, then prints an audit checklist. `--unsafe` plants one bug from [`tools/sabotage_catalogue.py`](tools/sabotage_catalogue.py) in every process: exit 3 means it was caught. Measured: a 15 s chaos run catches 4 of the 12 planted bugs by itself (`restart-ignored`, `fingerprint`, `sheet-code`, `double-receipt`) and the judge catches `newest-only`; the rest need situations a short run does not create, and their guard tests catch all 12.
+
+| Command | Exit codes |
+|---|---|
+| `python -m wrongdoor judge` | 0 all checks pass · 1 a check failed · with `--unsafe`: 3 caught, 1 missed, 2 unknown bug |
+| `python -m wrongdoor chaos` | 0 every check passed · 1 a check failed · 2 bad arguments · with `--unsafe`: 3 caught, 1 missed |
+| `python -m wrongdoor drill` | 0 every rule held · 1 a rule failed |
+| `python tools/audit_db.py <db>` | 0 history and schedules check out · 1 a problem, named · 2 no such file |
+| `python tools/check_trace.py <trace.json>` | 0 consistent · 1 a problem, named · 2 unreadable input |
+| `python tools/check_plan.py <plans.json>` | 0 every plan valid and every checked minimum re-proved · 1 a problem, named · 2 unreadable input |
+
+Then the whole system in a browser:
 
 1. **Open the desk link it prints** and tick **Compare with a naive status board** before printing any sheet.
 2. Follow the guided drill at the top: lose a room, pause a door, preview — open **Try your own moves** to test a double booking (refused) or a valid longer plan (told the proven minimum) — then publish, print its sheet, change again, put the old sheet up, resume, and take it down in **either order**. Watch the naive board claim "closed" too early while Wrong Door stays open.

@@ -95,6 +95,51 @@ class HeroTests(unittest.TestCase):
 
 
 class FirstScreenTests(unittest.TestCase):
+    def test_cli_exit_codes_documented(self):
+        """D5: the exit-code table's rows match what the commands really return for a missing input."""
+        import subprocess
+        import sys
+        import tempfile
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        for cmd in ("python -m wrongdoor judge", "python -m wrongdoor chaos", "python -m wrongdoor drill",
+                    "python tools/audit_db.py", "python tools/check_trace.py", "python tools/check_plan.py"):
+            self.assertIn(f"| `{cmd}", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = str(Path(tmp) / "nope.json")
+            for tool in ("audit_db.py", "check_trace.py", "check_plan.py"):
+                done = subprocess.run([sys.executable, str(ROOT / "tools" / tool), missing], capture_output=True)
+                self.assertEqual(done.returncode, 2, tool)
+        bad = subprocess.run([sys.executable, "-m", "wrongdoor", "chaos", "--duration", "0"], cwd=ROOT,
+                             capture_output=True)
+        self.assertEqual(bad.returncode, 2)
+
+    def test_first_line_after_title_is_a_question(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+        first = next(ln for ln in text[1:] if ln.strip())
+        self.assertTrue(first.startswith("> **") and first.rstrip().endswith("?**"), first)
+
+    def test_first_screen_has_judge_and_chaos(self):
+        head = "\n".join((ROOT / "README.md").read_text(encoding="utf-8").splitlines()[:15])
+        self.assertIn("python -m wrongdoor judge", head)
+        self.assertIn("python -m wrongdoor chaos", head)
+
+    def test_swift_example_matches_history(self):
+        """The README's real example equals the archived FOSDEM 2025 schedules (30 Jan and final)."""
+        from datetime import date
+        from wrongdoor import history
+        jan, final = history.load_history()
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        found = history.ticket_candidates([jan, final], "K.4.401", date(2025, 2, 1), "15:10", "Swift")
+        self.assertEqual(len(found), 2)
+        for s in found:
+            before = jan.snapshot.sessions[s.guid].start.strftime("%H:%M")
+            after = final.snapshot.sessions[s.guid].start.strftime("%H:%M")
+            self.assertIn(s.title, text)
+            if before != after:
+                self.assertIn(f"*{s.title}* moved from {before} to {after}", text)
+            else:
+                self.fail(f"{s.title} did not move")
+
     def test_first_screen_links(self):
         """R1: lines 1-15 lead with Try it in your browser, the moment link, and python -m wrongdoor."""
         lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[:15]
