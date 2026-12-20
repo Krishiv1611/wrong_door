@@ -36,3 +36,10 @@ One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` o
 - **Trace checker scope:** `tools/check_trace.py` checks internal consistency of the ten-step `data_version 2` E17 recorded fixture across both branches, step boundaries (`observation_count`), naive comparator flags, and the `[1, 3]` vs `[1, 2, 3]` comparison (older `data_version 1` files require explicit `--legacy` for a limited check only). It does not prove authenticity, physical paper reality, or live database integrity (use `tools/audit_db.py` for SQLite databases).
 - **M1:** The desk's lost-contact banner displays the browser's wall clock time rather than the server's clock.
 - **M6:** Under `--lan`, the HTTP `Host` allowlist is computed once at startup from the detected LAN IP; if the laptop's DHCP address changes mid-event, restart Wrong Door.
+
+## Paper, phones and the live demo (checked 20 Dec 2026)
+
+- **Paper:** sheets are rendered to A4 and Letter PDFs by Chromium and checked (one page, nothing past the edge), and the QR code is decoded from a rendered image (`tests/e2e/test_print.py`). No sheet was printed on paper and no phone camera scanned a printed sheet.
+- **Phones:** phone sizes are emulated in Playwright; no phone was paired as a sign or a volunteer over a venue network.
+- **A sheet's QR code and the live demo:** each browser's live demo creates its own sandbox event, so a QR code printed from one browser's demo points to an event another browser does not have (it shows "Unknown event"). Two browsers share event IDs only when both open the same prebuilt moment (`?moment=…`).
+- **The judge and chaos commands** catch 1 and 4 of the 12 planted bugs on their own (the guard tests catch all 12); see the README.

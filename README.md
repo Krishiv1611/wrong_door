@@ -103,6 +103,19 @@ Every row is replayed by the named test (`tests/test_readme.py` checks that each
 | Organizer decisions survive newer schedule files | [`reimport.py`](wrongdoor/reimport.py) | `tests.test_review_fixes.I4ReimportKeepsDeskDecisionsTests.test_decisions_survive_two_imports_and_restart` | A desk *move* follows the newer file ([LIMITS](docs/LIMITS.md)) |
 | History edits are caught without trusting Wrong Door | [`tools/audit_db.py`](tools/audit_db.py) | `tests.test_audit_db.AuditDbTests.test_auditor_imports_nothing_from_wrongdoor` | No key: a full rewrite of the chain from some row on is not caught ([THREATS](docs/THREATS.md)) |
 
+## What it guarantees, and what it does not
+
+Each guarantee is pinned by the named test.
+
+- A door counts as showing the current update only for a receipt from the current server process and its active pairing: `tests.test_delivery.DeliveryTests.test_epoch_change_unknown`, `tests.test_delivery.DeliveryTests.test_rebind_revokes`.
+- The incident closes only when every affected door is covered and no outdated sheet is reported up: `tests.test_delivery.SheetLifecycleTests.test_closed_only_when_all_covered_and_no_stale`.
+- A publish retried with the same key after a lost reply is recorded once: `tests.test_drills.Drills.test_E07_after_commit`.
+- The same door report is never counted twice: `tests.test_hardening.A2DuplicateReceiptTests.test_duplicate_serve_seq_never_recounts`.
+- A sheet cannot be reported down without its check code, and a delayed report cannot undo a newer posting: `tests.test_delivery.SheetLifecycleTests.test_E21_wrong_code_rejected`, `tests.test_delivery.SheetObservationVersionTests.test_delayed_removal_cannot_undo_repost`.
+- A changed byte in the stored history is found by a checker that shares no code with Wrong Door: `tests.test_audit_db.AuditDbTests.test_one_byte_tamper_named_in_each_table`.
+
+It does **not** guarantee that a sheet reported down is physically gone (a report is what a person said), that someone read a sign (a receipt means the page rendered), or that a full rewrite of the history by someone with write access to the file is caught ([THREATS](docs/THREATS.md)). What did not work during the build, and what changed because of it: [docs/RESULTS.md](docs/RESULTS.md).
+
 ## Results linked to tests and evidence
 
 Every number inside a marker comes from `evidence/*.json` (written by `python -m wrongdoor verify --full --record` on a clean commit) through `python tools/fill_claims.py`; `tests/test_claims.py` fails if any number drifts.
