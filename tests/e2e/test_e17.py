@@ -336,7 +336,7 @@ class BrowserE17(unittest.TestCase):
         page.get_by_role("button", name="I put it up").click()
         expect(page.locator("#sheet-result")).to_contain_text("Not confirmed", timeout=10000)
         self.assertEqual(page.locator("#code").input_value(), ticket.check_code)
-        page.get_by_role("button", name="I put it up").click()
+        page.locator("#sheet-retry").click()
         expect(page.locator("#sheet-result")).to_contain_text("Recorded", timeout=10000)
         # Remove works
         page.locator("#code").fill(ticket.check_code)
@@ -1071,6 +1071,98 @@ class BrowserE17(unittest.TestCase):
         page.get_by_role("button", name="I took it down").click()
         expect(page.locator("#sheet-result")).to_contain_text("unexpected response", timeout=10000)
         expect(page.locator("#sheet-result")).not_to_contain_text("Recorded")
+
+    def _vol_setup(self):
+        import io
+        from wrongdoor.drillscript import _Drill, _Server
+        srv = _Server(self.data, port=0)
+        self.servers.append(srv)
+        drill = _Drill(srv, io.StringIO())
+        drill.steps_1_to_4()
+        drill.steps_5_and_6()
+        sheet = drill.sheet["sheet_id"]
+        path = f"/api/vol/{drill.ev}/tasks"
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/volunteer#event={drill.ev}&token={drill.vol['X-Volunteer-Token']}")
+        page.locator("#screen-door option").first.wait_for(state="attached")
+        page.locator("#actor").fill("Review")
+        page.locator("#sheet-id").fill(sheet)
+        page.locator("#code").fill(drill.code)
+        expect(page.locator("#sheet-context")).to_contain_text("posted", timeout=10000)
+        return srv, drill, sheet, path
+
+    def test_volunteer_edit_sheet_id_never_submits_old_one(self):
+        srv, drill, sheet, path = self._vol_setup()
+        page = self.page
+        sent = []
+        page.on("request", lambda r: sent.append(r.post_data_json)
+                if r.method == "POST" and r.url.endswith("/sheet") else None)
+        page.locator("#sheet-id").fill(sheet + "-X")
+        page.locator('button[value="removed"]').click()
+        expect(page.locator("#sheet-result")).to_contain_text("Unknown sheet", timeout=10000)
+        self.assertEqual(sent, [])
+        self.assertEqual(srv.call("GET", path, headers=drill.vol)[1]["sheet_versions"][sheet], 1)
+
+    def test_volunteer_opposite_button_never_resends_old_action(self):
+        srv, drill, sheet, path = self._vol_setup()
+        page = self.page
+        sent = []
+        page.on("request", lambda r: sent.append(r.post_data_json["action"])
+                if r.method == "POST" and r.url.endswith("/sheet") else None)
+        page.route("**/sheet", lambda r: r.abort(), times=1)
+        page.locator('button[value="removed"]').click()
+        expect(page.locator("#sheet-result")).to_contain_text("Not confirmed", timeout=10000)
+        expect(page.locator("#sheet-retry")).to_be_visible()
+        expect(page.locator('button[value="posted"]')).to_be_disabled()
+        self.assertEqual(sent, ["removed"])
+        self.assertEqual(srv.call("GET", path, headers=drill.vol)[1]["sheet_versions"][sheet], 1)
+
+    def test_volunteer_recheck_pins_the_observed_version(self):
+        srv, drill, sheet, path = self._vol_setup()
+        page = self.page
+        for i in range(2):
+            for action in ("removed", "posted"):
+                self.assertEqual(drill.volunteer(action, f"re-{i}-{action}")[0], 200)
+            if i == 0:
+                expect(page.locator("#sheet-result")).to_contain_text("posted again", timeout=10000)
+                page.locator("#sheet-recheck").click()
+                expect(page.locator("#sheet-context")).to_contain_text("v3", timeout=10000)
+            else:
+                expect(page.locator("#sheet-result")).to_contain_text("posted again", timeout=10000)
+        expect(page.locator('button[value="removed"]')).to_be_disabled()
+        self.assertEqual(srv.call("GET", path, headers=drill.vol)[1]["sheet_versions"][sheet], 5)
+
+    def test_volunteer_new_sheet_while_open_is_found_after_one_refresh(self):
+        srv, drill, _, path = self._vol_setup()
+        st, sh2 = srv.call("POST", f"/api/events/{drill.ev}/sheets", {"door": B}, operator=True)
+        self.assertEqual(st, 200)
+        _, pg2 = srv.call("GET", sh2["url"], operator=True)
+        code2 = pg2.decode("utf-8").split('class="sheet-code">')[1].split("<")[0]
+        page = self.page
+        page.locator("#sheet-id").fill(sh2["sheet_id"])
+        page.locator("#code").fill(code2)
+        page.locator('button[value="posted"]').click()
+        expect(page.locator("#sheet-result")).to_contain_text("Recorded", timeout=10000)
+        self.assertEqual(srv.call("GET", path, headers=drill.vol)[1]["sheet_versions"][sh2["sheet_id"]], 1)
+
+    def test_volunteer_and_desk_race_records_one_action(self):
+        import concurrent.futures
+        srv, drill, sheet, _ = self._vol_setup()
+        def vol_rm():
+            return srv.call("POST", f"/api/vol/{drill.ev}/sheet", {
+                "sheet_id": sheet, "action": "removed", "code": drill.code,
+                "actor": "Vol", "idem_key": "race-v", "expected_version": 1,
+            }, headers=drill.vol)[0]
+        def desk_rm():
+            return srv.call("POST", f"/api/events/{drill.ev}/sheets/{sheet}/events", {
+                "action": "removed", "reason": "Saw it down", "idem_key": "race-d", "expected_version": 1,
+            }, operator=True)[0]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f1, f2 = pool.submit(vol_rm), pool.submit(desk_rm)
+            codes = sorted([f1.result(), f2.result()])
+        self.assertEqual(codes, [200, 409])
+        tasks = srv.call("GET", f"/api/vol/{drill.ev}/tasks", headers=drill.vol)[1]
+        self.assertEqual(tasks["sheet_versions"][sheet], 2)
 
     def test_35_doors_long_titles(self):
         srv = self.start()

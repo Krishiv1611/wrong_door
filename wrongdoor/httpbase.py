@@ -260,14 +260,16 @@ def _sheet_result(app: "App", ev: str, verdict: str, sheet_id: str, action: str 
         msg = SHEET_MESSAGES[verdict].format(sheet=sheet_id)
         if verdict == "rejected:stale_version" and action == "posted":
             msg = "This sheet changed while you were reporting it. Refresh and check the door before reporting again."
-        return json_response(409, {"verdict": verdict, "error": msg, "version": version,
+        return json_response(409, {"verdict": verdict, "sheet_id": row["sheet_id"] if row else sheet_id,
+                                   "error": msg, "version": version,
                                    "current_action": current_action, "stale": stale,
                                    "reconcile_needed": action == "posted" and verdict == "rejected:stale_version"})
     if verdict.startswith("rejected"):
-        return json_response(422, {"verdict": verdict, "error": SHEET_MESSAGES[verdict].format(sheet=sheet_id),
+        return json_response(422, {"verdict": verdict, "sheet_id": row["sheet_id"] if row else sheet_id,
+                                   "error": SHEET_MESSAGES[verdict].format(sheet=sheet_id),
                                    "version": version, "current_action": current_action})
-    return json_response(200, {"verdict": verdict, "stale": stale, "version": version,
-                               "current_action": current_action})
+    return json_response(200, {"verdict": verdict, "sheet_id": row["sheet_id"] if row else sheet_id,
+                               "stale": stale, "version": version, "current_action": current_action})
 
 
 def _require_volunteer(app: "App", req: Request) -> str:
