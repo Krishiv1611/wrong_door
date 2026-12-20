@@ -345,6 +345,40 @@ class SoakValidationTests(unittest.TestCase):
         self.assertIn("unconfirmed:204", js)
         self.assertIn("ackBody.epoch !== body.epoch", js)
 
+    def test_do_publish_never_recloses_same_slot_and_logs_422_body(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self._make_stub_runner(Path(tmp))
+            seen = []
+
+            def fake_call(method, path, body=None):
+                if path.endswith("/preview"):
+                    c = body["closures"][0]
+                    seen.append((c["room"], c["start"]))
+                    return 200, {"id": f"pv{len(seen)}", "outcome": {"kind": "plan_minimal"}}
+                if path.endswith("/publish"):
+                    return 200, {"kind": "ok", "revision": len(seen) + 1}
+                if path.endswith("/sheets"):
+                    return 200, {"sheet_id": f"S-{len(seen)}", "url": "/print/ev1/s"}
+                if path.startswith("/print/"):
+                    return 200, b'<span class="sheet-code">ABCD</span>'
+                return 200, {}
+
+            with patch.object(r.server, "call", side_effect=fake_call):
+                # 1 door x 7 slots (2..8): calling do_publish 8 times must never duplicate a slot.
+                for _ in range(8):
+                    r.do_publish(deterministic=False)
+            self.assertEqual(len(seen), 7, seen)
+            self.assertEqual(len(set(seen)), 7, seen)
+            self.assertEqual(r.failed_writes, 0)
+            # And a real HTTP 422 from /preview must keep its response body in error_messages.
+            r.closed_slots.clear()
+            with patch.object(r.server, "call", return_value=(422, {"error": "Bad closure test"})):
+                r.do_publish(deterministic=True)
+            self.assertEqual(r.failed_writes, 1)
+            self.assertTrue(any("Bad closure test" in m for m in r.errors), r.errors)
+
 
 if __name__ == "__main__":
     unittest.main()

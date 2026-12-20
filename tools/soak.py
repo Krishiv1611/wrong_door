@@ -241,6 +241,7 @@ class SoakRunner:
         self.doors_polled_sample: set = set()
         self.sheets: List[Tuple[str, str]] = []
         self.paused_until: Dict[str, float] = {}
+        self.closed_slots: set = set()
         self.publications = 0
         self.volunteer_events = 0
         self.last_published = 1
@@ -401,14 +402,21 @@ class SoakRunner:
             self._note_error(f"lost publication after restart: head={state['head']} < {self.last_published}")
 
     def do_publish(self, deterministic: bool = False) -> None:
-        room = sorted(self.doors)[0] if deterministic else self.rng.choice(sorted(self.doors))
-        slot = self.day + timedelta(minutes=45 * (2 if deterministic else self.rng.randrange(2, 9)))
+        if deterministic:
+            room, slot_idx = sorted(self.doors)[0], 2
+        else:
+            open_pairs = [(rm, k) for rm in sorted(self.doors) for k in range(2, 9)
+                          if (rm, k) not in self.closed_slots]
+            if not open_pairs:
+                return
+            room, slot_idx = self.rng.choice(open_pairs)
+        slot = self.day + timedelta(minutes=45 * slot_idx)
         end = slot + timedelta(minutes=40)
         body = {"closures": [{"room": room, "start": slot.isoformat(), "end": end.isoformat()}]}
         status, prev = self.server.call("POST", f"/api/events/{self.ev}/preview", body)
         if status != 200:
             self.failed_writes += 1
-            self._note_error(f"preview failed: {status}")
+            self._note_error(f"preview failed: {status} {prev}")
             return
         if prev["outcome"]["kind"] not in ("plan_minimal", "plan_unproven"):
             self.planner_refusals += 1
@@ -421,6 +429,7 @@ class SoakRunner:
             self._note_error(f"publish failed: {status} {res}")
             return
         if res["kind"] == "ok":
+            self.closed_slots.add((room, slot_idx))
             self.publications += 1
             self.last_published = res["revision"]
         status, sheet = self.server.call("POST", f"/api/events/{self.ev}/sheets", {"door": room})
