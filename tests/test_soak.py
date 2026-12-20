@@ -232,7 +232,7 @@ class SoakValidationTests(unittest.TestCase):
         ev, bindings, day = build_event(data_dir, 1)
         r = SoakRunner(data_dir, ev, bindings, day, 1, 1, 60, "long", 1)
         r.started = datetime.now(timezone.utc)
-        self.addCleanup(r.server.kill)  # cleanups run last-in first-out: kill, then remove the folder
+        self.addCleanup(lambda: r.server.kill())  # resolve the current server after restarts, then remove the folder
         return r
 
     def test_checkpoint_written_after_first_sample_and_survives_kill(self):
