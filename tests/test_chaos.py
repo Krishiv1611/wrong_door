@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from http.client import IncompleteRead
+from http.client import BadStatusLine, IncompleteRead
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -39,6 +39,15 @@ class ChaosTests(unittest.TestCase):
         run = object.__new__(chaos._Run)
         run.restart_if_dead = Mock(return_value=True)
         action = Mock(side_effect=[IncompleteRead(b'{"', 20), (200, {"ok": True})])
+
+        self.assertEqual(run.safely(action), (200, {"ok": True}))
+        run.restart_if_dead.assert_called_once_with()
+        self.assertEqual(action.call_count, 2)
+
+    def test_chaos_retries_a_bad_status_line_http_reply(self):
+        run = object.__new__(chaos._Run)
+        run.restart_if_dead = Mock(return_value=True)
+        action = Mock(side_effect=[BadStatusLine(""), (200, {"ok": True})])
 
         self.assertEqual(run.safely(action), (200, {"ok": True}))
         run.restart_if_dead.assert_called_once_with()

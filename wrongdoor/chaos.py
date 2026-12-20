@@ -21,7 +21,7 @@ import sys
 import tempfile
 import threading
 import time
-from http.client import IncompleteRead
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TextIO, Tuple
 
@@ -106,7 +106,7 @@ class _Run:
         for _attempt in range(3):
             try:
                 return fn()
-            except (OSError, IncompleteRead):
+            except (OSError, HTTPException):
                 time.sleep(0.05)
                 self.restart_if_dead()
         return None
