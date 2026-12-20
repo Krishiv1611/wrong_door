@@ -46,6 +46,7 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
         "planned_hours": round(planned_hours, 4),
         "achieved_hours": round(achieved_hours, 4),
         "short_run": planned_hours > 0 and achieved_hours < planned_hours,
+        "complete": data.get("complete"),
         "doors": int(data.get("doors") or 0),
         "changes": int(data.get("publications") or 0),
         "restarts": len(data.get("restarts") or []),
@@ -68,7 +69,12 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
 def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str) -> str:
     """Format a factual markdown block for docs/EVIDENCE.md, warning first in bold if anything slipped."""
     warnings: List[str] = []
-    if summary["short_run"]:
+    if summary.get("complete") is False:
+        if summary["planned_hours"] > 0:
+            warnings.append(f"incomplete: ran {summary['achieved_hours']:.2f} h of {summary['planned_hours']:.2f} h")
+        else:
+            warnings.append(f"incomplete: ran {summary['achieved_hours']:.2f} h")
+    elif summary["short_run"]:
         warnings.append(
             f"achieved {summary['achieved_hours']:.2f} h < planned {summary['planned_hours']:.2f} h"
         )

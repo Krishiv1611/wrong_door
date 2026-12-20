@@ -189,6 +189,95 @@ class SoakValidationTests(unittest.TestCase):
         self.assertGreater(d["counted_receipts"], 0)
         self.assertIsNotNone(d["publish_to_counted_ms"]["p50"])
 
+    def _make_stub_runner(self, tmp: Path):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from tools.soak import SoakRunner
+
+        class _FakeSrv:
+            def __init__(self, data_dir, port=0):
+                self.port = 12345
+                self.proc = type("P", (), {"pid": 1})()
+
+            def call(self, method, path, body=None):
+                if path.endswith("/volunteer-link"):
+                    return 200, {"url": "/volunteer#token=vtok"}
+                if path.endswith("/invariants"):
+                    return 200, {"errors": []}
+                if path.endswith("/state"):
+                    return 200, {"head": 1, "event_time": "2025-02-01T10:20:00+01:00",
+                                 "doors": [{"door": "S00", "update": 1, "required_rev": 1, "reported_rev": 1,
+                                            "screen": {"kind": "behind"}}]}
+                return 200, {}
+
+            def kill(self):
+                pass
+
+        data_dir = tmp / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "wrongdoor.db").write_bytes(b"x" * 1024)
+        day = datetime(2025, 2, 1, 9, 0, tzinfo=timezone(timedelta(hours=1)))
+        with patch("tools.soak.Server", _FakeSrv):
+            r = SoakRunner(data_dir, "ev1", {"S00": ("b0", "tok0")}, day, 1, 1, 60, "long", 1)
+        r.started = datetime.now(timezone.utc)
+        return r, _FakeSrv
+
+    def test_checkpoint_written_after_first_sample_and_survives_kill(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out" / "soak.json"
+            r, _ = self._make_stub_runner(Path(tmp))
+            r.set_checkpoint(out, 3600.0)
+            r.take_sample()
+            self.assertTrue(out.is_file(), "checkpoint missing after first sample")
+            self.assertFalse(out.with_suffix(".json.tmp").exists(), "temp file left behind")
+            cp = json.loads(out.read_text(encoding="utf-8"))
+            self.assertIs(cp["complete"], False)
+            self.assertTrue(cp["stopped_at"])
+            self.assertEqual(len(cp["samples"]), 1)
+            # Simulate kill before final write: existing checkpoint remains valid and incomplete.
+            r.take_sample()
+            cp2 = json.loads(out.read_text(encoding="utf-8"))
+            self.assertIs(cp2["complete"], False)
+            self.assertEqual(len(cp2["samples"]), 2)
+
+    def test_error_messages_and_disagreements_recorded(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self._make_stub_runner(Path(tmp))
+            with patch.object(r.doors["S00"], "_call", side_effect=RuntimeError("card 503 token=SECRET123")), \
+                 patch.object(r, "compare_state"):
+                r.poll_round()
+            # Trigger an oracle disagreement with recorded card metadata.
+            r.seen_epoch = "ep-9"
+            r.last_card_meta["S00"] = ("ep-9", 7, 1)
+            with patch.object(r.oracle, "state", return_value="current"):
+                r.compare_state()
+            r.take_sample()
+            sample = r.samples[-1]
+            self.assertEqual(sample["errors"], 1)
+            self.assertTrue(any("card 503 token=<redacted>" in m for m in sample["error_messages"]), sample)
+            self.assertFalse(any("SECRET123" in m for m in sample["error_messages"]), sample)
+            self.assertEqual(sample["oracle_disagreements"], 1)
+            d = sample["disagreements"][0]
+            self.assertEqual((d["door"], d["desk"], d["oracle"]), ("S00", "behind", "current"))
+            self.assertEqual((d["epoch"], d["serve_seq"], d["door_rev"]), ("ep-9", 7, 1))
+
+    def test_restart_logs_line(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            r, fake_srv = self._make_stub_runner(Path(tmp))
+            buf = io.StringIO()
+            with patch("tools.soak.Server", fake_srv), redirect_stdout(buf):
+                r.do_restart()
+            out = buf.getvalue()
+            self.assertIn("[soak] restart t=", out)
+            self.assertIn("down_s=", out)
+            self.assertIn("epoch=", out)
+
 
 if __name__ == "__main__":
     unittest.main()

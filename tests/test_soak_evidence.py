@@ -82,6 +82,21 @@ class SoakEvidenceTests(unittest.TestCase):
             self.assertTrue(first_line.startswith("**") and first_line.endswith("**"), first_line)
             self.assertIn("1 error", first_line)
 
+    def test_incomplete_run_leads_with_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+            data["complete"] = False
+            data["hours"] = 9.0
+            data["elapsed_s"] = 18000.0
+            src = Path(tmp) / "incomplete.json"
+            src.write_text(json.dumps(data), encoding="utf-8")
+            out_dir = Path(tmp) / "ev"
+            done = self._run_tool(src, out_dir)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            first_line = done.stdout.strip().splitlines()[0]
+            self.assertTrue(first_line.startswith("**") and first_line.endswith("**"), first_line)
+            self.assertIn("incomplete: ran 5.00 h of 9.00 h", first_line)
+
 
 if __name__ == "__main__":
     unittest.main()

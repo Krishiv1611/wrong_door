@@ -192,6 +192,14 @@ def evaluate_soak(report: dict) -> list[str]:
     return failures
 
 
+def write_report(path: Path, report: Dict[str, Any]) -> None:
+    """Atomically write a soak JSON report so a killed process never leaves a torn file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def rss_mb(pid: int) -> Optional[float]:
     status = Path(f"/proc/{pid}/status")
     if not status.exists():
@@ -247,9 +255,17 @@ class SoakRunner:
         self.planner_refusals = 0
         self.missed_samples = 0
         self.disagreements_sample = 0
+        self.disagreements_list: List[Dict[str, Any]] = []
+        self.last_card_meta: Dict[str, Tuple[str, int, int]] = {}
+        self.checkpoint_path: Optional[Path] = None
+        self.checkpoint_duration: float = 0.0
         self.first_failure: Optional[str] = None
         self.seen_epoch: Optional[str] = None
         self.t0 = time.monotonic()
+
+    def set_checkpoint(self, path: Path, requested_duration: float) -> None:
+        self.checkpoint_path = path
+        self.checkpoint_duration = requested_duration
 
     def _note_error(self, msg: str) -> None:
         clean = redact(msg)
@@ -271,6 +287,8 @@ class SoakRunner:
                 if card["epoch"] != self.seen_epoch:
                     self.seen_epoch = card["epoch"]
                     self.oracle.on_restart(self.seen_epoch)
+                    print(f"[soak] epoch t={round(time.monotonic() - self.t0, 1)} epoch={self.seen_epoch}", flush=True)
+                self.last_card_meta[d] = (card["epoch"], card["serve_seq"], card["door_rev"])
                 self.oracle.on_issue(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"],
                                      time.monotonic())
                 receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
@@ -309,11 +327,20 @@ class SoakRunner:
             if d in self.doors:
                 self.comparisons += 1
                 self.sample_comparisons += 1
-                if x["screen"]["kind"] != self.oracle.state(d, check_now):
+                expected = self.oracle.state(d, check_now)
+                if x["screen"]["kind"] != expected:
                     self.disagreements_sample += 1
+                    ep, seq, crev = self.last_card_meta.get(d, (self.seen_epoch, None, x.get("reported_rev")))
+                    rec = {
+                        "door": d, "desk": x["screen"]["kind"], "oracle": expected,
+                        "epoch": ep, "serve_seq": seq, "door_rev": crev,
+                        "required_rev": x.get("required_rev"), "reported_rev": x.get("reported_rev"),
+                        "event_time": state.get("event_time"), "check_t": round(check_now - self.t0, 3),
+                    }
+                    self.disagreements_list.append(rec)
                     if self.first_failure is None:
                         self.first_failure = (f"oracle disagreement at {d}: desk={x['screen']['kind']} "
-                                              f"oracle={self.oracle.state(d, check_now)}")
+                                              f"oracle={expected}")
 
     def do_restart(self) -> None:
         self.server.kill()
@@ -321,6 +348,7 @@ class SoakRunner:
         self.server = Server(self.data_dir, self.port)
         rec = {"t": round(time.monotonic() - self.t0, 1), "down_s": round(time.monotonic() - down, 2)}
         self.restarts.append(rec)
+        print(f"[soak] restart t={rec['t']} down_s={rec['down_s']} epoch=pending_next_poll", flush=True)
         status, state = self.server.call("GET", f"/api/events/{self.ev}/state")
         self.state_reads += 1
         self.sample_state_reads += 1
@@ -401,8 +429,10 @@ class SoakRunner:
             "db_mb": round((self.data_dir / "wrongdoor.db").stat().st_size / 2**20, 3),
             "p50_ms": round(statistics.median(ms), 2) if ms else None,
             "p95_ms": round(ms[int(0.95 * (len(ms) - 1))], 2) if ms else None,
-            "polls": len(ms), "errors": len(self.errors), "invariants_ok": inv_ok,
+            "polls": len(ms), "errors": len(self.errors), "error_messages": list(self.errors),
+            "invariants_ok": inv_ok,
             "oracle_disagreements": self.disagreements_sample,
+            "disagreements": list(self.disagreements_list),
             "state_reads": self.sample_state_reads,
             "failed_state_reads": self.sample_failed_state,
             "comparisons": self.sample_comparisons,
@@ -412,16 +442,22 @@ class SoakRunner:
         self.errors.clear()
         self.doors_polled_sample.clear()
         self.disagreements_sample = 0
+        self.disagreements_list.clear()
         self.sample_state_reads = 0
         self.sample_failed_state = 0
         self.sample_comparisons = 0
         print(f"[soak] {self.samples[-1]}", flush=True)
+        if self.checkpoint_path is not None:
+            write_report(self.checkpoint_path, self.build_report(self.checkpoint_duration, complete=False))
 
-    def build_report(self, requested_duration: float, runner_error: Optional[str] = None) -> Dict[str, Any]:
+    def build_report(self, requested_duration: float, runner_error: Optional[str] = None,
+                     complete: bool = True) -> Dict[str, Any]:
         g = git_state()
         return {
             "mode": self.mode, "commit": g.commit, "dirty": g.dirty,
+            "complete": complete,
             "started_utc": self.started.isoformat(timespec="seconds"),
+            "stopped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "hours": round(requested_duration / 3600, 4),
             "elapsed_s": round(time.monotonic() - self.t0, 2),
             "doors": self.doors_count, "doors_seen": sorted(self.doors_seen),
@@ -509,12 +545,15 @@ def main() -> int:
     runner: Optional[SoakRunner] = None
     runner_error: Optional[str] = None
     report: Dict[str, Any] = {}
+    path: Optional[Path] = None
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         data_dir = Path(tmp) / "data"
         try:
             ev, bindings, day = build_event(data_dir, a.doors)
             runner = SoakRunner(data_dir, ev, bindings, day, a.doors, a.seed, a.sample_every, mode,
                                 expected_restarts)
+            path = _output_path(a.out, mode, git_state().commit)
+            runner.set_checkpoint(path, duration)
             if a.smoke:
                 runner.run_smoke()
             else:
@@ -523,14 +562,16 @@ def main() -> int:
             runner_error = f"{type(exc).__name__}: {redact(exc)}"
         finally:
             if runner is not None:
-                report = runner.build_report(duration, runner_error)
+                report = runner.build_report(duration, runner_error, complete=(runner_error is None))
                 runner.server.kill()
             else:
                 g = git_state()
-                report = {"mode": mode, "commit": g.commit, "dirty": g.dirty, "doors": a.doors,
-                          "samples": [], "restarts": [], "runner_error": runner_error}
-    path = _output_path(a.out, mode, report.get("commit"))
-    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+                report = {"mode": mode, "commit": g.commit, "dirty": g.dirty, "complete": False,
+                          "stopped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                          "doors": a.doors, "samples": [], "restarts": [], "runner_error": runner_error}
+    if path is None:
+        path = _output_path(a.out, mode, report.get("commit"))
+    write_report(path, report)
     print(f"wrote {path}")
     failures = evaluate_soak(report)
     for msg in failures:
