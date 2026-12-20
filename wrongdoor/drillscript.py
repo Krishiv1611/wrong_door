@@ -415,9 +415,9 @@ def _compare_projection(data_dir: Path) -> Dict[str, Any]:
         "door": B,
         "event_time": now.isoformat(),
         "tickets": [
-            {"id": "go", "label": "The state of Go · from update 2", "issued_rev": 2,
+            {"id": "go", "guid": GO, "label": "The state of Go · from update 2", "issued_rev": 2,
              "title": "The state of Go", "expected_room": A, "expected_time": "10:30"},
-            {"id": "spegel", "label": "Spegel · from update 1", "issued_rev": 1,
+            {"id": "spegel", "guid": SPEGEL, "label": "Spegel · from update 1", "issued_rev": 1,
              "title": "Spegel", "expected_room": C, "expected_time": "10:30"},
         ],
         "placements_go": placements,

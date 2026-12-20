@@ -46,8 +46,8 @@ EXPECTED_EXP_FULL_TITLES = {
     (GO_GUID, "The state of Go", "UD2.120", "2025-02-01T10:30:00+01:00", "go_to"),
 }
 EXPECTED_TICKETS = (
-    ("go", 2, "The state of Go", "UD2.120", "10:30"),
-    ("spegel", 1, "Spegel", "UB5.132", "10:30"),
+    ("go", GO_GUID, 2, "The state of Go", "UD2.120", "10:30"),
+    ("spegel", SPEGEL_GUID, 1, "Spegel", "UB5.132", "10:30"),
 )
 
 
@@ -334,7 +334,8 @@ def _check_comparison(cmp: Any) -> List[str]:
         errors.append("comparison.tickets: must be a list")
     else:
         got_tickets = tuple(
-            (t.get("id"), t.get("issued_rev"), t.get("title"), t.get("expected_room"), t.get("expected_time"))
+            (t.get("id"), t.get("guid"), t.get("issued_rev"), t.get("title"), t.get("expected_room"),
+             t.get("expected_time"))
             if isinstance(t, dict) else None
             for t in tickets
         )

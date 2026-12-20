@@ -51,6 +51,7 @@
     <div class="controls" role="group" aria-label="Recovery order">
       <button type="button" id="branch-reconnect" aria-pressed="true">Reconnect door first</button>
       <button type="button" id="branch-remove" aria-pressed="false">Remove old paper first</button>
+      <button type="button" id="first-disagreement">Show the first wrong close</button>
       <button type="button" id="btn-back">Back</button>
       <button type="button" id="btn-next">Next step</button>
       <button type="button" id="btn-reset">Reset</button>
@@ -79,7 +80,7 @@
           <div class="stat"><span>Stale paper</span><strong id="st-paper">—</strong></div>
           <div class="stat"><span>Incident</span><strong id="st-closed">—</strong></div>
         </div>
-        <p id="step-action"></p>
+        <p id="step-action" tabindex="-1"></p>
         <div id="reasons-box" class="callout-warn" hidden>
           <strong>Why still open</strong>
           <ul id="reasons-list"></ul>
@@ -133,7 +134,8 @@ if (!trace) {
 const state = { branch: "reconnect_first", stepIdx: 5, door: "UD2.218A", view: "full", ticket: "go" };
 function loadHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get("branch") && trace.branches[p.get("branch")]) { state.branch = p.get("branch"); }
+  const br = p.get("branch");
+  if (br && Object.hasOwn(trace.branches, br)) { state.branch = br; }
   if (p.get("door")) { state.door = p.get("door"); }
   if (p.get("view") === "end" || p.get("view") === "full") { state.view = p.get("view"); }
   if (p.get("ticket") === "go" || p.get("ticket") === "spegel") { state.ticket = p.get("ticket"); }
@@ -153,6 +155,10 @@ function saveHash() {
 const doorNames = Object.keys(trace.branches.reconnect_first.steps[0].doors).sort();
 el("door-sel").replaceChildren(...doorNames.map((d) => new Option(d, d)));
 
+function firstWrongClose(steps) {
+  return steps.findIndex((s) => s.naive_closed === true && s.closed === false);
+}
+
 function renderComparison() {
   const cmp = trace.comparison;
   el("view-full").setAttribute("aria-pressed", String(state.view === "full"));
@@ -160,31 +166,46 @@ function renderComparison() {
   for (const btn of document.querySelectorAll(".ticket")) {
     btn.setAttribute("aria-pressed", String(btn.dataset.ticket === state.ticket));
   }
+  const ticketMeta = (cmp.tickets || []).find((t) => t.id === state.ticket)
+    || { guid: "", title: state.ticket === "go" ? "The state of Go" : "Spegel" };
   const activeCard = state.view === "full" ? cmp.full_history : cmp.endpoints_only;
   const found = (activeCard.redirects || []).find((r) =>
-    state.ticket === "go" ? r.title.includes("Go") : r.title.includes("Spegel"));
+    ticketMeta.guid ? r.guid === ticketMeta.guid : r.title.includes(ticketMeta.title));
   el("ticket-answer").textContent = found
     ? `At UD2.218A this view says: Go to ${found.to_room} · ${found.to_start.slice(11, 16)}.`
-    : "Missing: this view has no record that The state of Go ever visited UD2.218A.";
+    : `Missing: this view has no record that ${ticketMeta.title} ever visited UD2.218A.`;
   el("compare-note").textContent = state.view === "full"
     ? "Showing all published updates [1, 2, 3]: both old tickets get directions."
     : "Showing first and final schedules [1, 3] only: the middle stop at UD2.218A disappears.";
-  el("placements-list").replaceChildren(...cmp.placements_go.map((p) => {
+  const places = state.ticket === "go" ? (cmp.placements_go || []) : [];
+  if (places.length) {
+    el("placements-list").replaceChildren(...places.map((p) => {
+      const li = document.createElement("li");
+      li.textContent = `Update ${p.rev}: ${p.room} (${p.reason})`;
+      return li;
+    }));
+  } else {
     const li = document.createElement("li");
-    li.textContent = `Update ${p.rev}: ${p.room} (${p.reason})`;
-    return li;
-  }));
+    li.textContent = `${ticketMeta.title} is listed in both the first and final schedules, so only the intermediate-stop example shows three revisions.`;
+    el("placements-list").replaceChildren(li);
+  }
 }
 
+let renderedBranch = null;
 function renderStepButtons(steps) {
-  el("steps").replaceChildren(...steps.map((s, idx) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = s.step === 9 ? "Restart" : (s.step === 10 ? "Recovered" : `${s.step}. ${s.key.replaceAll("_", " ")}`);
+  if (renderedBranch !== state.branch || el("steps").children.length !== steps.length) {
+    renderedBranch = state.branch;
+    el("steps").replaceChildren(...steps.map((s, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = s.step === 9 ? "Restart" : (s.step === 10 ? "Recovered" : `${s.step}. ${s.key.replaceAll("_", " ")}`);
+      btn.addEventListener("click", () => { state.stepIdx = idx; draw(); });
+      return btn;
+    }));
+  }
+  [...el("steps").children].forEach((btn, idx) => {
     btn.setAttribute("aria-pressed", String(idx === state.stepIdx));
-    btn.addEventListener("click", () => { state.stepIdx = idx; draw(); });
-    return btn;
-  }));
+  });
 }
 
 function draw() {
@@ -197,22 +218,27 @@ function draw() {
   el("door-sel").value = state.door;
   el("branch-reconnect").setAttribute("aria-pressed", String(state.branch === "reconnect_first"));
   el("branch-remove").setAttribute("aria-pressed", String(state.branch === "remove_first"));
+  el("first-disagreement").disabled = firstWrongClose(steps) < 0;
   renderStepButtons(steps);
 
   const ds = snap.doors[state.door];
-  const card = state.stepIdx === 5 && state.door === "UD2.218A" && state.view === "end"
-    ? { card: trace.comparison.endpoints_only, event_time: snap.event_time }
-    : (ds.last_counted_card || ds.desk_preview_card);
   const noReport = ds.reported_rev === null;
-  if (card) {
-    renderCardInto(document, card, { nowMs: parseMs(snap.event_time), stale: snap.key === "restart",
-      staleText: "Server restarted · no fresh report yet (unknown since restart)" });
+  if (!noReport && ds.last_counted_card) {
+    renderCardInto(document, ds.last_counted_card, { nowMs: parseMs(snap.event_time), stale: false });
     el("directions").classList.remove("changed-flash");
     void el("directions").offsetWidth;
     el("directions").classList.add("changed-flash");
+  } else {
+    el("door").textContent = state.door;
+    el("meta").textContent = "No current report";
+    el("unavailable").hidden = true;
+    el("unavailable").textContent = "";
+    el("now").textContent = "No current report since restart.";
+    el("directions").replaceChildren();
+    el("stale").hidden = true;
   }
   el("card-source").textContent = noReport
-    ? `No counted report since restart · Showing the desk preview for update ${ds.required_rev}.`
+    ? "No current report · no delivered directions claimed."
     : (ds.reported_rev === ds.required_rev
       ? `Last counted report: update ${ds.reported_rev} (matches required update ${ds.required_rev}).`
       : `Published ${snap.published_rev} · Showing last counted report (update ${ds.reported_rev}; required update ${ds.required_rev}).`);
@@ -225,7 +251,7 @@ function draw() {
   el("st-paper").textContent = ds.paper_stale.length ? ds.paper_stale.join(", ") : "None";
   el("st-closed").textContent = snap.published_rev === 1 && snap.closed
     ? "No change published yet"
-    : (snap.closed ? "● Closed (verified)" : "○ Open");
+    : (snap.closed ? "● Closed on current reports" : "○ Open");
   el("step-action").textContent = snap.action;
   el("reasons-box").hidden = !snap.reasons.length;
   el("reasons-list").replaceChildren(...snap.reasons.map((r) => {
@@ -246,6 +272,16 @@ el("view-full").addEventListener("click", () => { state.view = "full"; draw(); }
 el("view-end").addEventListener("click", () => { state.view = "end"; draw(); });
 el("branch-reconnect").addEventListener("click", () => { state.branch = "reconnect_first"; draw(); });
 el("branch-remove").addEventListener("click", () => { state.branch = "remove_first"; draw(); });
+el("first-disagreement").addEventListener("click", () => {
+  const steps = trace.branches[state.branch].steps;
+  const index = firstWrongClose(steps);
+  if (index < 0) { return; }
+  const blocker = Object.entries(steps[index].doors).find(([, d]) => d.paper_stale.length || (d.affected && !d.covered));
+  if (blocker) { state.door = blocker[0]; }
+  state.stepIdx = index;
+  draw();
+  el("step-action").focus();
+});
 el("pick-reconnect").addEventListener("click", () => { state.branch = "reconnect_first"; state.stepIdx = 6; draw(); });
 el("pick-remove").addEventListener("click", () => { state.branch = "remove_first"; state.stepIdx = 6; draw(); });
 el("btn-back").addEventListener("click", () => { if (state.stepIdx > 0) { state.stepIdx -= 1; draw(); } });
@@ -254,7 +290,8 @@ el("btn-next").addEventListener("click", () => {
   if (state.stepIdx < max) { state.stepIdx += 1; draw(); }
 });
 el("btn-reset").addEventListener("click", () => {
-  state.branch = "reconnect_first"; state.stepIdx = 0; state.door = "UD2.218A"; state.view = "full"; draw();
+  state.branch = "reconnect_first"; state.stepIdx = 0; state.door = "UD2.218A";
+  state.view = "full"; state.ticket = "go"; draw();
 });
 el("btn-restart").addEventListener("click", () => {
   const idx = trace.branches[state.branch].steps.findIndex((s) => s.key === "restart");

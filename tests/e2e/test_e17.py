@@ -1191,6 +1191,15 @@ class BrowserE17(unittest.TestCase):
             expect(page.locator("#st-rep")).to_contain_text("Update 1")
             expect(page.locator("#meta")).to_contain_text("Update 1")
             expect(page.locator("#ticket-answer")).to_contain_text("UD2.120")
+            page.locator("#view-end").click()
+            expect(page.locator("#ticket-answer")).to_contain_text("Missing")
+            expect(page.locator("#meta")).to_contain_text("Update 1")
+            expect(page.locator("#card-source")).to_contain_text("update 1")
+            page.locator("#view-full").click()
+            page.locator("#first-disagreement").click()
+            expect(page.locator("#st-closed")).to_contain_text("Open")
+            expect(page.locator("#naive-box")).to_be_visible()
+            expect(page.locator("#step-action")).to_contain_text("Issue sheet")
             # Reconnecting shows both directions on UD2.218A while staying open for stale paper.
             page.get_by_role("button", name="7. reconnect first").click()
             expect(page.locator("#meta")).to_contain_text("Update 3")
@@ -1206,7 +1215,18 @@ class BrowserE17(unittest.TestCase):
             expect(page.locator("#st-rep")).to_contain_text("Update 1")
             # Step 8 closes once both screen and paper are resolved.
             page.get_by_role("button", name="8. remove sheet").click()
-            expect(page.locator("#st-closed")).to_contain_text("Closed")
+            expect(page.locator("#st-closed")).to_contain_text("Closed on current reports")
+            # Restart step shows no current report and claims no delivered directions.
+            page.get_by_role("button", name="Restart", exact=True).click()
+            expect(page.locator("#meta")).to_contain_text("No current report")
+            expect(page.locator("#directions")).to_have_text("")
+            # Reverse order and invalid branch hash stay safe.
+            page.get_by_role("button", name="Remove old paper first").click()
+            page.get_by_role("button", name="7. remove first").click()
+            expect(page.locator("#st-closed")).to_contain_text("Open")
+            expect(page.locator("#st-rep")).to_contain_text("Update 1")
+            page.goto(f"http://127.0.0.1:{port}/replay.html#branch=__proto__&step=6")
+            expect(page.locator("#door")).to_contain_text("UD2.218A", timeout=5000)
             self.assertEqual(api_hits, [])
         finally:
             httpd.shutdown()
