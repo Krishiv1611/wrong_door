@@ -218,6 +218,103 @@ class ReimportTests(unittest.TestCase):
         self.assertIn("near_start", p.diff[0].flags)
         self.assertNotIn("near_start", p.diff[1].flags)
 
+    def test_reimport_matrix(self):
+        """A8: 8-cell re-import matrix checks diff, refusal immutability, old tickets, and idempotent re-import."""
+        from datetime import datetime as dt, timedelta, timezone
+
+        from wrongdoor.formats import export_frab
+        from wrongdoor.history import load_history
+        from wrongdoor.schedule import schedule_to_dict
+
+        iceberg_xml = (
+            '    <room name="UB5.132">\n      <event guid="g-iceberg" id="3">'
+            '<date>2025-02-01T11:00:00+01:00</date><start>11:00</start>\n        <duration>01:00</duration>'
+            '<room>UB5.132</room><title>Iceberg</title></event>\n    </room>\n'
+        )
+        added_xml = (
+            '    <room name="UB5.132">\n      <event guid="g-new" id="9">'
+            '<date>2025-02-01T15:00:00+01:00</date><start>15:00</start>\n        <duration>00:30</duration>'
+            '<room>UB5.132</room><title>Brand new</title></event>\n    </room>\n  </day>'
+        )
+        cases = (
+            ("moved", FRAB.replace("<room>UD2.218A</room><title>Spegel</title>",
+                                   "<room>H.3244</room><title>Spegel</title>").encode(),
+             {"g-spegel"}, ("UD2.218A", "g-spegel", "go_to", "H.3244")),
+            ("retimed", FRAB.replace(
+                '<event guid="g-go" id="1"><date>2025-02-01T10:30:00+01:00</date><start>10:30</start>',
+                '<event guid="g-go" id="1"><date>2025-02-01T12:00:00+01:00</date><start>12:00</start>').encode(),
+             {"g-go"}, ("UD2.120", "g-go", "go_to", "UD2.120")),
+            ("removed", FRAB.replace(iceberg_xml, "").encode(),
+             {"g-iceberg"}, ("UB5.132", "g-iceberg", "not_listed", None)),
+            ("added", FRAB.replace("  </day>", added_xml).encode(),
+             {"g-new"}, None),
+            ("id_changed_same_title", FRAB.replace(
+                '<event guid="g-spegel" id="2"><date>2025-02-01T10:30:00+01:00</date><start>10:30</start>'
+                '<duration>00:30</duration>\n        <room>UD2.218A</room><title>Spegel</title>',
+                '<event guid="g-spegel-2" id="22"><date>2025-02-01T10:30:00+01:00</date><start>10:30</start>'
+                '<duration>00:30</duration>\n        <room>H.3244</room><title>Spegel</title>').encode(),
+             {"g-spegel", "g-spegel-2"}, ("UD2.218A", "g-spegel", "not_listed", None)),
+            ("whole_file_malformed", b"<<<not valid xml", None, None),
+            ("one_row_malformed", FRAB.replace("<title>Spegel</title>", "<title></title>").encode(), None, None),
+        )
+        for name, data, want_guids, ticket in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                store = Store.open(Path(tmp) / "wd.db", durable=False)
+                try:
+                    first = parse_frab(FRAB.encode()).schedule
+                    ev = store.create_event("rehearsal", first, self.now)
+                    before_head = store.head(ev)
+                    before_dict = schedule_to_dict(before_head.snapshot)
+                    if want_guids is None:
+                        with self.assertRaises(ValueError):
+                            preview_reimport(store, ev, data, "frab", self.now)
+                        after_head = store.head(ev)
+                        self.assertEqual(after_head.number, before_head.number)
+                        self.assertEqual(schedule_to_dict(after_head.snapshot), before_dict)
+                        continue
+                    p, _ = preview_reimport(store, ev, data, "frab", self.now)
+                    self.assertEqual({tc.guid for tc in p.diff}, want_guids, p.diff)
+                    res = publish(store, ev, p.id, f"m-{name}", "d", "desk", self.now, ack_diff_hash=p.diff_hash)
+                    self.assertEqual(res.kind, "ok", res)
+                    if ticket is not None:
+                        old_door, guid, want_state, want_room = ticket
+                        card = door_card(store.revisions(ev), old_door, 1, date(2025, 2, 1))
+                        redir = next((r for r in card.redirects if r.guid == guid), None)
+                        self.assertIsNotNone(redir, (name, card.redirects))
+                        self.assertEqual(redir.state, want_state)
+                        if want_room is not None:
+                            self.assertEqual(redir.to_room, want_room)
+                    again, _ = preview_reimport(store, ev, data, "frab", self.now)
+                    self.assertEqual(again.outcome.kind, "unchanged")
+                    self.assertEqual(again.diff, ())
+                finally:
+                    store.close()
+
+        with self.subTest(case="swift_swap_real"), tempfile.TemporaryDirectory() as tmp:
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
+            try:
+                j, a = load_history()
+                tz = timezone(timedelta(hours=1))
+                when = dt(2025, 1, 31, 12, 0, tzinfo=tz)
+                ev = store.create_event("historical-real", j.snapshot, when)
+                data = export_frab(a.snapshot, {"title": "FOSDEM 2025"})
+                p, _ = preview_reimport(store, ev, data, "frab", when)
+                swift = [tc for tc in p.diff if "swift" in tc.title.lower()
+                         and j.snapshot.sessions.get(tc.guid)
+                         and j.snapshot.sessions[tc.guid].room == "K.4.401"]
+                self.assertEqual(len(swift), 2, swift)
+                swift_guids = {tc.guid for tc in swift}
+                self.assertEqual(publish(store, ev, p.id, "sw1", "d", "desk", when,
+                                         ack_diff_hash=p.diff_hash).kind, "ok")
+                card = door_card(store.revisions(ev), "K.4.401", 1, date(2025, 2, 1))
+                found = {r.guid: r.to_start.strftime("%H:%M") for r in card.redirects if r.guid in swift_guids}
+                self.assertEqual(set(found.values()), {"15:10", "15:25"})
+                again, _ = preview_reimport(store, ev, data, "frab", when)
+                self.assertEqual(again.outcome.kind, "unchanged")
+                self.assertEqual(again.diff, ())
+            finally:
+                store.close()
+
 
 class ReimportHttpTests(unittest.TestCase):
     def test_reimport_route_then_publish(self):
