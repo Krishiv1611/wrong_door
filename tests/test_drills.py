@@ -197,6 +197,24 @@ class Drills(unittest.TestCase):
         status, res = again.call("POST", f"/api/events/{ev}/publish", {"preview_id": pid, "idem_key": "k1"},
                                  operator=True)
         self.assertEqual((status, res["kind"], res["revision"]), (200, "duplicate", 2))
+        # Independent SQLite check (no wrongdoor imports): k1 appears exactly once at revision 2.
+        import sqlite3
+        con = sqlite3.connect(str(self.data / "wrongdoor.db"))
+        try:
+            rows = con.execute(
+                "SELECT number, idem_key FROM revisions WHERE event_id=? AND idem_key='k1'", (ev,)
+            ).fetchall()
+        finally:
+            con.close()
+        self.assertEqual(rows, [(2, "k1")])
+        # Recovery stays open while one affected door lacks a fresh report, and closes once all return.
+        doors = {d["door"]: d for d in again.call("POST", f"/api/events/{ev}/wall", {}, operator=True)[1]["doors"]}
+        self.assertFalse(again.call("GET", f"/api/events/{ev}/state", operator=True)[1]["closed"])
+        all_but_one = {k: v for k, v in list(doors.items())[:-1]}
+        report_all(again, ev, all_but_one)
+        self.assertFalse(again.call("GET", f"/api/events/{ev}/state", operator=True)[1]["closed"])
+        report_all(again, ev, doors)
+        self.assertTrue(again.call("GET", f"/api/events/{ev}/state", operator=True)[1]["closed"])
 
     def test_E07_mid_receipt(self):
         first = self.start()

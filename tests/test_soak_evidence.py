@@ -44,10 +44,13 @@ class SoakEvidenceTests(unittest.TestCase):
             self.assertEqual(s["p50_ms"]["worst"], 82.17)
             self.assertEqual(s["p95_ms"]["worst"], 93.86)
             self.assertEqual(s["log_lines"], 2)
+            self.assertIs(s["passed"], True)
             md = done.stdout.strip()
             self.assertFalse(md.startswith("**"), md)
-            self.assertIn("run at commit bf066b4; later commits are covered by the test suite, not by this soak", md)
+            self.assertIn("run at commit bf066b4", md)
+            self.assertNotIn("later commits are covered by the test suite", md)
             self.assertIn("0.152", md)
+            self.assertIn("1.68 s", md)
 
     def test_short_run_warns_first_in_bold(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -96,6 +99,41 @@ class SoakEvidenceTests(unittest.TestCase):
             first_line = done.stdout.strip().splitlines()[0]
             self.assertTrue(first_line.startswith("**") and first_line.endswith("**"), first_line)
             self.assertIn("incomplete: ran 5.00 h of 9.00 h", first_line)
+
+    def test_incomplete_or_lost_work_warns_before_heading(self):
+        from tools.soak_evidence import format_markdown, summarize
+
+        for data in (
+            {"complete": False, "samples": []},
+            {"samples": [{"polls": 1}], "failed_writes": 1, "lost_publications": 1},
+            {"dirty": True, "samples": [{"polls": 1, "invariants_ok": True}]},
+            {"missed_samples": 2, "expected_restarts": 2, "restarts": [{"t": 1, "down_s": 0.2}],
+             "samples": [{"polls": 1, "invariants_ok": True}]},
+        ):
+            with self.subTest(data=data):
+                text = format_markdown(data, summarize(data), "isolated.json")
+                self.assertTrue(text.startswith("**Soak issue"), text)
+
+    def test_missing_invariant_is_unknown_and_fails(self):
+        from tools.soak_evidence import format_markdown, summarize
+
+        data = {"samples": [{"polls": 1}]}
+        s = summarize(data)
+        self.assertEqual(s["invariant_unknown"], 1)
+        self.assertIs(s["passed"], False)
+        text = format_markdown(data, s, "isolated.json")
+        self.assertTrue(text.startswith("**Soak issue"), text)
+        self.assertIn("unknown", text.lower())
+
+    def test_complete_but_failed_keeps_flags_separate(self):
+        from tools.soak_evidence import summarize
+
+        data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        data["complete"] = True
+        data["failed_writes"] = 1
+        s = summarize(data)
+        self.assertIs(s["complete"], True)
+        self.assertIs(s["passed"], False)
 
 
 if __name__ == "__main__":

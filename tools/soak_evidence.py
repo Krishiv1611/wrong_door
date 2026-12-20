@@ -25,6 +25,57 @@ def _metric_stats(samples: List[Dict[str, Any]], key: str) -> Optional[Dict[str,
     }
 
 
+def _collect_issues(data: Dict[str, Any], summary: Dict[str, Any]) -> List[str]:
+    issues: List[str] = []
+    if summary.get("complete") is False:
+        if summary["planned_hours"] > 0:
+            issues.append(f"incomplete: ran {summary['achieved_hours']:.2f} h of {summary['planned_hours']:.2f} h")
+        else:
+            issues.append(f"incomplete: ran {summary['elapsed_s']:.2f} s")
+    elif summary["short_run"]:
+        issues.append(f"achieved {summary['achieved_hours']:.2f} h < planned {summary['planned_hours']:.2f} h")
+    if data.get("dirty") is True:
+        issues.append("dirty git tree")
+    if summary["total_samples"] == 0:
+        issues.append("zero samples recorded")
+    if summary["total_polls"] == 0:
+        issues.append("zero completed polls")
+    if summary["doors"] > 0 and summary["doors_seen_count"] < summary["doors"]:
+        issues.append(f"missing doors: saw {summary['doors_seen_count']} of {summary['doors']}")
+    if summary["errors"] > 0:
+        n = summary["errors"]
+        issues.append(f"{n} error{'s' if n != 1 else ''}")
+    if summary["invariant_failures"] > 0:
+        n = summary["invariant_failures"]
+        issues.append(f"{n} invariant failure{'s' if n != 1 else ''}")
+    if summary["invariant_unknown"] > 0:
+        n = summary["invariant_unknown"]
+        issues.append(f"{n} sample{'s' if n != 1 else ''} with unknown invariant result")
+    if summary["oracle_disagreements"] > 0:
+        n = summary["oracle_disagreements"]
+        issues.append(f"{n} oracle disagreement{'s' if n != 1 else ''}")
+    if summary["failed_state_reads"] > 0:
+        issues.append(f"{summary['failed_state_reads']} failed state reads")
+    if summary["failed_writes"] > 0:
+        issues.append(f"{summary['failed_writes']} failed writes")
+    if summary["lost_publications"] > 0:
+        issues.append(f"{summary['lost_publications']} lost publications")
+    if summary["missed_samples"] > 0:
+        issues.append(f"{summary['missed_samples']} missed samples")
+    if summary["expected_restarts"] > 0 and summary["restarts"] < summary["expected_restarts"]:
+        issues.append(f"skipped restarts: {summary['restarts']} of {summary['expected_restarts']}")
+    if summary["total_samples"] > 0 and summary["comparisons"] == 0:
+        issues.append("zero oracle comparisons")
+    if data.get("runner_error"):
+        issues.append(f"runner error: {data['runner_error']}")
+    if data.get("first_failure"):
+        issues.append(f"first failure: {data['first_failure']}")
+    for err in data.get("validation_errors") or []:
+        if err not in issues:
+            issues.append(str(err))
+    return issues
+
+
 def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str, Any]:
     """Compute summary metrics without altering any field of the source soak JSON."""
     samples = list(data.get("samples") or [])
@@ -34,27 +85,42 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
     elapsed_s = float(data.get("elapsed_s") or 0.0)
     achieved_hours = elapsed_s / 3600.0
     errors = sum(int(s.get("errors") or 0) for s in samples)
-    invariant_failures = sum(0 if s.get("invariants_ok", True) else 1 for s in samples)
+    invariant_failures = sum(1 for s in samples if s.get("invariants_ok") is False)
+    invariant_unknown = sum(1 for s in samples if "invariants_ok" not in s or s.get("invariants_ok") is None)
     oracle_disagreements = sum(int(s.get("oracle_disagreements") or 0) for s in samples)
     sample_failed_reads = sum(int(s.get("failed_state_reads") or 0) for s in samples)
     failed_state_reads = max(int(data.get("failed_state_reads") or 0), sample_failed_reads)
+    comparisons = max(int(data.get("comparisons") or 0), sum(int(s.get("comparisons") or 0) for s in samples))
     db_vals = [float(s["db_mb"]) for s in samples if isinstance(s.get("db_mb"), (int, float))]
     db_mb = {"start": round(db_vals[0], 3), "end": round(db_vals[-1], 3)} if db_vals else None
+    doors_seen = set(data.get("doors_seen") or [])
+    for s in samples:
+        doors_seen.update(s.get("doors_polled") or [])
     summary: Dict[str, Any] = {
         "commit": commit,
         "commit7": commit7,
         "planned_hours": round(planned_hours, 4),
         "achieved_hours": round(achieved_hours, 4),
+        "elapsed_s": round(elapsed_s, 2),
+        "planned_s": round(planned_hours * 3600.0, 2),
         "short_run": planned_hours > 0 and achieved_hours < planned_hours,
         "complete": data.get("complete"),
         "doors": int(data.get("doors") or 0),
+        "doors_seen_count": len(doors_seen),
         "changes": int(data.get("publications") or 0),
         "restarts": len(data.get("restarts") or []),
+        "expected_restarts": int(data.get("expected_restarts") or 0),
+        "total_samples": len(samples),
         "total_polls": sum(int(s.get("polls") or 0) for s in samples),
         "errors": errors,
         "invariant_failures": invariant_failures,
+        "invariant_unknown": invariant_unknown,
         "oracle_disagreements": oracle_disagreements,
         "failed_state_reads": failed_state_reads,
+        "failed_writes": int(data.get("failed_writes") or 0),
+        "lost_publications": int(data.get("lost_publications") or 0),
+        "missed_samples": int(data.get("missed_samples") or 0),
+        "comparisons": comparisons,
         "p50_ms": _metric_stats(samples, "p50_ms"),
         "p95_ms": _metric_stats(samples, "p95_ms"),
         "db_mb": db_mb,
@@ -63,34 +129,15 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
         lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
         summary["log_file"] = log_path.name
         summary["log_lines"] = len(lines)
+    issues = _collect_issues(data, summary)
+    summary["issues"] = issues
+    summary["passed"] = (summary["complete"] is not False) and (not issues)
     return summary
 
 
 def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str) -> str:
     """Format a factual markdown block for docs/EVIDENCE.md, warning first in bold if anything slipped."""
-    warnings: List[str] = []
-    if summary.get("complete") is False:
-        if summary["planned_hours"] > 0:
-            warnings.append(f"incomplete: ran {summary['achieved_hours']:.2f} h of {summary['planned_hours']:.2f} h")
-        else:
-            warnings.append(f"incomplete: ran {summary['achieved_hours']:.2f} h")
-    elif summary["short_run"]:
-        warnings.append(
-            f"achieved {summary['achieved_hours']:.2f} h < planned {summary['planned_hours']:.2f} h"
-        )
-    if summary["errors"] > 0:
-        n = summary["errors"]
-        warnings.append(f"{n} error{'s' if n != 1 else ''}")
-    if summary["invariant_failures"] > 0:
-        n = summary["invariant_failures"]
-        warnings.append(f"{n} invariant failure{'s' if n != 1 else ''}")
-    if summary["oracle_disagreements"] > 0:
-        n = summary["oracle_disagreements"]
-        warnings.append(f"{n} oracle disagreement{'s' if n != 1 else ''}")
-    if data.get("runner_error"):
-        warnings.append(f"runner error: {data['runner_error']}")
-    if data.get("first_failure"):
-        warnings.append(f"first failure: {data['first_failure']}")
+    warnings = list(summary.get("issues") or _collect_issues(data, summary))
 
     def _fmt_ms(stats: Optional[Dict[str, float]]) -> str:
         if stats is None:
@@ -102,6 +149,9 @@ def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str
         if summary["db_mb"] is None
         else f"{summary['db_mb']['start']:.3f} MB -> {summary['db_mb']['end']:.3f} MB"
     )
+    inv_unknown = summary["invariant_unknown"]
+    inv_txt = (f"{summary['invariant_failures']} invariant failures"
+               + (f" ({inv_unknown} unknown)" if inv_unknown else ""))
     lines: List[str] = []
     if warnings:
         lines.append(f"**Soak issue: {'; '.join(warnings)}.**")
@@ -109,14 +159,17 @@ def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str
     c7 = summary["commit7"]
     lines.append(f"### Soak run (`{out_name}`, commit `{c7}`)")
     lines.append("")
-    lines.append(f"run at commit {c7}; later commits are covered by the test suite, not by this soak.")
-    lines.append("All actors are scripted or simulated on one machine.")
+    lines.append(f"run at commit {c7} (complete={summary['complete']}, passed={summary['passed']}).")
+    lines.append("All actors are scripted or simulated on one machine with serial polling.")
     lines.append("")
-    lines.append(f"- Duration: achieved {summary['achieved_hours']:.2f} h vs planned {summary['planned_hours']:.2f} h")
+    lines.append(
+        f"- Duration: achieved {summary['achieved_hours']:.2f} h ({summary['elapsed_s']:.2f} s) "
+        f"vs planned {summary['planned_hours']:.2f} h ({summary['planned_s']:.0f} s)"
+    )
     lines.append(f"- Shape: {summary['doors']} doors, {summary['changes']} changes, {summary['restarts']} restarts")
     lines.append(
         f"- Polls and errors: {summary['total_polls']:,} total polls, {summary['errors']} errors, "
-        f"{summary['invariant_failures']} invariant failures, {summary['oracle_disagreements']} oracle disagreements, "
+        f"{inv_txt}, {summary['oracle_disagreements']} oracle disagreements, "
         f"{summary['failed_state_reads']} failed state reads"
     )
     lines.append(f"- Latency across samples: p50 {_fmt_ms(summary['p50_ms'])}; p95 {_fmt_ms(summary['p95_ms'])}")

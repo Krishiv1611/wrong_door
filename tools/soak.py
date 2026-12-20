@@ -610,9 +610,11 @@ def main() -> int:
                           "doors": a.doors, "samples": [], "restarts": [], "runner_error": runner_error}
     if path is None:
         path = _output_path(a.out, mode, report.get("commit"))
+    failures = evaluate_soak(report)
+    report["validation_errors"] = failures
+    report["passed"] = (report.get("complete") is True) and (not failures)
     write_report(path, report)
     print(f"wrote {path}")
-    failures = evaluate_soak(report)
     for msg in failures:
         print(f"SOAK FAIL: {msg}", file=sys.stderr)
     return 1 if failures else 0
