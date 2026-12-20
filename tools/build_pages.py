@@ -157,6 +157,19 @@ LIVE_LINK = ('<p class="live-cta"><a class="live-cta-button" href="' + TICKET_LI
              "(plus ~5 MB of moment snapshots).</p>")
 NO_LIVE = ('<p class="live-cta">The live demo is not in this build. '
            "Run it locally: <code>python -m wrongdoor</code></p>")
+NOT_FOUND_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found · Wrong Door</title></head>
+<body><p id="msg">This page does not exist.</p>
+<script>
+// A path inside the live demo is not a missing page: the demo is not installed in this browser yet.
+const m = location.pathname.match(/^(.*\\/live\\/)(.+)$/);
+if (m) {
+  document.getElementById("msg").textContent = "Opening the live demo first…";
+  location.replace(m[1] + "?go=" + encodeURIComponent(m[2] + location.search));
+}
+</script></body></html>
+"""
 LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")
 LIVE_TOOLS = ("audit_db.py", "check_plan.py", "check_trace.py")  # zero-import tools some desk actions load
 MOMENTS = ("start", "after-publish", "old-sheet-up", "closed")
@@ -344,6 +357,11 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
         rep_tpl.replace("$footer", footer).replace("$trace_json", safe_trace_json),
         encoding="utf-8",
     )
+
+    # GitHub Pages answers any unknown path with this page. A link into the live demo (a scanned QR code, a
+    # shared talk page) arrives before the demo is installed in that browser, so send it through live/?go=.
+    if has_live:
+        (out / "404.html").write_text(NOT_FOUND_HTML, encoding="utf-8")
 
     # 7. Jekyll bypass marker.
     (out / ".nojekyll").write_text("", encoding="utf-8")

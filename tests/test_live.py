@@ -176,6 +176,13 @@ class LivePagesBuildTests(unittest.TestCase):
         self.assertIn("--pyodide-cache", flow)
         self.assertLess(flow.index("sha256sum -c -"), flow.index("tar -xjf"))
 
+    def test_not_found_page_routes_demo_links_through_boot(self):
+        """F5 2b: Pages' 404.html sends a path under live/ to live/?go=<path>, and nothing else."""
+        page = build_pages.NOT_FOUND_HTML
+        self.assertIn('"?go=" + encodeURIComponent(m[2] + location.search)', page)
+        self.assertIn("/^(.*\\/live\\/)(.+)$/", page)
+        self.assertIn("This page does not exist.", page)
+
     def test_landing_says_whether_the_live_demo_is_in(self):
         tpl = (ROOT / "pages_src" / "index.html").read_text(encoding="utf-8")
         self.assertIn("$live", tpl)

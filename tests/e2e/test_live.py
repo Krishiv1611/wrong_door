@@ -30,6 +30,19 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def send_error(self, code, message=None, explain=None):
+        """Like GitHub Pages: an unknown path under /wrong_door/ gets that site's 404.html, with status 404."""
+        page = Path(self.directory) / "wrong_door" / "404.html"
+        if code == 404 and self.path.startswith("/wrong_door/") and page.is_file():
+            body = page.read_bytes()
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().send_error(code, message, explain)
+
 
 @unittest.skipIf(sync_playwright is None or os.environ.get("WRONGDOOR_E2E") != "1" or not SITE,
                  "set WRONGDOOR_E2E=1 and WRONGDOOR_LIVE_SITE to a Pages build with the live demo")
@@ -92,6 +105,14 @@ class LiveDemo(unittest.TestCase):
         expect(self.page.locator("body")).to_contain_text("Blink them to death using Embedded Swift")
         expect(self.page.locator("body")).to_contain_text("Why Swift is the Next Big Thing for IoT")
         self.assertIn("/wrong_door/live/history/ticket", self.page.url)
+
+    def test_deep_link_cold_visit(self):
+        """F5 2b: a link into the demo opened in a fresh browser (a scanned QR code) still reaches its page."""
+        self.page.goto(self.root + "history/ticket?room=K.4.401&day=2025-02-01&time=15:10&title=Swift")
+        expect(self.page.locator("body")).to_contain_text("More than one talk matches", timeout=90000)
+        self.assertIn("/wrong_door/live/history/ticket", self.page.url)
+        self.page.goto(self.root.replace("live/", "") + "no-such-page.html")
+        expect(self.page.locator("#msg")).to_have_text("This page does not exist.")
 
     def test_go_never_leaves_the_demo(self):
         for bad in ("%2F%2Fevil.example%2F", "https%3A%2F%2Fevil.example%2F", "..%2F..%2Fsecret"):
