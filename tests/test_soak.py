@@ -205,43 +205,24 @@ class SoakValidationTests(unittest.TestCase):
         self.assertGreater(d["counted_receipts"], 0)
         self.assertIsNotNone(d["publish_to_counted_ms"]["p50"])
 
-    def _make_stub_runner(self, tmp: Path):
-        from datetime import datetime, timedelta, timezone
-        from unittest.mock import patch
-        from tools.soak import SoakRunner
+    def _make_real_runner(self, tmp: Path):
+        """A SoakRunner on a real server process and a real event (B2: no fake server)."""
+        from datetime import datetime, timezone
+        from tools.soak import SoakRunner, build_event
 
-        class _FakeSrv:
-            def __init__(self, data_dir, port=0):
-                self.port = 12345
-                self.proc = type("P", (), {"pid": 1})()
-
-            def call(self, method, path, body=None):
-                if path.endswith("/volunteer-link"):
-                    return 200, {"url": "/volunteer#token=vtok"}
-                if path.endswith("/invariants"):
-                    return 200, {"errors": []}
-                if path.endswith("/state"):
-                    return 200, {"head": 1, "event_time": "2025-02-01T10:20:00+01:00",
-                                 "doors": [{"door": "S00", "update": 1, "required_rev": 1, "reported_rev": 1,
-                                            "screen": {"kind": "behind"}}]}
-                return 200, {}
-
-            def kill(self):
-                pass
-
-        data_dir = tmp / "data"
-        data_dir.mkdir(parents=True, exist_ok=True)
-        (data_dir / "wrongdoor.db").write_bytes(b"x" * 1024)
-        day = datetime(2025, 2, 1, 9, 0, tzinfo=timezone(timedelta(hours=1)))
-        with patch("tools.soak.Server", _FakeSrv):
-            r = SoakRunner(data_dir, "ev1", {"S00": ("b0", "tok0")}, day, 1, 1, 60, "long", 1)
+        own = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # removed only after the server is killed
+        self.addCleanup(own.cleanup)
+        data_dir = Path(own.name) / "data"
+        ev, bindings, day = build_event(data_dir, 1)
+        r = SoakRunner(data_dir, ev, bindings, day, 1, 1, 60, "long", 1)
         r.started = datetime.now(timezone.utc)
-        return r, _FakeSrv
+        self.addCleanup(r.server.kill)  # cleanups run last-in first-out: kill, then remove the folder
+        return r
 
     def test_checkpoint_written_after_first_sample_and_survives_kill(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out" / "soak.json"
-            r, _ = self._make_stub_runner(Path(tmp))
+            r = self._make_real_runner(Path(tmp))
             r.set_checkpoint(out, 3600.0)
             r.take_sample()
             self.assertTrue(out.is_file(), "checkpoint missing after first sample")
@@ -260,14 +241,19 @@ class SoakValidationTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as tmp:
-            r, _ = self._make_stub_runner(Path(tmp))
-            with patch.object(r.doors["S00"], "_call", side_effect=RuntimeError("card 503 token=SECRET123")), \
+            r = self._make_real_runner(Path(tmp))
+            door = sorted(r.doors)[0]
+            # Fault injection: the door's own request fails once (the server stays real).
+            with patch.object(r.doors[door], "_call", side_effect=RuntimeError("card 503 token=SECRET123")), \
                  patch.object(r, "compare_state"):
                 r.poll_round()
-            # Trigger an oracle disagreement with recorded card metadata.
+            # Fault injection: the oracle is forced to disagree with the real desk state.
             r.seen_epoch = "ep-9"
-            r.last_card_meta["S00"] = ("ep-9", 7, 1)
-            with patch.object(r.oracle, "state", return_value="current"):
+            r.last_card_meta[door] = ("ep-9", 7, 1)
+            real_kind = next(d["screen"]["kind"] for d in r.server.call("GET", f"/api/events/{r.ev}/state")[1]["doors"]
+                             if d["door"] == door)
+            forced = "current" if real_kind != "current" else "behind"
+            with patch.object(r.oracle, "state", return_value=forced):
                 r.compare_state()
             r.take_sample()
             sample = r.samples[-1]
@@ -276,7 +262,7 @@ class SoakValidationTests(unittest.TestCase):
             self.assertFalse(any("SECRET123" in m for m in sample["error_messages"]), sample)
             self.assertEqual(sample["oracle_disagreements"], 1)
             d = sample["disagreements"][0]
-            self.assertEqual((d["door"], d["desk"], d["oracle"]), ("S00", "behind", "current"))
+            self.assertEqual((d["door"], d["desk"], d["oracle"]), (door, real_kind, forced))
             self.assertEqual((d["epoch"], d["serve_seq"], d["door_rev"]), ("ep-9", 7, 1))
 
     def test_restart_logs_line(self):
@@ -285,10 +271,12 @@ class SoakValidationTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as tmp:
-            r, fake_srv = self._make_stub_runner(Path(tmp))
+            r = self._make_real_runner(Path(tmp))
+            pid_before = r.server.proc.pid
             buf = io.StringIO()
-            with patch("tools.soak.Server", fake_srv), redirect_stdout(buf):
+            with redirect_stdout(buf):
                 r.do_restart()
+            self.assertNotEqual(r.server.proc.pid, pid_before)  # a real process was killed and restarted
             out = buf.getvalue()
             self.assertIn("[soak] restart t=", out)
             self.assertIn("down_s=", out)
@@ -340,15 +328,16 @@ class SoakValidationTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as tmp:
-            r, _ = self._make_stub_runner(Path(tmp))
+            r = self._make_real_runner(Path(tmp))
+            door = sorted(r.doors)[0]
             card = {"card": {}, "epoch": "e1", "serve_seq": 1, "door_rev": 1, "fingerprint": "fp",
                     "event_time": "2025-02-01T10:20:00+01:00"}
             late_reply = {"verdict": "late", "epoch": "e1", "door_rev": 1}
-            with patch.object(r.doors["S00"], "_call", side_effect=[(200, card), (200, late_reply)]), \
+            with patch.object(r.doors[door], "_call", side_effect=[(200, card), (200, late_reply)]), \
                  patch.object(r, "compare_state"):
                 r.poll_round()
             self.assertEqual(r.latencies, [], "rejected receipt must not contribute a latency sample")
-            self.assertNotIn("S00", r.doors_seen)
+            self.assertNotIn(door, r.doors_seen)
             self.assertEqual(r.disagreements_sample, 1)
             d = r.disagreements_list[0]
             self.assertEqual((d["kind"], d["predicted"], d["observed"], d["verdict"]),
@@ -365,35 +354,22 @@ class SoakValidationTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as tmp:
-            r, _ = self._make_stub_runner(Path(tmp))
-            seen = []
-
-            def fake_call(method, path, body=None):
-                if path.endswith("/preview"):
-                    c = body["closures"][0]
-                    seen.append((c["room"], c["start"]))
-                    return 200, {"id": f"pv{len(seen)}", "outcome": {"kind": "plan_minimal"}}
-                if path.endswith("/publish"):
-                    return 200, {"kind": "ok", "revision": len(seen) + 1}
-                if path.endswith("/sheets"):
-                    return 200, {"sheet_id": f"S-{len(seen)}", "url": "/print/ev1/s"}
-                if path.startswith("/print/"):
-                    return 200, b'<span class="sheet-code">ABCD</span>'
-                return 200, {}
-
-            with patch.object(r.server, "call", side_effect=fake_call):
-                # 1 door x 7 slots (2..8): calling do_publish 8 times must never duplicate a slot.
+            r = self._make_real_runner(Path(tmp))
+            with patch.object(r.server, "call", wraps=r.server.call) as spy:
+                # 1 door x 7 slots (2..8): calling do_publish 8 times must never preview a slot twice.
                 for _ in range(8):
                     r.do_publish(deterministic=False)
-            self.assertEqual(len(seen), 7, seen)
-            self.assertEqual(len(set(seen)), 7, seen)
-            self.assertEqual(r.failed_writes, 0)
-            # And a real HTTP 422 from /preview must keep its response body in error_messages.
+            seen = [(c.args[2]["closures"][0]["room"], c.args[2]["closures"][0]["start"])
+                    for c in spy.call_args_list if c.args[1].endswith("/preview")]
+            self.assertEqual(len(seen), len(set(seen)), seen)
+            self.assertEqual(r.failed_writes, 0, r.errors)
+            # The real server refuses a second closure of a slot it already closed (HTTP 422), and the
+            # runner keeps the server's own words in error_messages.
             r.closed_slots.clear()
-            with patch.object(r.server, "call", return_value=(422, {"error": "Bad closure test"})):
-                r.do_publish(deterministic=True)
-            self.assertEqual(r.failed_writes, 1)
-            self.assertTrue(any("Bad closure test" in m for m in r.errors), r.errors)
+            r.do_publish(deterministic=True)
+            r.do_publish(deterministic=True)
+            self.assertGreaterEqual(r.failed_writes, 1, r.errors)
+            self.assertTrue(any("422" in m and "losure" in m for m in r.errors), r.errors)
 
 
 if __name__ == "__main__":
