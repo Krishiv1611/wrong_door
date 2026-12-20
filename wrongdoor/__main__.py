@@ -23,10 +23,10 @@ def check_python(version_info: tuple[int, int]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wrongdoor", description="Wrong Door change desk")
-    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill", "heldout", "judge"],
+    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill", "heldout", "judge", "chaos"],
                         default="serve",
                         help="serve the desk (default), run the verify scorecard, run the E17 drill, "
-                             "run the sealed held-out cases in ./heldout, or run the ten judge checks")
+                             "run the sealed held-out cases in ./heldout, run the judge checks, or a chaos run")
     parser.add_argument("--version", action="version", version=f"wrongdoor {__version__}")
     parser.add_argument("--full", action="store_true", help="verify: also run the slow sections")
     parser.add_argument("--record", action="store_true", help="verify: write stamped evidence (clean tree only)")
@@ -42,13 +42,40 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", default=None,
                         help="where the database lives (default: ./wrongdoor-data for serve, temp dir for drill)")
     parser.add_argument("--unsafe", default=None, metavar="BUG",
-                        help="judge: plant one catalogued bug (tools/sabotage_catalogue.py list) and expect a FAIL")
+                        help="judge/chaos: plant one catalogued bug (tools/sabotage_catalogue.py list); expect a FAIL")
+    parser.add_argument("--seed", type=int, default=7, help="chaos: seed for the kill schedule and actions")
+    parser.add_argument("--duration", type=float, default=30.0, help="chaos: seconds of kills before settling")
     parser.add_argument("--supervised", action="store_true",
                         help="run the server under a supervisor so the desk can restart it for real")
     parser.add_argument("--no-supervisor", action="store_true",
                         help="single process (the default; kept so older commands still work)")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     return parser
+
+
+def _planted(unsafe: str, command: list[str]) -> int:
+    """Rerun a command in a separate process with one catalogued bug planted (3 = caught, 1 = missed)."""
+    import subprocess
+    from pathlib import Path
+
+    tool = Path(__file__).resolve().parent.parent / "tools" / "sabotage_catalogue.py"
+    if not tool.is_file():
+        print("--unsafe needs tools/sabotage_catalogue.py from a clone or the release ZIP.", file=sys.stderr)
+        return 2
+    rc = subprocess.call([sys.executable, str(tool), "serve", unsafe, *command])
+    if rc == 2:
+        return 2
+    print("CAUGHT: the planted bug made at least one check fail." if rc == 1
+          else "MISSED: every check passed with the bug planted.", flush=True)
+    return 3 if rc == 1 else 1
+
+
+def _chaos(seed: int, duration: float, unsafe: str | None) -> int:
+    if unsafe is not None:
+        return _planted(unsafe, ["chaos", "--seed", str(seed), "--duration", str(duration)])
+    from wrongdoor import chaos
+
+    return chaos.run(seed, duration)
 
 
 def _judge(unsafe: str | None) -> int:
@@ -59,19 +86,7 @@ def _judge(unsafe: str | None) -> int:
         from wrongdoor import judge
 
         return judge.run(sys.stdout)
-    import subprocess
-    from pathlib import Path
-
-    tool = Path(__file__).resolve().parent.parent / "tools" / "sabotage_catalogue.py"
-    if not tool.is_file():
-        print("--unsafe needs tools/sabotage_catalogue.py from a clone or the release ZIP.", file=sys.stderr)
-        return 2
-    rc = subprocess.call([sys.executable, str(tool), "serve", unsafe, "judge"])
-    if rc == 2:
-        return 2
-    print("CAUGHT: the planted bug made at least one check fail." if rc == 1
-          else "MISSED: every check passed with the bug planted.", flush=True)
-    return 3 if rc == 1 else 1
+    return _planted(unsafe, ["judge"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -84,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
         return verify.main(args.full, args.record, args.quick, args.load_seconds, sections)
     if args.command == "judge":
         return _judge(args.unsafe)
+    if args.command == "chaos":
+        return _chaos(args.seed, args.duration, args.unsafe)
     if args.command == "heldout":
         from wrongdoor import heldout
 
