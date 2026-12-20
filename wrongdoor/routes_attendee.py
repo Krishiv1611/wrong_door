@@ -218,8 +218,8 @@ def _door_page(app: "App", req: Request) -> Response:
 def _history_event_id(app: "App", requested: Optional[str]) -> Optional[str]:
     if requested:
         try:
-            app.store.event(requested)
-            return requested
+            info = app.store.event(requested)
+            return requested if info["kind"] == "historical-real" else None
         except KeyError:
             return None
     for e in app.store.list_events():
@@ -233,47 +233,63 @@ def _history_ticket_lookup(app: "App", req: Request):
 
     ev = _history_event_id(app, req.query.get("e"))
     if ev is None:
-        return None, None, "No historical event found."
+        return None, None, [], "No historical archive event found.", 404
     room = req.query.get("room", "").strip()
     day_s = req.query.get("day", "").strip()
     hhmm = req.query.get("time", "").strip()
     title = req.query.get("title", "").strip()
+    guid = req.query.get("guid", "").strip() or None
     if not (room and day_s and hhmm and title):
-        return ev, None, None
+        return ev, None, [], None, 200
     try:
         day = date.fromisoformat(day_s)
     except ValueError:
-        return ev, None, "Use YYYY-MM-DD for day."
-    if not re.fullmatch(r"\d{2}:\d{2}", hhmm):
-        return ev, None, "Use HH:MM for time."
-    ans = history.old_ticket_answer(app.store, ev, room, day, hhmm, title)
-    if ans is None:
-        return ev, None, "No matching talk found in that room, day and time."
-    return ev, ans, None
+        return ev, None, [], "Use YYYY-MM-DD for day.", 400
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", hhmm):
+        return ev, None, [], "Use HH:MM for time.", 400
+    ans, candidates = history.resolve_old_ticket(app.store, ev, room, day, hhmm, title, guid=guid)
+    if ans is not None:
+        return ev, ans, [], None, 200
+    if not guid and len(candidates) > 1:
+        choices = [{"guid": s.guid, "title": s.title} for s in candidates]
+        return ev, None, choices, "More than one talk matches that title, room, day and time. Choose one.", 409
+    return ev, None, [], "No matching talk found in that room, day and time.", 404
 
 
 def _history_ticket_page(app: "App", req: Request) -> Response:
     """Try an old ticket from FOSDEM 2025's real schedule history."""
     from wrongdoor import history
 
-    ev, ans, err = _history_ticket_lookup(app, req)
+    ev, ans, choices, err, _ = _history_ticket_lookup(app, req)
+    room = req.query.get("room", "AW1.121")
+    day_s = req.query.get("day", "2025-02-01")
+    hhmm = req.query.get("time", "14:00")
+    title = req.query.get("title", "Nextcloud")
     if ans is not None:
         result_html = (
             f'<p class="answer">{esc(ans.answer_line)}</p>'
             f'<p class="note">Old ticket: {esc(ans.title)} · {esc(ans.old_room)} · {esc(ans.old_start[:16])}</p>'
         )
+    elif choices and ev:
+        items = "".join(
+            '<li><a href="' + esc(path_url(
+                "history", "ticket", e=ev, room=room, day=day_s, time=hhmm, title=title, guid=c["guid"]
+            )) + f'">{esc(c["title"])}</a></li>'
+            for c in choices
+        )
+        result_html = f'<p class="answer">{esc(err)}</p><ul class="answers">{items}</ul>'
     elif err:
         result_html = f'<p class="answer">{esc(err)}</p>'
     else:
         result_html = ""
     page = templates.render("history_ticket.html", {
         "event_id": esc(ev or ""),
-        "room": esc(req.query.get("room", "AW1.121")),
-        "day": esc(req.query.get("day", "2025-02-01")),
-        "time": esc(req.query.get("time", "14:00")),
-        "title": esc(req.query.get("title", "Nextcloud")),
+        "room": esc(room),
+        "day": esc(day_s),
+        "time": esc(hhmm),
+        "title": esc(title),
         "result": result_html,
-        "source": esc(history.HISTORY_SOURCE),
+        "source": esc(history.HISTORY_SOURCE if ev else "None (no historical archive loaded)"),
     })
     return html_response(200, page)
 
@@ -282,10 +298,11 @@ def _history_ticket_json(app: "App", req: Request) -> Response:
     """JSON answer for trying an old FOSDEM 2025 ticket."""
     from dataclasses import asdict
 
-    ev, ans, err = _history_ticket_lookup(app, req)
+    ev, ans, choices, err, status = _history_ticket_lookup(app, req)
     if ev is None:
         raise HTTPError(404, err or "No historical event found.")
+    if choices:
+        return json_response(409, {"error": err, "choices": choices})
     if ans is None:
-        status = 400 if err and ("YYYY-MM-DD" in err or "HH:MM" in err) else 404
-        raise HTTPError(status, err or "No matching talk found.")
+        raise HTTPError(status if status >= 400 else 404, err or "No matching talk found.")
     return json_response(200, asdict(ans))

@@ -362,6 +362,44 @@ class SheetAndAttendeeTests(unittest.TestCase):
         self.assertIn("H.3244", data["answer_line"])
         self.assertIn("17:00", data["answer_line"])
 
+    def test_history_swift_requires_choice(self):
+        from dataclasses import replace
+        from wrongdoor.history import create_history_event
+
+        ev = create_history_event(self.live.store)
+        q = f"e={ev}&room=K.4.401&day=2025-02-01&time=15:10&title=Swift"
+        code, data = self.live.json("GET", "/api/history/ticket?" + q)
+        self.assertEqual(code, 409)
+        self.assertNotIn("answer_line", data)
+        self.assertEqual(len({x["guid"] for x in data["choices"]}), 2)
+        # Selecting a specific guid resolves cleanly; forged guid is refused.
+        picked = data["choices"][0]["guid"]
+        code_ok, data_ok = self.live.json("GET", f"/api/history/ticket?{q}&guid={picked}")
+        self.assertEqual(code_ok, 200)
+        self.assertEqual(data_ok["guid"], picked)
+        self.assertEqual(self.live.json("GET", f"/api/history/ticket?{q}&guid=not-in-choices")[0], 404)
+        # Reverse 15:25 also offers both choices, and HTML renders escaped links with guid.
+        code_rev, data_rev = self.live.json("GET", "/api/history/ticket?" + q.replace("15:10", "15:25"))
+        self.assertEqual(code_rev, 409)
+        self.assertEqual(len({x["guid"] for x in data_rev["choices"]}), 2)
+        hst, hbody, _ = self.live.request("GET", "/history/ticket?" + q)
+        self.assertEqual(hst, 200)
+        html = hbody.decode("utf-8")
+        for c in data["choices"]:
+            self.assertIn(c["title"], html)
+            self.assertIn(f"guid={c['guid']}", html)
+        # Impossible clock time is 400.
+        bad = q.replace("15:10", "25:99")
+        self.assertEqual(self.live.json("GET", "/api/history/ticket?" + bad)[0], 400)
+        # Non-historical event cannot receive archive attribution.
+        sample, now = load_sample()
+        talk = replace(next(iter(sample.sessions.values())), title="Local rehearsal test")
+        other = self.live.store.create_event("teaching", replace(sample, sessions={talk.guid: talk}), now)
+        oq = f"e={other}&room={talk.room}&day={talk.start.date()}&time={talk.start.strftime('%H:%M')}&title=rehearsal"
+        ost, odata = self.live.json("GET", "/api/history/ticket?" + oq)
+        self.assertEqual(ost, 404)
+        self.assertNotIn("FOSDEM", odata.get("source", ""))
+
 
 class VolunteerTests(unittest.TestCase):
     def setUp(self):
