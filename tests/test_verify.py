@@ -85,6 +85,7 @@ class VerifyTests(unittest.TestCase):
             self.assertEqual([p.name for p in paths], ["unit.json"])
             data = json.loads(paths[0].read_text(encoding="utf-8"))
             self.assertEqual((data["commit"], data["dirty"]), (head, False))
+            self.assertEqual(data["argv"][:3], ["python", "-m", "wrongdoor"])
             for key in ("section", "python", "sqlite", "os", "date_utc", "command", "counts", "details"):
                 self.assertIn(key, data)
             self.assertTrue(re.match(r"\d{4}-\d\d-\d\dT", data["date_utc"]))

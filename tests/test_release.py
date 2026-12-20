@@ -15,6 +15,31 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class ReleaseCheckTests(unittest.TestCase):
+    def test_frozen_parent_accepts_generated_changes_only(self):
+        from tests.test_verify import git
+        from tools.release_check import frozen_parent, git_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git(root, "init", "-q")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            readme = root / "README.md"
+            code = root / "app.py"
+            readme.write_text("Unit checks: <!-- claim:unit#counts.passed -->3<!-- /claim -->\n", encoding="utf-8")
+            code.write_text("VERSION = 1\n", encoding="utf-8")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "freeze")
+            parent = git_state(root).commit
+            readme.write_text("Unit checks: <!-- claim:unit#counts.passed -->4<!-- /claim -->\n", encoding="utf-8")
+            git(root, "add", "README.md")
+            git(root, "commit", "-qm", "evidence")
+            self.assertEqual(frozen_parent(root, git_state(root).commit), parent)
+            code.write_text("VERSION = 2\n", encoding="utf-8")
+            git(root, "add", "app.py")
+            git(root, "commit", "-qm", "changed code")
+            self.assertEqual(frozen_parent(root, git_state(root).commit), "")
+
     def test_release_check_fails_on_each_condition(self):
         from tools import release_check
 

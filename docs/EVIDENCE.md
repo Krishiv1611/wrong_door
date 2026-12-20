@@ -8,7 +8,7 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 
 ## Automated checks
 
-- **Unit, HTTP, format, re-import, review-fix, README, static-site, API-doc, and tamper-chain tests (`evidence/unit.json`, `evidence/api_doc.json`, `evidence/chain.json`, `evidence/roundtrip.json`, `evidence/wording.json`, `evidence/security.json`).** All 16 sections passed in one single clean run on `dce30fc` (`RESULT: ok`, exit 0; `security` 10/10 in 114.9 s). (On the earlier `a820803` commit, `test_D06_request_fuzz` timed out once at 197.2 s immediately after `load` before passing standalone in 133.9 s.)
+- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->dce30fc4ca08fc1432053f2c123196d01d954e12<!-- /claim -->. The unit section passed <!-- claim:unit#counts.passed -->366<!-- /claim --> of <!-- claim:unit#counts.automated -->366<!-- /claim --> checks. The security section passed <!-- claim:security#counts.passed -->10<!-- /claim --> of <!-- claim:security#counts.automated -->10<!-- /claim --> in <!-- claim:security#counts.seconds -->114.89<!-- /claim --> s.
 - Planner differential check against an independent brute force (`evidence/differential.json`).
 - Playwright browser suite (`tests/e2e/test_e17.py`: `WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v`), covering plain HTTP volunteer flow, stale previews, serialized sign polling, durable drill milestones, responsive viewports (320/390/420/1024/1366), 200% zoom, 35 doors, focus persistence, and all 64 historical sign lines.
 
@@ -80,6 +80,6 @@ Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; th
 
 - **SOAK01 (6 hours overnight):** not run. Only the deterministic smoke soak (`tools/soak.py --smoke`) ran.
 - **O1 (outside organizer's real schedule):** not run.
-- **Held-out teammate-authored cases (`python -m wrongdoor heldout`):** 0/0 until teammates commit unseen cases in `heldout/`.
+- **Held-out cases (`python -m wrongdoor heldout`):** no independently authored cases were sealed or run in this pass.
 - **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). Scanning a printed sheet with a real phone: not done yet (manual check H6).
 - **GitHub Pages live URL:** static bundle built and verified locally under `/wrong_door/` subpath; not published externally yet.

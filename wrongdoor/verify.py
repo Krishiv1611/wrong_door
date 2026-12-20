@@ -466,7 +466,7 @@ def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = 
         raise SystemExit(4)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
-    rec_argv = list(argv) if argv is not None else list(sys.argv)
+    rec_argv = list(argv) if argv is not None else ["python", "-m", "wrongdoor", "verify", "--record"]
     tree_changed = (b.commit != g.commit) or (b.dirty != g.dirty)
     for s in report.sections:
         plans_doc = s.details.pop("_plans_doc", None) if s.details else None
@@ -478,7 +478,7 @@ def record_evidence(report: VerifyReport, out_dir: Path, repo: Optional[Path] = 
         data = {"section": s.name, "commit": g.commit, "dirty": g.dirty, "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version, "os": f"{platform.system()} {platform.release()}",
                 "date_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "command": "python -m wrongdoor verify --record", "argv": rec_argv,
+                "command": " ".join(rec_argv), "argv": rec_argv,
                 "git_before": asdict(b), "git_after": asdict(g),
                 "tree_changed_during_run": tree_changed,
                 "simulated": s.name in SIMULATED_SECTIONS,
@@ -500,6 +500,7 @@ def main(full: bool, record: bool, quick: bool, load_seconds: Optional[float],
     after = git_state()
     print_report(report, after)
     if record:
-        for p in record_evidence(report, ROOT / "evidence", argv=sys.argv, before=before, after=after):
+        invocation = ["python", "-m", "wrongdoor", *sys.argv[1:]]
+        for p in record_evidence(report, ROOT / "evidence", argv=invocation, before=before, after=after):
             print(f"wrote {p.relative_to(ROOT)}")
     return 0 if report.ok else 1

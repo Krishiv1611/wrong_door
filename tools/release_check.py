@@ -21,7 +21,8 @@ from wrongdoor.verify import git_state  # noqa: E402
 SUITES = {
     "unit suite": ("-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"),
     "desk browser suite": ("-m", "unittest", "-v", "tests.e2e.test_e17"),
-    "live browser suite": ("-m", "unittest", "-v", "tests.e2e.test_live"),
+    "live browser suite": ("-m", "unittest", "-v", "tests.e2e.test_live", "tests.e2e.test_rule_demo",
+                           "tests.e2e.test_a11y", "tests.e2e.test_mobile", "tests.e2e.test_print"),
 }
 COMMANDS = {
     "ruff": ("-m", "ruff", "check", "."),
@@ -124,7 +125,8 @@ def failures(root, run_log):
             print(output.strip())
             failed.append(name)
     recorded = read_json(run_log)
-    suites = recorded.get("suites") if recorded.get("commit") == state.commit else None
+    tested = recorded.get("commit")
+    suites = recorded.get("suites") if tested and tested in (state.commit, frozen_parent(root, state.commit)) else None
     for name, command in SUITES.items():
         suite = suites.get(name) if isinstance(suites, dict) else None
         if not test_passed(suite, command, allow_skips=name == "unit suite"):
