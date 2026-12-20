@@ -60,7 +60,7 @@ DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "
                     "roundtrip", "api_doc", "chain", "audit", "sabotage", "load", "security", "wording"]
 SEPARATE = ("tests.test_verify", "tests.test_judge", "tests.test_chaos", "tests.test_claims", "tests.test_soak",
             "tests.test_soak_evidence", "tests.test_make_gif", "tests.test_sweep", "tests.test_release",
-            "tests.test_pages")
+            "tests.test_pages", "tests.test_scale")
 SIMULATED_SECTIONS = ("load", "sequences", "drills", "e17_http", "sweep")
 _IN_VERIFY = False
 
