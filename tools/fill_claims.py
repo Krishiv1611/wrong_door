@@ -5,6 +5,7 @@
 A marker is <!-- claim:<section>#<json.path> -->value<!-- /claim -->. Run after `verify --record`;
 tests/test_claims.py then checks every value. Results are never typed by hand.
 """
+import argparse
 import json
 import re
 from pathlib import Path
@@ -34,12 +35,22 @@ def lookup(section, path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Report stale claims without rewriting files.")
+    check = parser.parse_args().check
+    stale = False
     for doc in DOCS:
         text = doc.read_text(encoding="utf-8")
         new = MARK.sub(lambda m: m.group(1) + shown(lookup(m.group(2), m.group(3))) + m.group(5), text)
-        doc.write_text(new, encoding="utf-8", newline="\n")
-        print(f"{doc.relative_to(ROOT)}: {len(MARK.findall(text))} claims filled")
+        if check:
+            if new != text:
+                stale = True
+                print(f"{doc.relative_to(ROOT)}: stale claims")
+        else:
+            doc.write_text(new, encoding="utf-8", newline="\n")
+            print(f"{doc.relative_to(ROOT)}: {len(MARK.findall(text))} claims filled")
+    return int(stale)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

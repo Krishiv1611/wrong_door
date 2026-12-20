@@ -41,5 +41,8 @@ One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` o
 
 - **Paper:** sheets are rendered to A4 and Letter PDFs by Chromium and checked (one page, nothing past the edge), and the QR code is decoded from a rendered image (`tests/e2e/test_print.py`). No sheet was printed on paper and no phone camera scanned a printed sheet.
 - **Phones:** phone sizes are emulated in Playwright; no phone was paired as a sign or a volunteer over a venue network.
+- **LAN pairing:** the current evidence covers loopback and browser emulation. No venue network, second device or same-machine LAN-address run was available for this pass.
+- **Human study:** no comprehension study, first-user test or event pilot was run.
+- **Soak:** the owner runs long soaks separately. The overnight attempt completed 5 h 39 min of 9 h, ended by an OS restart, recorded 11 harness errors and had 3 unreproduced oracle disagreements.
 - **A sheet's QR code and the live demo:** each browser's live demo creates its own sandbox event, so a QR code printed from one browser's demo points to an event another browser does not have (it shows "Unknown event"). Two browsers share event IDs only when both open the same prebuilt moment (`?moment=…`).
 - **The judge and chaos commands** catch 1 and 4 of the 12 planted bugs on their own (the guard tests catch all 12); see the README.

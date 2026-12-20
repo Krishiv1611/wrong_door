@@ -1,4 +1,5 @@
 """E5: release ZIP contents and git-free unpacked verification."""
+import json
 import os
 import subprocess
 import sys
@@ -6,8 +7,80 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
+
+from wrongdoor.verify import GitState
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+class ReleaseCheckTests(unittest.TestCase):
+    def test_release_check_fails_on_each_condition(self):
+        from tools import release_check
+
+        commit = "1" * 40
+        old = "2" * 40
+        states = [GitState(commit, False)]
+        failing = set()
+
+        def run_check(root, command):
+            return int(tuple(command) in failing), ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "evidence").mkdir()
+            (root / "docs").mkdir()
+            (root / "docs" / "LIMITS.md").write_text(
+                "\n".join(f"- **{name}:** described" for name in release_check.LIMITS), encoding="utf-8",
+            )
+            record = root / "docs" / "AI.md"
+            record.write_text("Human checks recorded.\n", encoding="utf-8")
+            evidence_doc = root / "docs" / "EVIDENCE.md"
+            evidence_doc.write_text("# Evidence\n", encoding="utf-8")
+            report = root / "evidence" / "unit.json"
+            report.write_text(json.dumps({"commit": commit, "dirty": False, "ok": True}), encoding="utf-8")
+            out = root / "runs.json"
+            suites = {name: {"command": list(command), "exit": 0, "output": "Ran 3 tests in 1s\n\nOK\n"}
+                      for name, command in release_check.SUITES.items()}
+
+            def write_runs():
+                out.write_text(json.dumps({"commit": commit, "suites": suites}), encoding="utf-8")
+
+            write_runs()
+            with patch.object(release_check, "git_state", side_effect=lambda root: states[0]), \
+                    patch.object(release_check, "run_check", side_effect=run_check):
+                self.assertEqual(release_check.failures(root, out), [])
+                for name, command in release_check.COMMANDS.items():
+                    with self.subTest(condition=name):
+                        failing.add(command)
+                        self.assertEqual(release_check.failures(root, out), [name])
+                        failing.clear()
+                for name, suite in suites.items():
+                    with self.subTest(condition=name):
+                        suite["output"] = "Ran 3 tests in 1s\n\nOK (skipped=3)\n"
+                        write_runs()
+                        self.assertEqual(release_check.failures(root, out), [name])
+                        suite["output"] = "Ran 3 tests in 1s\n\nOK\n"
+                        write_runs()
+                with self.subTest(condition="clean checkout"):
+                    states[0] = GitState(commit, True)
+                    self.assertEqual(release_check.failures(root, out), ["clean checkout"])
+                    states[0] = GitState(commit, False)
+                with self.subTest(condition="evidence commit"):
+                    report.write_text(json.dumps({"commit": old, "dirty": False, "ok": True}), encoding="utf-8")
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    evidence_doc.write_text(
+                        f"## Historical machine evidence\n\n| `evidence/unit.json` | `{old}` |\n",
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(release_check.failures(root, out), [])
+                with self.subTest(condition="AI-use record"):
+                    record.write_text("Human review pending.\n", encoding="utf-8")
+                    self.assertEqual(release_check.failures(root, out), ["AI-use record"])
+                    record.write_text("Human checks recorded.\n", encoding="utf-8")
+                with self.subTest(condition="Phase F limits"):
+                    (root / "docs" / "LIMITS.md").write_text("# Limits\n", encoding="utf-8")
+                    self.assertEqual(release_check.failures(root, out), ["Phase F limits"])
 
 
 class ReleaseTests(unittest.TestCase):

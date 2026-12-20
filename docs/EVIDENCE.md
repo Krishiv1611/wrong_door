@@ -2,6 +2,10 @@
 
 Evidence is grouped by how it was produced. Every automated number comes from `evidence/*.json`, written by `python -m wrongdoor verify --full --record` on a clean commit and checked by `tests/test_claims.py`.
 
+## Release readiness
+
+In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_SITE` to the parent of the built `wrong_door/` directory. Run `python tools/release_check.py --record-tests` to record the full unit and Chromium desk and live browser runs. Run `python tools/release_check.py` to recheck readiness using that recorded output. The latest local result is written to `evidence/scratch/release-check.txt`.
+
 ## Automated checks
 
 - **Unit, HTTP, format, re-import, review-fix, README, static-site, API-doc, and tamper-chain tests (`evidence/unit.json`, `evidence/api_doc.json`, `evidence/chain.json`, `evidence/roundtrip.json`, `evidence/wording.json`, `evidence/security.json`).** All 16 sections passed in one single clean run on `dce30fc` (`RESULT: ok`, exit 0; `security` 10/10 in 114.9 s). (On the earlier `a820803` commit, `test_D06_request_fuzz` timed out once at 197.2 s immediately after `load` before passing standalone in 133.9 s.)

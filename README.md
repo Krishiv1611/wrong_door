@@ -196,4 +196,6 @@ The browser tests need `pip install -r requirements-dev.txt` and `python -m play
 
 ## How AI tools were used, and limits
 
+The [release readiness check](docs/EVIDENCE.md#release-readiness) records the test results for a clean candidate.
+
 Claude Code (Anthropic), Antigravity (Google) and Codex (OpenAI) implemented and tested Wrong Door under the owner's direction. The [AI-use record](docs/AI.md) identifies the reported human checks, and the [system walkthrough](docs/WALKTHROUGH.md) links each rule to its implementation and tests. Limits: simulated closures and demand in the sandbox; no TLS or accounts (a trusted laptop on a local network, [THREATS](docs/THREATS.md)); one UTC offset per event; more in [LIMITS](docs/LIMITS.md). Data: FOSDEM 2025 (CC BY 2.0 BE) and an Internet Archive capture ([provenance](wrongdoor/data/fosdem2025/PROVENANCE.md)). Build history: [docs/BUILD_LOG.md](docs/BUILD_LOG.md).

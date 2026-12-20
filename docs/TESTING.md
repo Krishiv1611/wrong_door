@@ -15,6 +15,7 @@ this table (the count is the number of `patch(...)`, `patch.object(...)` and `Ma
 | `tests/test_hostile_http.py` | 1 | `delivery.incident_state` raises, to prove an internal error becomes a logged 500 with an id, never a crash |
 | `tests/test_http_integration.py` | 2 | `delivery.incident_state` publishes mid-call, to force a race the desk must survive; `time.time` pinned, to test an exact clock boundary |
 | `tests/test_live.py` | 6 | `build_pages.provenance_hashes` returns hashes for small fake files, so the bundle checks run without the 13 MB Pyodide download |
+| `tests/test_release.py` | 2 | Injects checkout status and subprocess failures to verify the release gate rejects each failure independently |
 | `tests/test_repair.py` | 1 | `_Planner.search` is interrupted after a solution, to prove an interrupted tie-break search does not claim the best margin |
 | `tests/test_security.py` | 1 | `socket.connect` is spied on, to prove nothing in the code opens an outside connection |
 | `tests/test_sequences.py` | 1 | `delivery._verdict` counts late receipts, to prove the sequence check catches that bug |
