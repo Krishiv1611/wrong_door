@@ -56,6 +56,7 @@ class ChaosOracle:
             self.disagreements.append(f"{what}: server={desk!r}, oracle={expected!r}")
 
     def check_state(self, state, before, after):
+        initial_disagreements = len(self.disagreements)
         self.read_facts()
         self.oracle.on_day(state["event_day"])
         self.oracle.on_publish({d["door"]: d["required_rev"] for d in state["doors"]})
@@ -69,3 +70,4 @@ class ChaosOracle:
                          self.oracle.state(door, before), self.oracle.state(door, after))
             self.compare(f"{door} covered at {before:.3f}..{after:.3f}", row["covered"],
                          self.oracle.covered(door, before), self.oracle.covered(door, after))
+        return len(self.disagreements) == initial_disagreements

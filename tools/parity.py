@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from wrongdoor.verify import git_state  # noqa: E402
+from tools.release_check import release_site  # noqa: E402
 
 
 def compare(site):
@@ -47,9 +48,12 @@ def main():
     before = git_state(ROOT)
     if args.out and (before.commit is None or before.dirty is not False):
         parser.error("recording parity requires a clean committed checkout")
+    site = str(args.site.resolve())
+    manifest = release_site(site, before.commit) if args.out else None
     report = compare(args.site.resolve())
     after = git_state(ROOT)
-    if args.out and (before != after or report["replay_source"] != before.commit[:10]):
+    if args.out and (before != after or report["replay_source"] != before.commit[:10]
+                     or release_site(site, before.commit) != manifest):
         parser.error("recording parity requires an unchanged checkout and its Pages build")
     report.update(commit=after.commit, dirty=after.dirty, ok=report["first_difference"] is None)
     output = json.dumps(report, indent=2) + "\n"

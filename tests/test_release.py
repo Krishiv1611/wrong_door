@@ -15,6 +15,23 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class ReleaseCheckTests(unittest.TestCase):
+    def test_recording_uses_a_clean_full_sha_pages_manifest(self):
+        from tools.release_check import release_site
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "wrong_door"
+            site.mkdir()
+            manifest = site / "build.json"
+            commit = "f" * 40
+            for revision, dirty, live in ((commit[:10], False, True), (commit, True, True), (commit, False, False)):
+                with self.subTest(revision=revision, dirty=dirty, live=live):
+                    data = {"commit": revision, "dirty": dirty, "live": live}
+                    manifest.write_text(json.dumps(data), encoding="utf-8")
+                    with self.assertRaisesRegex(SystemExit, "clean live build"):
+                        release_site(str(site.parent), commit)
+            manifest.write_text(json.dumps({"commit": commit, "dirty": False, "live": True}), encoding="utf-8")
+            self.assertEqual(release_site(str(site.parent), commit)["commit"], commit)
+
     def test_frozen_parent_accepts_generated_changes_only(self):
         from tests.test_verify import git
         from tools.release_check import frozen_parent, git_state
@@ -63,7 +80,14 @@ class ReleaseCheckTests(unittest.TestCase):
             evidence_doc = root / "docs" / "EVIDENCE.md"
             evidence_doc.write_text("# Evidence\n", encoding="utf-8")
             report = root / "evidence" / "unit.json"
-            report.write_text(json.dumps({"commit": commit, "dirty": False, "ok": True}), encoding="utf-8")
+            def write_evidence(sha, **changes):
+                stamped = {"commit": sha, "dirty": False}
+                entry = {**stamped, "ok": True, "git_before": stamped, "git_after": stamped,
+                         "tree_changed_during_run": False}
+                entry.update(changes)
+                report.write_text(json.dumps(entry), encoding="utf-8")
+
+            write_evidence(commit)
             out = root / "runs.json"
             suites = {name: {"command": list(command), "exit": 0, "output": "Ran 3 tests in 1s\n\nOK\n"}
                       for name, command in release_check.SUITES.items()}
@@ -92,13 +116,19 @@ class ReleaseCheckTests(unittest.TestCase):
                     self.assertEqual(release_check.failures(root, out), ["clean checkout"])
                     states[0] = GitState(commit, False)
                 with self.subTest(condition="evidence commit"):
-                    report.write_text(json.dumps({"commit": old, "dirty": False, "ok": True}), encoding="utf-8")
+                    write_evidence(old)
                     self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
                     evidence_doc.write_text(
                         f"## Historical machine evidence\n\n| `evidence/unit.json` | `{old}` |\n",
                         encoding="utf-8",
                     )
                     self.assertEqual(release_check.failures(root, out), [])
+                with self.subTest(condition="evidence changed during run"):
+                    write_evidence(commit, tree_changed_during_run=True)
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    write_evidence(commit, git_after={"commit": old, "dirty": False})
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    write_evidence(commit)
                 with self.subTest(condition="AI-use record"):
                     record.write_text("Human review pending.\n", encoding="utf-8")
                     self.assertEqual(release_check.failures(root, out), ["AI-use record"])

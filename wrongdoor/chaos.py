@@ -236,11 +236,10 @@ class _Run:
 
     def check_rule(self, st: Dict[str, Any]) -> None:
         self.samples += 1
-        if self.observer is not None:
-            self.observer.check_state(st, *self.state_window)
+        agrees_with_oracle = self.observer is None or self.observer.check_state(st, *self.state_window)
         expected = (all(not d["affected"] or d["covered"] for d in st["doors"])
                     and not any(d["paper"]["stale"] for d in st["doors"]))
-        if st["closed"] == expected:
+        if st["closed"] == expected and agrees_with_oracle:
             self.record_recovery_time("to_matching_verdict_s")
         if st["closed"]:
             for d in st["doors"]:

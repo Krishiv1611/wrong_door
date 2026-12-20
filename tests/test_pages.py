@@ -32,7 +32,7 @@ class PagesTests(unittest.TestCase):
         self._require_built()
         for rel in ("index.html", "demo/site/index.html", "demo/report.html", "history/index.html",
                     "replay.html", "replay/e17.json", "replay/trace.json", "static/sign-render.js",
-                    "evidence/index.html", ".nojekyll"):
+                    "evidence/index.html", "build.json", ".nojekyll"):
             self.assertTrue((self.out / rel).exists(), f"missing {rel}")
 
     def test_every_href_resolves(self):

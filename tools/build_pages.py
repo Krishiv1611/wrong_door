@@ -392,6 +392,9 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
 
     # 7. Jekyll bypass marker.
     (out / ".nojekyll").write_text("", encoding="utf-8")
+    manifest = {"commit": g.commit, "dirty": g.dirty is not False or git_state(root) != g,
+                "live": has_live, "built_at": built_at}
+    (out / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return {"out": out, "secrets": drill_secrets, "frames": len(frames), "live": has_live}
 
 

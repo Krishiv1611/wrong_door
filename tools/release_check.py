@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.fill_claims import MARK  # noqa: E402
-from wrongdoor.verify import git_state  # noqa: E402
+from wrongdoor.verify import DEFAULT_SECTIONS, git_state  # noqa: E402
 
 SUITES = {
     "unit suite": ("-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"),
@@ -106,8 +106,15 @@ def evidence_current(root, commit):
     for report in reports:
         record = read_json(report)
         sha = record.get("commit")
+        clean_stamp = {"commit": sha, "dirty": False}
         if (not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha)
-                or record.get("dirty") is not False or record.get("ok") is False):
+                or record.get("dirty") is not False or record.get("tree_changed_during_run") is True):
+            return False
+        if report.name != "sweep_plans.json" and record.get("ok", record.get("passed")) is not True:
+            return False
+        if report.stem in DEFAULT_SECTIONS and (record.get("git_before") != clean_stamp
+                                                or record.get("git_after") != clean_stamp
+                                                or record.get("tree_changed_during_run") is not False):
             return False
         if sha not in (commit, parent) and (report.relative_to(root).as_posix(), sha) not in historical:
             return False
@@ -148,9 +155,7 @@ def record_tests(run_log):
         raise SystemExit("Test recording needs a clean checkout.")
     env = dict(os.environ, WRONGDOOR_BROWSER="chromium")
     site = env.get("WRONGDOOR_LIVE_SITE")
-    trace = read_json(Path(site) / "wrong_door" / "replay" / "trace.json") if site else {}
-    if trace.get("source_revision") != before.commit[:10]:
-        raise SystemExit("Set WRONGDOOR_LIVE_SITE to a Pages build from this candidate.")
+    manifest = release_site(site, before.commit)
     suites = {}
     for name, command in SUITES.items():
         print(f"Running {name}", flush=True)
@@ -159,8 +164,18 @@ def record_tests(run_log):
         suites[name] = {"command": list(command), "exit": status, "output": output}
     if git_state(ROOT) != before:
         raise SystemExit("Checkout changed while the test suites ran.")
+    if release_site(site, before.commit) != manifest:
+        raise SystemExit("Pages build changed while the test suites ran.")
     run_log.parent.mkdir(parents=True, exist_ok=True)
     run_log.write_text(json.dumps({"commit": before.commit, "suites": suites}, indent=2) + "\n", encoding="utf-8")
+
+
+def release_site(site, commit):
+    manifest = read_json(Path(site) / "wrong_door" / "build.json") if site else {}
+    if (manifest.get("commit") != commit or manifest.get("dirty") is not False
+            or manifest.get("live") is not True):
+        raise SystemExit("Set WRONGDOOR_LIVE_SITE to a clean live build from this candidate.")
+    return manifest
 
 
 def main():
