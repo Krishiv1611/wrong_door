@@ -90,6 +90,52 @@ class CheckTraceTests(unittest.TestCase):
         code, lines = check_trace(bad)
         self.assertEqual(code, 1, lines)
 
+    def test_every_demonstrated_corruption_is_rejected(self):
+        for change in ("branch", "step", "open", "comparison", "post"):
+            with self.subTest(change=change):
+                doc = copy.deepcopy(self.trace)
+                b = doc["branches"]["reconnect_first"]
+                if change == "branch":
+                    del doc["branches"]["remove_first"]
+                elif change == "step":
+                    b["steps"].pop(5)
+                elif change == "open":
+                    b["steps"][7]["closed"] = False
+                elif change == "comparison":
+                    doc["comparison"]["full_history"]["redirects"] = []
+                else:
+                    b["observations"] = [o for o in b["observations"]
+                                         if o.get("action") != "posted"]
+                code, errors = check_trace(doc)
+                self.assertNotEqual(code, 0, errors)
+
+    def test_v1_rejected_unless_legacy_requested_and_bad_types_no_traceback(self):
+        old = copy.deepcopy(self.trace)
+        old["data_version"] = 1
+        code, lines = check_trace(old)
+        self.assertEqual(code, 1)
+        self.assertIn("--legacy", "\n".join(lines))
+        lcode, llines = check_trace(old, allow_legacy=True)
+        self.assertEqual(lcode, 0, llines)
+        self.assertIn("LEGACY LIMITED CHECK", "\n".join(llines))
+
+        for mut in ("bool_count", "naive_flip", "dup_door", "bad_redirect_guid", "extra_tail"):
+            with self.subTest(mut=mut):
+                doc = copy.deepcopy(self.trace)
+                b = doc["branches"]["reconnect_first"]
+                if mut == "bool_count":
+                    b["steps"][0]["observation_count"] = True
+                elif mut == "naive_flip":
+                    b["steps"][6]["naive_closed"] = False
+                elif mut == "dup_door":
+                    b["observations"][1]["door"] = b["observations"][0]["door"]
+                elif mut == "bad_redirect_guid":
+                    doc["comparison"]["endpoints_only"]["redirects"][0]["guid"] = "wrong"
+                elif mut == "extra_tail":
+                    b["observations"].append({"kind": "restart"})
+                code, lines = check_trace(doc)
+                self.assertEqual(code, 1, lines)
+
     def test_report_all_polls_doors_concurrently_in_sorted_order(self):
         doors = {d: {"binding": d, "token": "t"} for d in ("D4", "D2", "D3", "D1")}
         obs = []

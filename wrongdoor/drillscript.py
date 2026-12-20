@@ -25,7 +25,7 @@ R01_BODY = {"closures": [{"room": A, "start": "2025-02-01T10:30:00+01:00", "end"
             "demands": {}}
 REV3_BODY = {"closures": [{"room": B, "start": "2025-02-01T10:30:00+01:00", "end": "2025-02-01T11:00:00+01:00"}],
              "reopen": [A]}
-TRACE_VERSION = 1
+TRACE_VERSION = 2
 
 
 def _require(cond: bool, message: str) -> None:
@@ -173,7 +173,8 @@ def _door(st: Dict[str, Any], name: str) -> Dict[str, Any]:
 
 def _sanitize_state(st: Dict[str, Any], step: int, key: str, action: str,
                     last_cards: Dict[str, Dict[str, Any]],
-                    preview_cards: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+                    preview_cards: Dict[str, Dict[str, Any]],
+                    observation_count: int = 0) -> Dict[str, Any]:
     naive = st.get("naive_comparison") or {}
     doors_out = {}
     for d in sorted(st["doors"], key=lambda x: x["door"]):
@@ -194,6 +195,7 @@ def _sanitize_state(st: Dict[str, Any], step: int, key: str, action: str,
         }
     return {
         "step": step, "key": key, "action": action,
+        "observation_count": observation_count,
         "published_rev": st["head"], "event_time": st["event_time"],
         "closed": st["closed"], "reasons": list(st["actions"]),
         "naive_closed": naive.get("naive_closed"),
@@ -238,7 +240,7 @@ class _Drill:
         self.out.flush()
         _capture_frames(self.srv, self.ev, sorted(self.doors), step, self.frames)
         self.steps.append(_sanitize_state(self.state(), step, key or f"step-{step}", action or msg,
-                                          self.last_cards, self._preview_cards()))
+                                          self.last_cards, self._preview_cards(), len(self.obs)))
 
     def publish(self, body: Dict[str, Any], key: str, revision: int) -> None:
         st, preview = self.srv.call("POST", f"/api/events/{self.ev}/preview", body, operator=True)
@@ -372,7 +374,7 @@ def _restart_check(data_dir: Path, ev: str, doors: Dict[str, Any], port: int, ou
                 if ps == 200:
                     previews[d] = {"card": pb["card"], "event_time": pb["event_time"], "door_rev": pb["door_rev"]}
             steps.append(_sanitize_state(st, 9, "restart", "Server restarted (screen reports expire; history kept)",
-                                         {}, previews))
+                                         {}, previews, len(obs) if obs is not None else 0))
         _report_all(again, ev, doors, last_cards, obs)
         after = again.call("GET", f"/api/events/{ev}/state", operator=True)[1]
         status_info = [(d["door"], d["screen"], d["paper"], d["covered"]) for d in after["doors"]]
@@ -384,7 +386,7 @@ def _restart_check(data_dir: Path, ev: str, doors: Dict[str, Any], port: int, ou
                 if ps == 200:
                     previews[d] = {"card": pb["card"], "event_time": pb["event_time"], "door_rev": pb["door_rev"]}
             steps.append(_sanitize_state(after, 10, "fresh_reports", "Fresh reports return (incident closes again)",
-                                         last_cards or {}, previews))
+                                         last_cards or {}, previews, len(obs) if obs is not None else 0))
         _, report_html = again.call("GET", f"/report/{ev}", operator=True)
         report_path = data_dir / "report.html"
         report_path.write_bytes(report_html)
