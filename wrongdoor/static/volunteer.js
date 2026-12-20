@@ -144,7 +144,9 @@ async function load() {
 
 function handleIdChange() {
   if (pending || inFlight) { return; }
-  if (observation && observation.stale) { return; }
+  const typed = $("sheet-id").value.trim().toUpperCase();
+  // A stale observation blocks only its own sheet; typing another ID starts over instead of trapping the form.
+  if (observation && observation.stale && observation.sheetId.toUpperCase() === typed) { return; }
   observation = null;
   if (tasksLoaded) {
     const info = lookupSheet($("sheet-id").value);

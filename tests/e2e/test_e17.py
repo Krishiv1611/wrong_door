@@ -1110,6 +1110,24 @@ class BrowserE17(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertEqual(srv.call("GET", path, headers=drill.vol)[1]["sheet_versions"][sheet], 1)
 
+    def test_volunteer_stale_sheet_does_not_trap_a_new_id(self):
+        """After the observed sheet changes, typing a different ID clears the stale observation (no trap)."""
+        srv, drill, sheet, path = self._vol_setup()
+        page = self.page
+        sent = []
+        page.on("request", lambda r: sent.append(r.post_data_json)
+                if r.method == "POST" and r.url.endswith("/sheet") else None)
+        for action in ("removed", "posted"):
+            self.assertEqual(drill.volunteer(action, f"trap-{action}")[0], 200)
+        expect(page.locator("#sheet-result")).to_contain_text("posted again", timeout=10000)
+        expect(page.locator('button[value="removed"]')).to_be_disabled()
+        page.locator("#sheet-id").fill(sheet + "-X")
+        expect(page.locator('button[value="removed"]')).to_be_enabled()
+        expect(page.locator("#sheet-recheck")).to_be_hidden()
+        page.locator('button[value="removed"]').click()
+        expect(page.locator("#sheet-result")).to_contain_text("Unknown sheet", timeout=10000)
+        self.assertEqual(sent, [])
+
     def test_volunteer_opposite_button_never_resends_old_action(self):
         srv, drill, sheet, path = self._vol_setup()
         page = self.page
