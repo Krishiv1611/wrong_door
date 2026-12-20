@@ -268,7 +268,6 @@ class SoakValidationTests(unittest.TestCase):
     def test_restart_logs_line(self):
         import io
         from contextlib import redirect_stdout
-        from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as tmp:
             r = self._make_real_runner(Path(tmp))
