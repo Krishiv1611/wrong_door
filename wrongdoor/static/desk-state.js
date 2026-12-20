@@ -31,3 +31,25 @@ export function invalidate(reason) {
     latest.delete("publish");
   }
 }
+
+// Shared desk session data, reset when the selected event changes.
+export const desk = {
+  eventId: null,
+  state: null,
+  selectedDoor: null,
+  currentPreview: null,
+  currentDiffHash: null,
+  lastClosureRequest: null,
+  overrideText: "",
+  wallOpened: false,
+  explicitDemands: new Map(),
+  publishKeys: new Map(),
+  doorRows: new Map(), // door -> {tr, selectBtn, here, screen, paper, covered, printBtn, offBtn}
+  publishBusy: false,
+  stateAbort: null,
+  previewAbort: null,
+  signAbort: null,
+  lastSignKey: "",
+  failures: 0,
+  removalSeq: 0,
+};

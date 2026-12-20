@@ -17,7 +17,7 @@ from tests.test_drills import Server  # noqa: E402
 try:
     from playwright.sync_api import expect, sync_playwright
 except ImportError:  # pragma: no cover - the e2e job installs it
-    sync_playwright = None
+    expect = sync_playwright = None
 
 B = "UD2.218A"
 

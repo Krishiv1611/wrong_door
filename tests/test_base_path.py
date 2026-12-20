@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "wrongdoor" / "static"
 HOST = {"Host": "127.0.0.1:8000"}
 ROOT_PATH = re.compile(r"""(?<![\w.(])['"`]/[A-Za-z]|(?<!appUrl)\(['"`]/[A-Za-z]""")  # a quoted root-relative path
-API_CALL = re.compile(r"""\bapi\(\s*"[A-Z]+"\s*,\s*['"`](/api/)""")  # desk.js api() sends its path through appUrl()
+API_CALL = re.compile(r"""\bapi\(\s*"[A-Z]+"\s*,\s*['"`](/api/)""")  # desk-api.js uses appUrl()
 
 
 def find_bad_paths(name: str, text: str) -> list[str]:
@@ -67,6 +67,8 @@ class PrefixDispatchTests(unittest.TestCase):
         app = self.app("/wd")
         self.assertEqual(self.get(app, "/wd/api/health").status, 200)
         self.assertEqual(self.get(app, "/wd/static/base.js").status, 200)
+        for module in ("desk-api", "desk-incident", "desk-plan", "desk-sheets", "desk-tools"):
+            self.assertEqual(self.get(app, f"/wd/static/{module}.js").status, 200, module)
         self.assertEqual(self.get(app, "/wd/desk").status, 200)
         self.assertEqual(self.get(app, "/api/health").status, 404)
         self.assertEqual(self.get(app, "/wdx/api/health").status, 404)

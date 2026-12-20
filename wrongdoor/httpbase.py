@@ -28,6 +28,11 @@ STATIC_DIR = resources.files("wrongdoor") / "static"  # works from a folder or f
 STATIC_FILES: Dict[str, str] = {
     "/static/base.js": "base.js",
     "/static/desk.js": "desk.js",
+    "/static/desk-api.js": "desk-api.js",
+    "/static/desk-incident.js": "desk-incident.js",
+    "/static/desk-plan.js": "desk-plan.js",
+    "/static/desk-sheets.js": "desk-sheets.js",
+    "/static/desk-tools.js": "desk-tools.js",
     "/static/sign.js": "sign.js",
     "/static/sign-render.js": "sign-render.js",
     "/static/styles.css": "styles.css",

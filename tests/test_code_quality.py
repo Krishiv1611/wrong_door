@@ -16,6 +16,16 @@ def modules():
 
 
 class CodeQualityTests(unittest.TestCase):
+    def test_desk_modules_have_one_job(self):
+        static = PACKAGE / "static"
+        modules = {"desk.js": 150, "desk-api.js": 400, "desk-incident.js": 400,
+                   "desk-sheets.js": 400, "desk-tools.js": 400, "desk-plan.js": 400}
+        for name, limit in modules.items():
+            with self.subTest(module=name):
+                lines = (static / name).read_text("utf-8").splitlines()
+                self.assertTrue(lines[0].startswith("// "))
+                self.assertLessEqual(len(lines), limit)
+
     def test_new_files_stay_under_550_lines(self):
         # Grandfather the modules already over the cap at ff178c9, without growing them.
         legacy = {
