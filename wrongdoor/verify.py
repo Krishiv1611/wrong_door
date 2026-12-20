@@ -28,7 +28,7 @@ from wrongdoor import __version__, rules
 
 ROOT = Path(__file__).resolve().parent.parent
 LAST_LINE = ("Not covered here: browser rendering (see the Playwright CI job), printing, "
-             "human comprehension (see the blind test), video access.")
+             "human comprehension (no study was run; see docs/LIMITS.md), video access.")
 
 # Section -> test modules. Later tasks append sections here.
 SECTION_TESTS: Dict[str, List[str]] = {
@@ -59,7 +59,8 @@ SECTION_TESTS: Dict[str, List[str]] = {
 DEFAULT_SECTIONS = ["unit", "differential", "drills", "e17_http", "sequences", "history", "benchmark", "sweep",
                     "roundtrip", "api_doc", "chain", "audit", "sabotage", "load", "security", "wording"]
 SEPARATE = ("tests.test_verify", "tests.test_judge", "tests.test_chaos", "tests.test_claims", "tests.test_soak",
-            "tests.test_soak_evidence", "tests.test_sweep", "tests.test_release", "tests.test_pages")
+            "tests.test_soak_evidence", "tests.test_make_gif", "tests.test_sweep", "tests.test_release",
+            "tests.test_pages")
 SIMULATED_SECTIONS = ("load", "sequences", "drills", "e17_http", "sweep")
 _IN_VERIFY = False
 

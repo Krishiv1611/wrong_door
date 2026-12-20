@@ -95,6 +95,14 @@ class HeroTests(unittest.TestCase):
 
 
 class FirstScreenTests(unittest.TestCase):
+    def test_readme_commands_are_extractable(self):
+        """P2: CI runs exactly these commands from a fresh checkout on three OSes."""
+        from tools.readme_commands import commands
+        cmds = commands()
+        for want in ("python -m wrongdoor", "python -m wrongdoor judge", "python -m wrongdoor drill"):
+            self.assertIn(want, cmds)
+        self.assertFalse(any(c.startswith(("git clone", "cd ")) for c in cmds), cmds)
+
     def test_cli_exit_codes_documented(self):
         """D5: the exit-code table's rows match what the commands really return for a missing input."""
         import subprocess

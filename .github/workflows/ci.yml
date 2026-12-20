@@ -72,3 +72,18 @@ jobs:
           WRONGDOOR_E2E: "1"
           WRONGDOOR_BROWSER: ${{ matrix.browser }}
         run: python -m unittest discover -s tests/e2e -t . -v
+
+  readme-cold-run:
+    # Every command README's "Judging in five minutes" tells a judge to type, as written, on a fresh checkout.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the README's commands
+        run: python tools/readme_commands.py run

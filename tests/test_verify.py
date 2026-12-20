@@ -11,7 +11,7 @@ from wrongdoor import verify
 from wrongdoor.verify import SectionResult, VerifyReport
 
 LAST_LINE = ("Not covered here: browser rendering (see the Playwright CI job), printing, "
-             "human comprehension (see the blind test), video access.")
+             "human comprehension (no study was run; see docs/LIMITS.md), video access.")
 
 
 def fake_report(**overrides):
