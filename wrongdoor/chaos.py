@@ -308,6 +308,13 @@ def _recovery_line(recs: List[Dict[str, float]], key: str, label: str) -> str:
             f"({len(secs)}/{len(recs)} restarts observed)")
 
 
+def shrink(seed: int, unsafe: str, actions: list) -> list:
+    """Keep only actions necessary to reproduce the same seeded failure."""
+    from wrongdoor.chaos_shrink import shrink_trace
+
+    return shrink_trace(seed, unsafe, actions)
+
+
 def run(seed: int, duration_s: float, out: TextIO = sys.stdout) -> int:
     """One chaos run; prints the checklist and returns 0 (all pass) or 1 (a check failed)."""
     if duration_s <= 0 or duration_s > 24 * 3600:

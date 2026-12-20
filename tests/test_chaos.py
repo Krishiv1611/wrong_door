@@ -19,6 +19,16 @@ def _cli(*args):
 
 
 class ChaosTests(unittest.TestCase):
+    def test_shrink_old_sheet_current(self):
+        actions = [
+            {"do": "report doors"}, {"do": "print sheet"}, {"do": "post old sheet"}, {"do": "kill"},
+            {"do": "advance day"}, {"do": "report doors"}, {"do": "check stale paper"},
+        ]
+        reduced = chaos.shrink(7, "old-sheet-current", actions)
+        self.assertLess(len(reduced), len(actions))
+        self.assertIn({"do": "post old sheet"}, reduced)
+        self.assertEqual(chaos.shrink(7, "old-sheet-current", reduced), reduced)
+
     def test_chaos_retries_a_truncated_http_reply(self):
         run = object.__new__(chaos._Run)
         run.restart_if_dead = Mock(return_value=True)

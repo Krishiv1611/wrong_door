@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="judge/chaos: plant one catalogued bug (tools/sabotage_catalogue.py list); expect a FAIL")
     parser.add_argument("--seed", type=int, default=7, help="chaos: seed for the kill schedule and actions")
     parser.add_argument("--duration", type=float, default=30.0, help="chaos: seconds of kills before settling")
+    parser.add_argument("--shrink", action="store_true", help="chaos: minimize the known old-sheet-current failure")
     parser.add_argument("--supervised", action="store_true",
                         help="run the server under a supervisor so the desk can restart it for real")
     parser.add_argument("--no-supervisor", action="store_true",
@@ -101,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "judge":
         return _judge(args.unsafe)
     if args.command == "chaos":
+        if args.shrink:
+            from wrongdoor.chaos_shrink import main as shrink_main
+
+            return shrink_main(args.seed, args.unsafe)
         return _chaos(args.seed, args.duration, args.unsafe)
     if args.command == "restart":
         from wrongdoor.restart import restart
