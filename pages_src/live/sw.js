@@ -251,7 +251,9 @@ async function answer(request, rel) {
     const nullBody = status === 204 || status === 304 || request.method === "HEAD";
     return new Response(nullBody ? null : bytes, { status, headers: out });
   };
-  return isWrite ? serializeMut(run) : run();
+  if (isWrite) { return serializeMut(run); }
+  await mutQueue; // a read never sees a write that is still being saved (or rolled back)
+  return run();
 }
 
 function bannerHtml() {

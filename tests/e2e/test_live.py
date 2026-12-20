@@ -306,6 +306,42 @@ class LiveDemo(unittest.TestCase):
         expect(page.locator("#doors tr")).to_have_count(4, timeout=60000)
         expect(page.locator("#problem-meta")).to_contain_text("update 2")
 
+    def test_read_during_failing_save_never_sees_unsaved_state(self):
+        """A2: a desk read that arrives while a save is pending waits for the save or the rollback."""
+        self.open_desk()
+        page = self.page
+        page.locator("#lose-open").click()
+        page.get_by_role("button", name="Preview the fix").click()
+        expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
+        sw = self.context.service_workers[0]
+        sw.evaluate("""() => {
+            const put = IDBObjectStore.prototype.put;
+            let once = true;
+            IDBObjectStore.prototype.put = function (...a) {
+                const req = put.apply(this, a);
+                if (once) {
+                    // Keep the transaction open for 1.5 s with harmless reads, then abort it: a slow, failing save.
+                    once = false;
+                    const store = this, end = Date.now() + 1500;
+                    const spin = () => {
+                        if (Date.now() < end) { store.get("__spin").onsuccess = spin; return; }
+                        store.transaction.abort();
+                    };
+                    spin();
+                }
+                return req;
+            };
+        }""")
+        ev = page.evaluate("sessionStorage.getItem('wd-event')")
+        key = page.evaluate("sessionStorage.getItem('wd-key')")
+        page.evaluate("document.getElementById('publish').click()")
+        page.wait_for_timeout(300)  # the publish is now inside Python, its save still pending
+        head = page.evaluate("""async ([ev, key]) => {
+            const r = await fetch(`api/events/${ev}/state`, {headers: {"X-Operator-Key": key}});
+            return (await r.json()).head;
+        }""", [ev, key])
+        self.assertEqual(head, 1)
+
     def test_storage_unavailable_says_so_and_still_works(self):
         """A2 (Review Focus 5): unavailable IndexedDB runs in memory and says not saved in this browser."""
         ctx = self.browser.new_context()
