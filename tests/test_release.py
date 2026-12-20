@@ -20,12 +20,12 @@ class ReleaseTests(unittest.TestCase):
             self.assertTrue(zpath.exists())
             with zipfile.ZipFile(zpath) as zf:
                 names = set(zf.namelist())
+                self.assertIn("LICENSE", names)
+                self.assertTrue(zf.read("LICENSE").startswith(b"MIT License\n"))
             self.assertIn("VERSION", names)
             self.assertIn("README.md", names)
             self.assertIn("DESIGN.md", names)
             self.assertIn("heldout/README.md", names)
-            if (ROOT / "LICENSE").exists():
-                self.assertIn("LICENSE", names)
             self.assertIn("run.bat", names)
             self.assertIn("run.sh", names)
             self.assertTrue(any(n.startswith("wrongdoor/static/") for n in names))
