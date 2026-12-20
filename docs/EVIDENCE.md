@@ -47,6 +47,8 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 
 ## Browsers
 
+- **Accessibility and phone profiles (21 Dec 2026, Windows):** Chromium and Playwright WebKit passed accessible-name, contrast and sign-size assertions. Under both engines, the Pixel 7 and iPhone 13 profiles rendered the door sign, sent a volunteer sheet report by touch and resolved the archived Swift ticket. These are machine checks over loopback and the locally built live site. The owner's mobile-data visit and camera scan have not been recorded.
+
 - **Chromium (`e2e (chromium)`, blocking):** 40/40 pass on CI (`50515812145`) and locally on Windows.
 - **WebKit (`e2e (webkit, informational)`):** 40/40 pass on CI (`50515812145`).
 - **Firefox (`e2e (firefox, informational)`):** 38/40 pass on CI (`50515812145`). Two tests failed (left informational):

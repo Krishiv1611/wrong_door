@@ -40,7 +40,7 @@ One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` o
 ## Paper, phones and the live demo (checked 20 Dec 2026)
 
 - **Paper:** sheets are rendered to A4 and Letter PDFs by Chromium and checked (one page, nothing past the edge), and the QR code is decoded from a rendered image (`tests/e2e/test_print.py`). No sheet was printed on paper and no phone camera scanned a printed sheet.
-- **Phones:** phone sizes are emulated in Playwright; no phone was paired as a sign or a volunteer over a venue network.
+- **Phones:** Pixel 7 and iPhone 13 profiles are emulated in Playwright Chromium and WebKit. No physical phone was paired as a sign or a volunteer over a venue network.
 - **LAN pairing:** the current evidence covers loopback and browser emulation. No venue network, second device or same-machine LAN-address run was available for this pass.
 - **Human study:** no comprehension study, first-user test or event pilot was run.
 - **Soak:** the owner runs long soaks separately. The overnight attempt completed 5 h 39 min of 9 h, ended by an OS restart, recorded 11 harness errors and had 3 unreproduced oracle disagreements.
