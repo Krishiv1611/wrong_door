@@ -161,6 +161,13 @@ def _events(app: "App", req: Request) -> Response:
         {"id": e["id"], "name": e["name"], "kind": e["kind"], "head": e["head"]} for e in app.store.list_events()]})
 
 
+def _anchor(app: "App", ev: str) -> Optional[str]:
+    """The history checkpoint token for this event (wrongdoor/anchor.py), shown so someone can write it down."""
+    from wrongdoor import anchor
+
+    return anchor.token(app.store, ev)
+
+
 def _state(app: "App", req: Request) -> Response:
     """Everything the desk shows: doors, screens, paper, incident, settings."""
     ev = req.params["event"]
@@ -213,6 +220,7 @@ def _state(app: "App", req: Request) -> Response:
                             "discrepancy": naive.discrepancy(board, incident)}
     return json_response(200, {
         "naive_comparison": naive_comparison, "supervised": app.on_restart is not None,
+        "anchor": _anchor(app, ev),
         "event": ev, "name": info["name"], "mode": EVENT_MODES.get(info["kind"], info["kind"]),
         "head": head.number, "replay_now": info["replay_now"],
         "event_time": now.isoformat(), "event_day": now.date().isoformat(),

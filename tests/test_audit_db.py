@@ -163,3 +163,53 @@ class TamperDemoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnchorTests(unittest.TestCase):
+    """Q3: a keyed checkpoint catches the full-chain rewrite that docs/THREATS.md says the chain alone cannot."""
+
+    def test_full_chain_rewrite_is_caught_by_anchor(self):
+        import hashlib
+        from tools import audit_db
+        from wrongdoor import anchor
+        from wrongdoor.store import Store
+        from wrongdoor.web import ensure_sandbox
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            db = Path(tmp) / "wrongdoor.db"
+            store = Store.open(db)
+            ev = ensure_sandbox(store)
+            token = anchor.token(store, ev)
+            store.close()
+            self.assertRegex(token, r"^\d+:[0-9a-f]{16}$")
+            key = Path(tmp) / anchor.KEY_FILE
+            self.assertEqual(audit_db.check_anchor(db, ev, token, key)[0], 0)
+            # The attack: change the first history row, then recompute every hash after it and the chain head.
+            con = sqlite3.connect(db)
+            con.row_factory = sqlite3.Row
+            rows = sorted(((r["chain_seq"], t, dict(r)) for t in audit_db.CHAINED
+                           for r in con.execute(f"SELECT rowid AS rid, * FROM {t} WHERE event_id=?", (ev,))),
+                          key=lambda x: x[0])
+            prev = audit_db.ZERO
+            for i, (seq, table, row) in enumerate(rows):
+                rid = row.pop("rid")
+                if i == 0:
+                    con.execute(f"UPDATE {table} SET reason=? WHERE rowid=?", ("rewritten", rid))
+                    row["reason"] = "rewritten"
+                row["prev_hash"] = prev
+                digest = hashlib.sha256((prev + audit_db.canonical(audit_db.row_body(table, row))).encode()).hexdigest()
+                con.execute(f"UPDATE {table} SET prev_hash=?, row_hash=? WHERE rowid=?", (prev, digest, rid))
+                prev = digest
+            con.execute("UPDATE chain_heads SET last_hash=? WHERE event_id=?", (prev, ev))
+            con.commit()
+            con.close()
+            code, lines = audit_db.audit(str(db), ev)
+            self.assertEqual(code, 0, lines)  # the limit THREATS.md states: the chain alone does not see this
+            code, lines = audit_db.check_anchor(db, ev, token, key)
+            self.assertEqual(code, 1, lines)
+            self.assertIn("ANCHOR MISMATCH", lines[0])
+
+    def test_anchor_cli_needs_event_and_key(self):
+        done = subprocess.run([sys.executable, str(ROOT / "tools" / "audit_db.py"), "x.db", "--anchor", "1:ab"],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)

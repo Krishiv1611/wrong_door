@@ -149,6 +149,8 @@ def _print_sheet(app: "App", req: Request) -> Response:
     label = row["door"] if room is None or room.label == row["door"] else f"{row['door']} ({room.label})"
     day_txt = views.day_label(day)
     generated = f"{now.strftime('%a %d %b %H:%M')} (event time)"
+    from wrongdoor import anchor
+    checkpoint = anchor.token(app.store, ev) or "none yet"
     link_line = (f"All talks for this door: {door_url}" if door_url
                  else "Ask at the information desk for other talks.")
     # A phone can open the door page from the paper too (J6); only for an address a phone can reach.
@@ -173,6 +175,7 @@ def _print_sheet(app: "App", req: Request) -> Response:
             f'<p class="link">{esc(link_line)}</p>'
             f'<p class="meta">Update {esc(row["door_rev"])} · Printed {esc(generated)} · '
             f'Remove this sheet when the desk says it is out of date, and at the end of {esc(day_txt)}.</p>'
+            f'<p class="meta checkpoint">History checkpoint {esc(checkpoint)}</p>'
             f'</div></section>'
         )
     page = templates.render("print_sheet.html", {"sheet_id": esc(sheet_id), "pages": "\n".join(page_blocks)})

@@ -150,11 +150,44 @@ def audit(path, only_event=None):
     return (1 if failed else 0), lines
 
 
+def check_anchor(path, event_id, token, key_path):
+    """(exit code, lines): does the database still produce the printed checkpoint token? (wrongdoor/anchor.py)"""
+    import hmac
+    try:
+        seq_text, want = token.split(":", 1)
+        seq = int(seq_text)
+        key = bytes.fromhex(Path(key_path).read_text(encoding="ascii").strip())
+    except (ValueError, OSError) as exc:
+        return 2, [f"cannot read the checkpoint or key: {exc}"]
+    conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        row = None
+        for table in CHAINED:
+            row = conn.execute(f"SELECT row_hash FROM {table} WHERE event_id=? AND chain_seq=?",
+                               (event_id, seq)).fetchone() or row
+    finally:
+        conn.close()
+    if row is None:
+        return 1, [f"ANCHOR MISMATCH: event {event_id} has no history row {seq} (rows removed?)", "RESULT: FAILED"]
+    got = hmac.new(key, f"{event_id}|{seq}|{row[0]}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    if not hmac.compare_digest(got, want):
+        return 1, [f"ANCHOR MISMATCH at history row {seq}: the history was rewritten after this checkpoint "
+                   "was printed", "RESULT: FAILED"]
+    return 0, [f"anchor ok: history row {seq} still matches the checkpoint {token}", "RESULT: ok"]
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0 if argv else 2
     event = argv[argv.index("--event") + 1] if "--event" in argv[:-1] else None
+    if "--anchor" in argv[:-1]:
+        if event is None or "--key" not in argv[:-1]:
+            print("--anchor TOKEN needs --event ID and --key FILE")
+            return 2
+        code, lines = check_anchor(argv[0], event, argv[argv.index("--anchor") + 1], argv[argv.index("--key") + 1])
+        print("\n".join(lines))
+        return code
     code, lines = audit(argv[0], event)
     print("\n".join(lines))
     return code

@@ -487,6 +487,10 @@ function renderState() {
   $("go-live").hidden = state.mode !== "rehearsal";
   $("tamper-open").hidden = state.mode !== "sandbox";  // never offered on a real event's history
   $("restart-server").hidden = !state.supervised;  // a real restart needs the supervisor (--supervised)
+  $("anchor-line").textContent = state.anchor
+    ? `History checkpoint ${state.anchor}: write it down; later, python tools/audit_db.py --anchor checks that `
+      + "the history was not rewritten after this moment (it needs anchor.key from the data folder)."
+    : "";
   renderNaive();
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;

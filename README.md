@@ -107,7 +107,7 @@ Every row is replayed by the named test (`tests/test_readme.py` checks that each
 | A judge can check the whole system fresh in about 11 s | [`judge.py`](wrongdoor/judge.py) | `tests.test_judge.JudgeTests.test_judge_passes_and_is_fast`; `tests.test_judge.JudgeTests.test_judge_catches_a_planted_bug` | Its incident checks alone catch 1 of the 12 planted bugs; check 11 runs the guard tests that catch all 12 |
 | An impossible or unchecked plan cannot be published | [`publish.py`](wrongdoor/publish.py) | `tests.test_publish.PublishTests.test_rejected_repair_leaves_head` | — |
 | Organizer decisions survive newer schedule files | [`reimport.py`](wrongdoor/reimport.py) | `tests.test_review_fixes.I4ReimportKeepsDeskDecisionsTests.test_decisions_survive_two_imports_and_restart` | A desk *move* follows the newer file ([LIMITS](docs/LIMITS.md)) |
-| History edits are caught without trusting Wrong Door | [`tools/audit_db.py`](tools/audit_db.py) | `tests.test_audit_db.AuditDbTests.test_auditor_imports_nothing_from_wrongdoor` | No key: a full rewrite of the chain from some row on is not caught ([THREATS](docs/THREATS.md)) |
+| History edits are caught without trusting Wrong Door | [`tools/audit_db.py`](tools/audit_db.py) | `tests.test_audit_db.AuditDbTests.test_auditor_imports_nothing_from_wrongdoor` | A full rewrite of the chain is caught only against a printed history checkpoint (`--anchor`), and not for rows written after the last printed one ([THREATS](docs/THREATS.md)) |
 
 ## What it guarantees, and what it does not
 
@@ -120,7 +120,7 @@ Each guarantee is pinned by the named test.
 - A sheet cannot be reported down without its check code, and a delayed report cannot undo a newer posting: `tests.test_delivery.SheetLifecycleTests.test_E21_wrong_code_rejected`, `tests.test_delivery.SheetObservationVersionTests.test_delayed_removal_cannot_undo_repost`.
 - A changed byte in the stored history is found by a checker that shares no code with Wrong Door: `tests.test_audit_db.AuditDbTests.test_one_byte_tamper_named_in_each_table`.
 
-It does **not** guarantee that a sheet reported down is physically gone (a report is what a person said), that someone read a sign (a receipt means the page rendered), or that a full rewrite of the history by someone with write access to the file is caught ([THREATS](docs/THREATS.md)). What did not work during the build, and what changed because of it: [docs/RESULTS.md](docs/RESULTS.md).
+It does **not** guarantee that a sheet reported down is physically gone (a report is what a person said), that someone read a sign (a receipt means the page rendered), or that a rewrite of the history after the last printed history checkpoint is caught ([THREATS](docs/THREATS.md)). What did not work during the build, and what changed because of it: [docs/RESULTS.md](docs/RESULTS.md).
 
 ## Results linked to tests and evidence
 
