@@ -35,6 +35,23 @@ def _auditor():
     return module
 
 
+def audit_copy(store: Store, event_id: str) -> Dict[str, Any]:
+    """Run the independent auditor on an untouched copy of the history (any event: a copy changes nothing)."""
+    auditor = _auditor()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        copy = Path(tmp) / "copy.db"
+        src, dst = sqlite3.connect(str(store.path)), sqlite3.connect(str(copy))
+        try:
+            src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code, lines = auditor.audit(str(copy), event_id)
+    return {"exit_code": code, "report": "\n".join(lines)}
+
+
 def tamper_demo(store: Store, event_id: str) -> Dict[str, Any]:
     """Change one character of the newest chained row in a copy; return what changed and the auditor's report."""
     if store.event(event_id)["kind"] not in DEMO_KINDS:

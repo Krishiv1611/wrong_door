@@ -1362,6 +1362,16 @@ window.wdRerenderDesk = () => { if (state) { renderState(); } };
 setInterval(() => { if ($("lost").hidden) refresh(); }, 2000);
 setInterval(health, 2000);
 
+// "Check the history yourself": the independent auditor (it imports nothing from Wrong Door) on a copy.
+$("audit-open").addEventListener("click", async () => {
+  $("tamper").hidden = false;
+  $("tamper-out").textContent = "Copying the history and running the independent auditor…";
+  const { status, data } = await api("POST", `/api/events/${encodeURIComponent(eventId)}/audit`, {});
+  if (status !== 200) { $("tamper-out").textContent = data.error || `Could not run the auditor (${status}).`; return; }
+  $("tamper-out").textContent = "$ python tools/audit_db.py copy.db   (this checker imports nothing from Wrong Door)\n"
+    + `${data.report}\n(exit ${data.exit_code})`;
+});
+
 // "Try to break the history": the server changes one byte in a copy and runs the independent auditor on it.
 $("tamper-open").addEventListener("click", async () => {
   $("tamper").hidden = false;

@@ -133,6 +133,15 @@ class LiveDemo(unittest.TestCase):
         above = [a for a in self.page.locator("a").all() if a.is_visible() and a.bounding_box()["y"] < 844]
         self.assertLessEqual(len(above), 3, [a.inner_text() for a in above])
 
+    def test_live_check_the_history_yourself(self):
+        """H1: the independent auditor runs in the browser on a copy of this tab's history."""
+        self.open_desk()
+        page = self.page
+        page.locator("#tools > summary").click()
+        page.locator("#audit-open").click()
+        expect(page.locator("#tamper-out")).to_contain_text("RESULT: ok", timeout=30000)
+        expect(page.locator("#tamper-out")).to_contain_text("imports nothing from Wrong Door")
+
     def test_live_desk_loads(self):
         self.open_desk()
         expect(self.page.get_by_role("note")).to_contain_text("Live demo · your browser runs the real Wrong Door code")

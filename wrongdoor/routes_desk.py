@@ -125,6 +125,16 @@ def _restart(app: "App", req: Request) -> Response:
     return json_response(202, {"restarting": True})
 
 
+def _audit_copy(app: "App", req: Request) -> Response:
+    """Run the independent auditor (tools/audit_db.py, no Wrong Door imports) on a copy of this event's history."""
+    from wrongdoor import tamper
+
+    try:
+        return json_response(200, tamper.audit_copy(app.store, req.params["event"]))
+    except tamper.NotAllowed as exc:
+        raise HTTPError(409, str(exc))
+
+
 def _tamper_demo(app: "App", req: Request) -> Response:
     """Sandbox only: change one byte in a copy of the history and show the independent auditor catching it."""
     from wrongdoor import tamper

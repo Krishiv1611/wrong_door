@@ -213,3 +213,27 @@ class AnchorTests(unittest.TestCase):
         done = subprocess.run([sys.executable, str(ROOT / "tools" / "audit_db.py"), "x.db", "--anchor", "1:ab"],
                               capture_output=True, text=True)
         self.assertEqual(done.returncode, 2)
+
+
+class AuditCopyRouteTests(unittest.TestCase):
+    """H1: a judge can run the independent auditor on a copy of the live history from the desk."""
+
+    def test_audit_route_runs_the_independent_auditor_on_a_copy(self):
+        from wrongdoor.store import Store
+        from wrongdoor.web import App, ensure_sandbox
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            store = Store.open(Path(tmp) / "wrongdoor.db")
+            try:
+                ev = ensure_sandbox(store)
+                app = App(store, False)
+                app.set_port(8000)
+                hdr = {"Host": "127.0.0.1:8000", "X-Operator-Key": app.operator_key, "Content-Type": "application/json"}
+                resp = app.dispatch("POST", f"/api/events/{ev}/audit", hdr, b"{}", "127.0.0.1")
+                body = json.loads(resp.body)
+                self.assertEqual((resp.status, body["exit_code"]), (200, 0), body)
+                self.assertIn("RESULT: ok", body["report"])
+                self.assertEqual(app.dispatch("POST", f"/api/events/{ev}/audit", {"Host": "127.0.0.1:8000"}, b"{}",
+                                              "127.0.0.1").status, 403)  # desk key required
+            finally:
+                store.close()
