@@ -8,6 +8,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+class AIRecordTests(unittest.TestCase):
+    def test_ai_md_has_no_pending_lines_and_names_reviewers_truthfully(self):
+        record = (ROOT / "docs" / "AI.md").read_text(encoding="utf-8")
+        self.assertNotRegex(record.lower(), r"\bpending\b")
+        self.assertIn("| AI author | Human verification |", record)
+        rows = [line.split(" | ") for line in record.splitlines() if line.startswith("| 20")]
+        self.assertGreaterEqual(len(rows), 4)
+        for row in rows:
+            self.assertTrue(row[-2].strip(), row)
+            self.assertRegex(row[-1], r"owner|No human review recorded")
+        self.assertTrue((ROOT / "docs" / "WALKTHROUGH.md").is_file())
+        self.assertIn("docs/WALKTHROUGH.md", (ROOT / "README.md").read_text(encoding="utf-8"))
+
+
 class ReadmeTests(unittest.TestCase):
     def test_readme_commands_and_links(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
