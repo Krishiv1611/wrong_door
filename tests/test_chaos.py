@@ -3,7 +3,9 @@ import io
 import subprocess
 import sys
 import unittest
+from http.client import IncompleteRead
 from pathlib import Path
+from unittest.mock import Mock
 
 from wrongdoor import chaos
 
@@ -16,6 +18,15 @@ def _cli(*args):
 
 
 class ChaosTests(unittest.TestCase):
+    def test_chaos_retries_a_truncated_http_reply(self):
+        run = object.__new__(chaos._Run)
+        run.restart_if_dead = Mock(return_value=True)
+        action = Mock(side_effect=[IncompleteRead(b'{"', 20), (200, {"ok": True})])
+
+        self.assertEqual(run.safely(action), (200, {"ok": True}))
+        run.restart_if_dead.assert_called_once_with()
+        self.assertEqual(action.call_count, 2)
+
     def test_chaos_short_run_passes(self):
         out = io.StringIO()
         self.assertEqual(chaos.run(7, 12, out), 0, out.getvalue())

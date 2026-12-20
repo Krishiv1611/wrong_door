@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TextIO, Tuple
 
@@ -83,11 +84,11 @@ class _Run:
         return True
 
     def safely(self, fn: Callable[[], Any]) -> Any:
-        """Run one client action; if the server died under it, restart and retry the same action once."""
+        """Retry a client action after a transport failure, restarting the server if it died."""
         for _attempt in range(3):
             try:
                 return fn()
-            except OSError:
+            except (OSError, IncompleteRead):
                 time.sleep(0.05)
                 self.restart_if_dead()
         return None
