@@ -85,7 +85,8 @@ def run_sweep(s: Schedule, day: date, reps: int = 3, sample: Optional[int] = Non
             if rep == 0:
                 _tally_baselines(base, s, c, now, out, (greedy, largest_room_first))
                 if collect_plans:
-                    plans.append({"closure": c, "now": now, "kind": out.kind, "moves": list(out.moves)})
+                    plans.append({"closure": c, "now": now, "kind": out.kind, "moves": list(out.moves),
+                                  "certificate": getattr(out, "certificate", None)})
                 outcomes[out.kind] = outcomes.get(out.kind, 0) + 1
                 if out.kind in ("plan_minimal", "plan_unproven"):
                     hist[len(out.moves)] = hist.get(len(out.moves), 0) + 1
@@ -132,6 +133,7 @@ def plans_document(schedules: Mapping[str, Schedule], cases: Sequence[Mapping[st
         "schedules": {k: schedule_to_dict(v) for k, v in schedules.items()},
         "cases": [{"schedule": c.get("schedule", only), "closure": closures_to_list([c["closure"]])[0],
                    "now": c["now"].isoformat(), "kind": c["kind"],
-                   "moves": [{"guid": m.guid, "from_room": m.from_room, "to_room": m.to_room} for m in c["moves"]]}
+                   "moves": [{"guid": m.guid, "from_room": m.from_room, "to_room": m.to_room} for m in c["moves"]],
+                   **({"certificate": c["certificate"]} if c.get("certificate") else {})}
                   for c in cases],
     }

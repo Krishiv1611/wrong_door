@@ -96,14 +96,14 @@ def _inputs_hash(base: Schedule, base_rev: int, inputs: Mapping[str, Any]) -> st
 def outcome_to_dict(o: RepairOutcome) -> Dict[str, Any]:
     return {"kind": o.kind, "moves": [m.__dict__ for m in o.moves], "tie_break_checked": o.tie_break_checked,
             "searched_to_k": o.searched_to_k, "explanation": list(o.explanation),
-            "needs_decision": list(o.needs_decision),
-            "needs_seats_rooms": list(o.needs_seats_rooms), "suggestions": list(o.suggestions)}
+            "needs_decision": list(o.needs_decision), "needs_seats_rooms": list(o.needs_seats_rooms),
+            "suggestions": list(o.suggestions), **({"certificate": o.certificate} if o.certificate else {})}
 
 
 def outcome_from_dict(d: Dict[str, Any]) -> RepairOutcome:
-    return RepairOutcome(d["kind"], tuple(Move(**m) for m in d["moves"]), d["tie_break_checked"],
-                         d["searched_to_k"], tuple(d["explanation"]), tuple(d["needs_decision"]),
-                         tuple(d.get("needs_seats_rooms") or ()), tuple(d.get("suggestions") or ()))
+    return RepairOutcome(d["kind"], tuple(Move(**m) for m in d["moves"]), d["tie_break_checked"], d["searched_to_k"],
+                         tuple(d["explanation"]), tuple(d["needs_decision"]), tuple(d.get("needs_seats_rooms") or ()),
+                         tuple(d.get("suggestions") or ()), d.get("certificate"))
 
 
 def _diff_to_list(diff: Sequence[TalkChange]) -> List[Dict[str, Any]]:

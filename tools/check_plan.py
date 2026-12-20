@@ -7,7 +7,8 @@ outcome is a plan it checks, from the rules alone (docs/CONTRACTS.md):
               (given demand, or ceil(seats x pct / 100) of its original room), and no live talk overlaps it there;
   minimality: for "plan_minimal" with at most 3 moves, no plan with fewer moves exists. A smaller plan could only
               move the displaced talks, plus (for 3 moves) one talk that overlaps a displaced talk in time; all of
-              those are tried. Larger plans are reported as beyond this checker's bound, not as checked.
+              those are tried. A larger plan can be certified by counting forced moves. An impossible
+              case can be certified when a displaced talk has no eligible room.
 Exit 0 = every plan valid and every checked minimum re-proved; 1 = a problem (named); 2 = unreadable input.
 """
 import itertools
@@ -103,6 +104,49 @@ class Case:
         x = self.talks[g]
         return [r for r in sorted(self.rooms) if r != x["room"] and not self.problems_for_room(x, r)]
 
+    def possible_rooms(self, g):
+        """Keep rooms with unknown seats in the proof's candidate set."""
+        x = self.talks[g]
+        need = self.need(x)
+        return [
+            room for room, target in self.rooms.items()
+            if room != x["room"] and not self.closed(room, x)
+            and set(x.get("needs") or ()) <= set(target.get("tags") or ())
+            and (need is None or target.get("seats") is None or target["seats"] >= need)
+        ]
+
+    def certifies(self, certificate):
+        if not isinstance(certificate, dict):
+            return False
+        talks = certificate.get("talks")
+        if not isinstance(talks, list) or not talks or any(not isinstance(g, str) for g in talks):
+            return False
+        if len(set(talks)) != len(talks):
+            return False
+        forced = set(self.displaced())
+        if self.kind == "impossible":
+            return (certificate.get("kind") == "no_eligible_room" and len(talks) == 1
+                    and talks[0] in forced and self.need(self.talks[talks[0]]) is not None
+                    and not self.possible_rooms(talks[0]))
+        if self.kind != "plan_minimal" or certificate.get("kind") != "forced_moves" or len(talks) != len(self.moves):
+            return False
+        remaining = set(talks)
+        queue = list(remaining & forced)
+        while queue:
+            guid = queue.pop()
+            if guid not in remaining:
+                continue
+            remaining.remove(guid)
+            options = self.possible_rooms(guid)
+            if len(options) != 1:
+                continue
+            x = self.talks[guid]
+            for other in self.by_room.get(options[0], ()):
+                y = self.talks[other]
+                if other in remaining and x["start"] < y["end"] and y["start"] < x["end"]:
+                    queue.append(other)
+        return not remaining
+
     def problems_for_room(self, x, room):
         target, need = self.rooms[room], self.need(x)
         return (self.closed(room, x) or need is None or target.get("seats") is None or target["seats"] < need
@@ -134,12 +178,24 @@ def check(doc, max_work=2_000_000):
     settings = doc["settings"]
     lines, failed = [], False
     plans = valid = reproved = minimal = 0
+    impossible = certified_impossible = 0
     beyond = []
     for raw in doc["cases"]:
-        if raw["kind"] not in PLAN_KINDS:
+        cert = raw.get("certificate")
+        if raw["kind"] not in PLAN_KINDS and not (raw["kind"] == "impossible" and cert is not None):
             continue
         case = Case(doc["schedules"][raw["schedule"]], settings, raw)
-        plans += 1
+        if case.kind == "impossible":
+            impossible += 1
+        else:
+            plans += 1
+        if cert is not None and not case.certifies(cert):
+            failed = True
+            lines.append(f"INVALID CERTIFICATE {case.label}")
+            continue
+        if case.kind == "impossible":
+            certified_impossible += 1
+            continue
         problems = case.problems(case.moves)
         if problems:
             failed = True
@@ -149,6 +205,9 @@ def check(doc, max_work=2_000_000):
         if case.kind != "plan_minimal":
             continue
         minimal += 1
+        if cert is not None:
+            reproved += 1
+            continue
         if len(case.moves) > BOUND:
             beyond.append(case.label)
             continue
@@ -164,9 +223,11 @@ def check(doc, max_work=2_000_000):
             lines.append(f"NOT MINIMAL {case.label}: a plan with {len(smaller)} moves exists: {smaller}")
     lines.append(f"valid {valid}/{plans}; minimality re-proved {reproved}/{minimal}"
                  + (f" ({len(beyond)} beyond the {BOUND}-move bound: {', '.join(beyond)})" if beyond else ""))
+    if impossible:
+        lines.append(f"impossibility certified {certified_impossible}/{impossible}")
     lines.append("RESULT: " + ("FAILED" if failed else "ok"))
     summary = {"plans": plans, "valid": valid, "proven_minimal": minimal, "reproved": reproved,
-               "beyond_bound": len(beyond), "ok": not failed}
+               "beyond_bound": len(beyond), "certified_impossible": certified_impossible, "ok": not failed}
     return (1 if failed else 0), lines, summary
 
 

@@ -51,6 +51,7 @@ class RepairOutcome:
     needs_decision: Tuple[str, ...]  # talk GUIDs a person must decide about (never room IDs)
     needs_seats_rooms: Tuple[str, ...] = ()  # rooms whose seat count the desk must enter ("needs_seats")
     suggestions: Tuple[str, ...] = ()  # single changes that would make a plan exist, each re-verified (J4)
+    certificate: Optional[Dict[str, Any]] = None
 
 
 class _Interrupted(Exception):
@@ -209,7 +210,8 @@ def _repair(s: Schedule, closures: Sequence[Closure], now: datetime, notice_min:
                 msg = (f"Enter seats for {rooms_txt} (and/or a seat need for {p.live[g].title}) "
                        "— the planner can't rule them in or out.")
                 return RepairOutcome("needs_seats", (), False, 0, (msg,), (), tuple(missing))
-            return RepairOutcome("impossible", (), False, 0, tuple(_no_room_reason(p, g)), ())
+            return RepairOutcome("impossible", (), False, 0, tuple(_no_room_reason(p, g)), (),
+                                 certificate={"kind": "no_eligible_room", "talks": [g]})
 
     # 3. Iterative deepening.
     k = len(displaced)
@@ -267,6 +269,21 @@ def _ruled_out_text(k: int) -> str:
     return f"{k} moves; No plan with {joined} {word} exists under these rules."
 
 
+def _forced_moves(p: _Planner) -> List[str]:
+    """Trace the occupants that must leave each forced talk's only alternative room."""
+    original = {g: x.room for g, x in p.live.items()}
+    forced = {g for g, x in p.live.items() if not p.room_open(x.room, x)}
+    queue = list(forced)
+    while queue:
+        g = queue.pop()
+        choices = [r.id for r in p.eligible_ignoring_occupants(g) if r.id != original[g]]
+        if len(choices) == 1 and not _unknown_seat_rooms(p, [g]):
+            added = set(p.occupants(original, choices[0], g)) - forced
+            forced.update(added)
+            queue.extend(added)
+    return sorted(forced)
+
+
 def _plan(p: _Planner, solutions: List[Dict[str, Optional[str]]], k: int, checked: bool) -> RepairOutcome:
     best = min(solutions, key=lambda sol: _spare_key(p, sol))
     rooms = {r.id: r for r in p.rooms}
@@ -290,7 +307,9 @@ def _plan(p: _Planner, solutions: List[Dict[str, Optional[str]]], k: int, checke
     lines.append(_ruled_out_text(k))
     if not checked:
         lines.append("Fewest moves proven; the best seat margin among equal plans was not checked in time.")
-    return RepairOutcome("plan_minimal", moves, checked, k, tuple(lines), ())
+    forced = _forced_moves(p) if len(moves) > 3 else []
+    proof = {"kind": "forced_moves", "talks": forced} if len(forced) == len(moves) else None
+    return RepairOutcome("plan_minimal", moves, checked, k, tuple(lines), (), certificate=proof)
 
 
 def _needs_decision(s, closures, now, notice_min, max_moves, time_limit_s, clock, p: _Planner,

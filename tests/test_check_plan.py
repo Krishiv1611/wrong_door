@@ -5,12 +5,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from tests.scenarios import A, B, C, D, GO, ICEBERG, SPEGEL, close, scenario
 from tests.helpers import t
-from wrongdoor.repair import Move
-from wrongdoor.sweep import plans_document
+from wrongdoor.repair import Move, repair
+from wrongdoor.sweep import closure_cases, plans_document
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "check_plan.py"
@@ -32,6 +33,42 @@ def one_case(go, moves, kind="plan_minimal"):
 
 
 class CheckPlanTests(unittest.TestCase):
+    def test_impossible_has_a_bottleneck_certificate(self):
+        schedule = scenario({GO: 364})
+        closure = close(A)
+        now = t("10:20")
+        outcome = repair(schedule, [closure], now)
+        self.assertEqual(outcome.kind, "impossible")
+        self.assertEqual(outcome.certificate, {"kind": "no_eligible_room", "talks": [GO]})
+        case = {"closure": closure, "now": now, "kind": outcome.kind, "moves": [], "certificate": outcome.certificate}
+        code, out = run_checker(plans_document({"sample": schedule}, [case]))
+        self.assertEqual(code, 0, out)
+        self.assertIn("impossibility certified 1/1", out)
+        case["certificate"] = {"kind": "no_eligible_room", "talks": [SPEGEL]}
+        code, out = run_checker(plans_document({"sample": schedule}, [case]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID CERTIFICATE", out)
+
+    def test_minimal_certificate_rechecked_beyond_three(self):
+        from wrongdoor.history import load_schedule
+
+        schedule = load_schedule("A")
+        closure = next(c for c in closure_cases(schedule, date(2025, 2, 1))
+                       if c.room == "H.2213" and c.start.hour == 13 and c.start.minute == 0)
+        now = closure.start - timedelta(minutes=10)
+        outcome = repair(schedule, [closure], now)
+        self.assertEqual((outcome.kind, len(outcome.moves)), ("plan_minimal", 4))
+        self.assertEqual(outcome.certificate["kind"], "forced_moves")
+        case = {"closure": closure, "now": now, "kind": outcome.kind, "moves": outcome.moves,
+                "certificate": outcome.certificate}
+        code, out = run_checker(plans_document({"fosdem": schedule}, [case]))
+        self.assertEqual(code, 0, out)
+        self.assertIn("minimality re-proved 1/1", out)
+        case["certificate"] = {"kind": "forced_moves", "talks": [outcome.moves[0].guid] * 4}
+        code, out = run_checker(plans_document({"fosdem": schedule}, [case]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID CERTIFICATE", out)
+
     def test_the_proven_plan_is_reproved(self):
         code, out = run_checker(one_case(340, R01))
         self.assertEqual(code, 0, out)
