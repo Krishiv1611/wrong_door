@@ -93,6 +93,14 @@ class PagesTests(unittest.TestCase):
         self._require_built()
         text = (self.out / "history/index.html").read_text(encoding="utf-8")
         self.assertEqual(text.count('class="hist-row"'), 64)
+        ids = re.findall(r'<tr class="hist-row" id="(t-[0-9a-f-]+)">', text)
+        self.assertEqual(len(ids), 64)
+        self.assertEqual(len(set(ids)), 64)
+        self.assertEqual(len(re.findall(r"<td>[^<]*2025-02-0[12] \d{2}:\d{2}</td>", text)), 64)
+        self.assertIn("shared track notice (Free Java)", text)
+        self.assertIn("t-18cf17f5-b91d-5513-8ccd-58d9974bcbd0", ids)
+        index_html = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertIn('href="history/index.html#t-18cf17f5-b91d-5513-8ccd-58d9974bcbd0"', index_html)
 
     def test_replay_frames_match_drill(self):
         self._require_built()

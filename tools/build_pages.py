@@ -54,20 +54,34 @@ def _history_html(footer: str) -> str:
         group = next((g for g in card.grouped if g.track == session_track), None)
         if line is not None:
             vis = views.redirect_text(line, day)
+            help_kind = "not listed notice" if item["expected"]["state"] == "not_listed" else "individual direction"
         elif group is not None and item["expected"]["state"] == "go_to":
             vis = f"The {group.track} devroom is now in {group.to_room}" + (" · same times" if group.same_times else "")
+            help_kind = f"shared track notice ({group.track})"
         else:
             ans = [x for x in views.attendee_lookup(revs, row.guid, 1, arrive) if x.guid == row.guid]
             vis = views.answer_text(ans[0]) if ans else "—"
+            help_kind = "attendee lookup" if ans else "missing"
         verdicts = " · ".join(f"{s}: {row.outcomes[s]}" for s in benchmark.SYSTEMS)
+        row_id = f"t-{html.escape(row.guid)}"
         rows_html.append(
-            '<tr class="hist-row">'
-            f"<td>{html.escape(row.title)}</td>"
-            f"<td>{html.escape(row.old_room)} · {html.escape(item['old_start'][11:16])}</td>"
+            f'<tr class="hist-row" id="{row_id}">'
+            f'<td><a href="#{row_id}">{html.escape(row.title)}</a></td>'
+            f"<td>{html.escape(item['old_room'])} · {html.escape(item['old_start'][:10])} "
+            f"{html.escape(item['old_start'][11:16])}</td>"
+            f"<td>{html.escape(help_kind)}</td>"
             f"<td>{html.escape(vis)}</td>"
             f"<td>{html.escape(verdicts)}</td>"
             "</tr>"
         )
+    nav_script = (
+        '<script>'
+        'const b=document.getElementById("pick-next");'
+        'if(b){b.onclick=()=>{const rows=[...document.querySelectorAll(".hist-row")];'
+        'const i=rows.findIndex(r=>"#"+r.id===location.hash);'
+        'const nxt=rows[(i+1)%rows.length];location.hash=nxt.id;nxt.scrollIntoView();};}'
+        '</script>'
+    )
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -76,11 +90,16 @@ def _history_html(footer: str) -> str:
         '<header><h1><span class="mark" aria-hidden="true">↱</span> 64-ticket real history</h1>'
         f'<p>{html.escape(history.HISTORY_SOURCE)}</p></header>'
         '<main><nav><a href="../index.html">Back to overview</a>'
-        '<a href="../replay.html">Interactive replay</a></nav>'
-        f'<section class="card"><p>{html.escape(summary_line)}</p><div class="table-wrap"><table>'
-        '<thead><tr><th>Talk</th><th>Old ticket</th><th>Visible sign line</th><th>System verdicts</th></tr></thead>'
+        '<a href="../replay.html">Interactive replay</a>'
+        '<a href="../evidence/benchmark.json">Benchmark evidence</a></nav>'
+        f'<section class="card"><p>{html.escape(summary_line)}</p>'
+        '<p class="controls"><button type="button" id="pick-next">Show next recorded change</button> '
+        '<a class="btn" href="../replay.html">Go to the simulated incident</a></p>'
+        '<div class="table-wrap"><table>'
+        '<thead><tr><th>Talk</th><th>Old ticket (room · day · time)</th><th>Help kind</th>'
+        '<th>Visible sign line</th><th>System verdicts</th></tr></thead>'
         f'<tbody>{"".join(rows_html)}</tbody></table></div></section></main>'
-        f'<footer>{footer}</footer></body></html>\n'
+        f'<footer>{footer}</footer>{nav_script}</body></html>\n'
     )
 
 
