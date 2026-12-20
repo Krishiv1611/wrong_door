@@ -1,6 +1,6 @@
 # Evidence
 
-Evidence is grouped by how it was produced. Every automated number comes from `evidence/*.json`, written by `python -m wrongdoor verify --full --record` on a clean commit and checked by `tests/test_claims.py`.
+The scorecard and generated claim values come from the clean-commit JSON under `evidence/`. Browser checks and measurements from separate commands are identified alongside the relevant run.
 
 ## Release readiness
 
@@ -23,6 +23,8 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 - **Synthetic history study (`tools/history_study.py`):** 9 controlled scenarios strictly separate from FOSDEM 64 comparing `final_only` (2 direct, 1 fallback, 5 missing, 1 wrong, 0 phantom), `first_and_final` (6 direct, 1 fallback, 2 missing, 0 wrong, 0 phantom), and `full_history` (8 direct, 1 fallback, 0 missing, 0 wrong, 0 phantom).
 - **Two-branch static replay & checker (`tools/build_pages.py`, `tools/check_trace.py`):** records real HTTP states for both recovery orders (`reconnect_first` and `remove_first`) with zero exported secrets; `tools/check_trace.py` (standard library only, zero Wrong Door imports) verifies internal consistency from `observations` alone (`tests/test_check_trace.py`).
 - **Incident parity:** `python tools/parity.py --site <site>` compares the local desk, live demo and replay at the same four checkpoints. It also checks the printed sheet's ID and update against the sheet that later becomes stale, and submits a stale preview to both servers.
+- **Input validation corpus:** `python tools/attack.py --seed 1 --n 4000` checks CSV and frab XML import, re-import sequences, HTTP dispatch and user-supplied plans against a disposable event. Each outcome records a digest, expected verdict and named reason.
+- **Schedule scale:** `python tools/scale.py --doors all --minutes 10` loads the full 30 January FOSDEM schedule. It repairs the first occupied half-hour in the Saturday room with the most talks, then runs a scripted loopback sign for each archived room.
 - **Historical benchmark (`evidence/benchmark.json`, `evidence/history.json`):** real FOSDEM 2025 30 Jan → final schedule changes across the 64 committed expected answers, scoring visible text with strict room, day, time, and outcome parsing across `current_only`, `timetable_by_id`, `title_exact`, and `wrong_door` (17 individual redirects, 29 shared track notices, 18 removed talks).
 
 ## CI
