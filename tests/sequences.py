@@ -1,4 +1,4 @@
-"""SEQ01 driver: seeded random sequences of real operations, each step checked against tests/oracle.py.
+"""SEQ01 driver: seeded random sequences of real operations, each step checked against tools/oracle.py.
 
 It drives the real store, publish and delivery modules in a temp directory on a fake monotonic
 clock, and tells the oracle only what it did, never what delivery decided. Owner: P4; reviewer: P2.
@@ -11,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from tests.oracle import Oracle
+from tools.oracle import Oracle
 from wrongdoor import delivery
 from wrongdoor.fixtures import load_sample
 from wrongdoor.model import Closure

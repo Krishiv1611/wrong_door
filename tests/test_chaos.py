@@ -19,6 +19,12 @@ def _cli(*args):
 
 
 class ChaosTests(unittest.TestCase):
+    def test_chaos_oracle_agrees(self):
+        out = io.StringIO()
+        self.assertEqual(chaos.run_many(7, 20, 1, out), 0, out.getvalue())
+        self.assertRegex(out.getvalue(), r"Independent oracle: [1-9]\d* comparisons, 0 disagreements")
+        self.assertRegex(out.getvalue(), r"1 runs, [1-9]\d* kills, 0 disagreements, 0 failed checks")
+
     def test_shrink_old_sheet_current(self):
         actions = [
             {"do": "report doors"}, {"do": "print sheet"}, {"do": "post old sheet"}, {"do": "kill"},

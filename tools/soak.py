@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from tests.oracle import Oracle  # noqa: E402
+from tools.oracle import Oracle  # noqa: E402
 from wrongdoor import delivery  # noqa: E402
 from wrongdoor.loadgen import HeadlessDoor, receipt_verdict  # noqa: E402
 from wrongdoor.model import Room, Schedule, Session  # noqa: E402

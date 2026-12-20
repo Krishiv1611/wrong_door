@@ -47,4 +47,5 @@ One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` o
 - **Human study:** no comprehension study, first-user test or event pilot was run.
 - **Soak:** the owner runs long soaks separately. The overnight attempt completed 5 h 39 min of 9 h, ended by an OS restart, recorded 11 harness errors and had 3 unreproduced oracle disagreements.
 - **A sheet's QR code and the live demo:** each browser's live demo creates its own sandbox event, so a QR code printed from one browser's demo points to an event another browser does not have (it shows "Unknown event"). Two browsers share event IDs only when both open the same prebuilt moment (`?moment=…`).
-- **The judge and chaos commands** catch 1 and 4 of the 12 planted bugs on their own (the guard tests catch all 12); see the README.
+- **Planted-bug coverage:** the original short-run comparison caught 1 of 12 in the judge incident checks and 4 of 12 in chaos before the independent oracle was added. Each planted fault has a dedicated guard test.
+- **Held-out cases:** the runner accepts individually sealed cases. This pass has no blind case author with isolated access to the specifications.

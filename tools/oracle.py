@@ -1,4 +1,4 @@
-"""An independent restatement of the spec's delivery rules (§3), for SEQ01.
+"""An independent restatement of the spec's delivery rules (§3), for sequences, chaos and soak.
 
 Written from the spec's text, not from wrongdoor/delivery.py, and importing nothing from it,
 so that a misunderstanding in delivery cannot hide in both. Owner: P2; reviewer: P4.
@@ -94,7 +94,7 @@ class Oracle:
         if mono - card[2] > RECEIPT_WINDOW:
             return False
         key = (binding, epoch)
-        if serve_seq < self.best_seq.get(key, 0):
+        if key in self.best_seq and serve_seq <= self.best_seq[key]:
             return False
         self.best_seq[key] = serve_seq
         card_day, issued_seq = card[3], card[4]

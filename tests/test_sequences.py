@@ -1,10 +1,10 @@
-"""SEQ01: random sequences of real operations, checked step by step against tests/oracle.py."""
+"""SEQ01: random sequences of real operations, checked step by step against tools/oracle.py."""
 import os
 import time
 import unittest
 from unittest import mock
 
-from tests.oracle import Oracle
+from tools.oracle import Oracle
 from tests.sequences import run_sequence
 
 DOORS = {"A": True, "B": True}

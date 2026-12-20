@@ -38,7 +38,7 @@ class HygieneTests(unittest.TestCase):
         on_disk = {f"tests.{p.stem}" for p in tests_dir.glob("test_*.py")}
         in_sections = {m.rsplit(".", 1)[0] if m.count(".") > 1 else m
                        for mods in verify.SECTION_TESTS.values() for m in mods}
-        # Also include helper modules invoked inside verify sections (e.g. tests.oracle, tests.sequences).
+        # Also include suites invoked separately from verify.
         separate = set(verify.SEPARATE)
         missing = sorted(on_disk - in_sections - separate)
         self.assertEqual(missing, [], f"test modules not in SECTION_TESTS or SEPARATE: {missing}")

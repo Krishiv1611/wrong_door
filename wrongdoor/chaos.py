@@ -11,6 +11,8 @@ because real processes race.
 """
 from __future__ import annotations
 
+import importlib
+import math
 import random
 import re
 import sqlite3
@@ -58,6 +60,8 @@ class _Run:
         self.samples = 0
         self.refusals = 0
         self.lock = threading.Lock()
+        self.observer = None
+        self.state_window = (0.0, 0.0)
 
     # ------------------------------------------------------------------ the server, and surviving its death
     def call(self, method: str, path: str, body: Any = None, operator: bool = False,
@@ -77,13 +81,25 @@ class _Run:
                 return False
             killed_at = getattr(self, "killed_at", time.monotonic())
             self.srv.stop()
+            if self.observer is not None:
+                self.observer.read_facts()
             self.old_receipts, self.unsent = dict(self.unsent), {}  # cards the signs got but never reported
             self.srv = drillscript._Server(self.data, port=self.port)
             healthy = time.monotonic()
+            self.observe_epoch()
         self.recoveries.append({"to_health_s": healthy - killed_at, "killed_at": killed_at})
         self.reported_since_restart.clear()
         self.check_restart_forgets_reports()
         return True
+
+    def observe_epoch(self) -> None:
+        if self.observer is not None:
+            door, pair = next(iter(self.doors.items()))
+            query = f"binding={pair['binding']}&token={pair['token']}"
+            status, card = self.call("GET", f"/api/doors/{self.ev}/{door}/card?{query}")
+            if status != 200:
+                raise RuntimeError(f"could not observe the new epoch: HTTP {status}")
+            self.observer.start_epoch(card["epoch"])
 
     def safely(self, fn: Callable[[], Any]) -> Any:
         """Retry a client action after a transport failure, restarting the server if it died."""
@@ -213,11 +229,15 @@ class _Run:
 
     # ------------------------------------------------------------------ the rules, recomputed from what the desk shows
     def state(self) -> Optional[Dict[str, Any]]:
+        before = time.monotonic()
         res = self.safely(lambda: self.call("GET", f"/api/events/{self.ev}/state", operator=True))
+        self.state_window = (before, time.monotonic())
         return res[1] if res and res[0] == 200 else None
 
     def check_rule(self, st: Dict[str, Any]) -> None:
         self.samples += 1
+        if self.observer is not None:
+            self.observer.check_state(st, *self.state_window)
         expected = (all(not d["affected"] or d["covered"] for d in st["doors"])
                     and not any(d["paper"]["stale"] for d in st["doors"]))
         if st["closed"] == expected:
@@ -315,10 +335,31 @@ def shrink(seed: int, unsafe: str, actions: list) -> list:
     return shrink_trace(seed, unsafe, actions)
 
 
-def run(seed: int, duration_s: float, out: TextIO = sys.stdout) -> int:
+def _audit_run(db: Path, event: str):
+    from wrongdoor import tamper
+
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        saved = dict(con.execute("SELECT idem_key, COUNT(*) FROM revisions WHERE event_id=? AND idem_key "
+                                 "LIKE 'chaos-%' GROUP BY idem_key", (event,)).fetchall())
+    finally:
+        con.close()
+    try:
+        code, report = tamper._auditor().audit(str(db))
+    except tamper.NotAllowed as exc:
+        code, report = None, [str(exc)]
+    return saved, code, report
+
+
+def run(seed: int, duration_s: float, out: TextIO = sys.stdout, totals: Optional[Dict[str, int]] = None) -> int:
     """One chaos run; prints the checklist and returns 0 (all pass) or 1 (a check failed)."""
-    if duration_s <= 0 or duration_s > 24 * 3600:
+    if not math.isfinite(duration_s) or duration_s <= 0 or duration_s > 24 * 3600:
         print("--duration must be between 1 and 86400 seconds.", file=sys.stderr)
+        return 2
+    try:
+        oracle_type = importlib.import_module("tools.chaos_oracle").ChaosOracle
+    except ModuleNotFoundError:
+        print("Chaos with the independent oracle needs a checkout or the release ZIP.", file=sys.stderr)
         return 2
     started = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -327,23 +368,15 @@ def run(seed: int, duration_s: float, out: TextIO = sys.stdout) -> int:
         print(f"chaos run, seed {seed}, {duration_s:g} s, {len(r.doors)} doors; desk: "
               f"http://127.0.0.1:{r.port}/desk#k={r.srv.key}", file=out, flush=True)
         try:
+            oracle = oracle_type(data / "wrongdoor.db", r.ev, r.doors)
+            r.observer = oracle
+            r.observe_epoch()
             r.run()
             final = r.settle()
             head = final["head"] if final else None
         finally:
             r.srv.stop()
-        db = data / "wrongdoor.db"
-        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
-        try:
-            saved = dict(con.execute("SELECT idem_key, COUNT(*) FROM revisions WHERE event_id=? AND idem_key "
-                                     "LIKE 'chaos-%' GROUP BY idem_key", (r.ev,)).fetchall())
-        finally:
-            con.close()
-        from wrongdoor import tamper
-        try:
-            code, report = tamper._auditor().audit(str(db))
-        except tamper.NotAllowed as exc:
-            code, report = None, [str(exc)]
+        saved, code, report = _audit_run(data / "wrongdoor.db", r.ev)
     twice = sorted(k for k, n in saved.items() if n != 1)
     missing = sorted(k for k in r.accepted if k not in saved)
     last = max(r.accepted.values()) if r.accepted else 1
@@ -371,10 +404,35 @@ def run(seed: int, duration_s: float, out: TextIO = sys.stdout) -> int:
     print(f"  publishes accepted: {len(r.accepted)}, refused or superseded: {r.refusals}; sheets issued: "
           f"{len(r.sheets)}", file=out)
     print(f"  naive status board closed too early: {r.naive_early} of {r.samples} readings (Wrong Door: 0)", file=out)
+    print(f"  Independent oracle: {oracle.comparisons} comparisons, {len(oracle.disagreements)} disagreements",
+          file=out)
+    for disagreement in oracle.disagreements[:3]:
+        print(f"  {disagreement}", file=out)
     for name, ok, evidence in checks:
         print(f"  {'PASS' if ok else 'FAIL'}  {name:62} {evidence}", file=out)
-    ok = all(c[1] for c in checks) and r.kills > 0
+    ok = all(c[1] for c in checks) and r.kills > 0 and oracle.comparisons > 0 and not oracle.disagreements
+    if totals is not None:
+        totals["kills"] += r.kills
+        totals["disagreements"] += len(oracle.disagreements)
+        totals["failed_checks"] += (sum(not c[1] for c in checks) + int(r.kills == 0)
+                                    + int(not oracle.comparisons or bool(oracle.disagreements)))
     if r.kills == 0:
         print("  FAIL  no kill happened; run longer", file=out)
     print(f"{'PASS' if ok else 'FAIL'} in {time.monotonic() - started:.1f} s", file=out, flush=True)
     return 0 if ok else 1
+
+
+def run_many(seed: int, duration_s: float, runs: int, out: TextIO = sys.stdout) -> int:
+    if runs < 1:
+        print("--runs must be positive.", file=sys.stderr)
+        return 2
+    totals = {"kills": 0, "disagreements": 0, "failed_checks": 0}
+    failed = False
+    for offset in range(runs):
+        code = run(seed + offset, duration_s, out, totals)
+        if code == 2:
+            return code
+        failed |= code != 0
+    print(f"{runs} runs, {totals['kills']} kills, {totals['disagreements']} disagreements, "
+          f"{totals['failed_checks']} failed checks", file=out)
+    return int(failed)

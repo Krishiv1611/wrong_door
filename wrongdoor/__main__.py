@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="judge/chaos: plant one catalogued bug (tools/sabotage_catalogue.py list); expect a FAIL")
     parser.add_argument("--seed", type=int, default=7, help="chaos: seed for the kill schedule and actions")
     parser.add_argument("--duration", type=float, default=30.0, help="chaos: seconds of kills before settling")
+    parser.add_argument("--runs", type=int, default=1, help="chaos: run consecutive seeds starting at --seed")
     parser.add_argument("--shrink", action="store_true", help="chaos: minimize the known old-sheet-current failure")
     parser.add_argument("--supervised", action="store_true",
                         help="run the server under a supervisor so the desk can restart it for real")
@@ -72,12 +73,12 @@ def _planted(unsafe: str, command: list[str]) -> int:
     return 3 if rc == 1 else 1
 
 
-def _chaos(seed: int, duration: float, unsafe: str | None) -> int:
+def _chaos(seed: int, duration: float, unsafe: str | None, runs: int) -> int:
     if unsafe is not None:
-        return _planted(unsafe, ["chaos", "--seed", str(seed), "--duration", str(duration)])
+        return _planted(unsafe, ["chaos", "--seed", str(seed), "--duration", str(duration), "--runs", str(runs)])
     from wrongdoor import chaos
 
-    return chaos.run(seed, duration)
+    return chaos.run(seed, duration) if runs == 1 else chaos.run_many(seed, duration, runs)
 
 
 def _judge(unsafe: str | None) -> int:
@@ -106,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
             from wrongdoor.chaos_shrink import main as shrink_main
 
             return shrink_main(args.seed, args.unsafe)
-        return _chaos(args.seed, args.duration, args.unsafe)
+        return _chaos(args.seed, args.duration, args.unsafe, args.runs)
     if args.command == "restart":
         from wrongdoor.restart import restart
 
