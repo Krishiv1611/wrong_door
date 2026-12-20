@@ -18,11 +18,19 @@ const KEY = "snapshot";
 let ready = null; // Promise<{ py, server, key, storageWarning? }>
 let runtime = null; // Promise<{ py, server }>
 let gen = 0; // bumped on reset/moment so stale writes never overwrite the new snapshot
+let storageBlocked = false; // set if a non-GET mutation failed to save to IndexedDB
 let txQueue = Promise.resolve();
+let mutQueue = Promise.resolve();
 
 function serialize(fn) {
   const run = txQueue.then(fn, fn);
   txQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+function serializeMut(fn) {
+  const run = mutQueue.then(fn, fn);
+  mutQueue = run.then(() => undefined, () => undefined);
   return run;
 }
 
@@ -147,41 +155,62 @@ function live() {
 
 async function answer(request, rel) {
   const myGen = gen;
+  const isWrite = request.method !== "GET" && request.method !== "HEAD";
+  const body = isWrite ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array();
   const { py, server } = await live();
   if (myGen !== gen) {
     return new Response("This tab is from an earlier exercise that was replaced or reset. Reload to continue.",
                         { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }
-  const headers = {};
-  for (const [k, v] of request.headers) { headers[k] = v; }
-  if (headers.origin === SCOPE.origin) { headers.origin = "wrongdoor-live-same-origin"; }
-  const body = request.method === "GET" || request.method === "HEAD"
-    ? new Uint8Array() : new Uint8Array(await request.arrayBuffer());
-  const url = new URL(request.url);
-  const target = BASE + "/" + rel + url.search;
-  const result = server.handle(request.method, target, JSON.stringify(headers), body);
-  const [status, headersJson, raw] = result.toJs();
-  result.destroy();
-  const out = new Headers(JSON.parse(headersJson));
-  let bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-  const framed = request.destination === "iframe"; // the wall and its signs sit inside the bannered desk
-  if (!framed && (out.get("Content-Type") || "").startsWith("text/html")) { bytes = withBanner(bytes); }
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    try {
-      await save(py, server, myGen);
-    } catch (err) {
-      if (err && err.message === "stale-gen") {
-        return new Response("Exercise changed in another tab; this change was not saved. Reload to continue.",
-                            { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-      }
+  if (isWrite && storageBlocked) {
+    return new Response(
+      "Previous change was NOT saved in browser storage; reload to restore the last committed state.",
+      { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    );
+  }
+  const run = async () => {
+    if (myGen !== gen) {
+      return new Response("This tab is from an earlier exercise that was replaced or reset. Reload to continue.",
+                          { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
+    if (isWrite && storageBlocked) {
       return new Response(
-        `Change was NOT saved in browser storage: ${err && err.message ? err.message : err}`,
+        "Previous change was NOT saved in browser storage; reload to restore the last committed state.",
         { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
       );
     }
-  }
-  const nullBody = status === 204 || status === 304 || request.method === "HEAD";
-  return new Response(nullBody ? null : bytes, { status, headers: out });
+    const headers = {};
+    for (const [k, v] of request.headers) { headers[k] = v; }
+    if (headers.origin === SCOPE.origin) { headers.origin = "wrongdoor-live-same-origin"; }
+    const url = new URL(request.url);
+    const target = BASE + "/" + rel + url.search;
+    const result = server.handle(request.method, target, JSON.stringify(headers), body);
+    const [status, headersJson, raw] = result.toJs();
+    result.destroy();
+    const out = new Headers(JSON.parse(headersJson));
+    let bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    const framed = request.destination === "iframe"; // the wall and its signs sit inside the bannered desk
+    if (!framed && (out.get("Content-Type") || "").startsWith("text/html")) { bytes = withBanner(bytes); }
+    if (isWrite) {
+      try {
+        await save(py, server, myGen);
+      } catch (err) {
+        if (err && err.message === "stale-gen") {
+          return new Response("Exercise changed in another tab; this change was not saved. Reload to continue.",
+                              { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        }
+        storageBlocked = true;
+        return new Response(
+          `Change was NOT saved in browser storage: ${err && err.message ? err.message : err}. `
+          + "Reload before making further changes.",
+          { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+        );
+      }
+    }
+    const nullBody = status === 204 || status === 304 || request.method === "HEAD";
+    return new Response(nullBody ? null : bytes, { status, headers: out });
+  };
+  return isWrite ? serializeMut(run) : run();
 }
 
 const BANNER = '<div role="note" style="background:#1d2939;color:#fff;padding:.4rem 1rem;font:14px system-ui,sans-serif">'
@@ -214,6 +243,7 @@ async function commitPreset(buf) {
     }
     const key = server.commit_staged();
     const myGen = ++gen;
+    storageBlocked = false;
     const state = { py, server, key, storageWarning: "" };
     if (myGen === gen) { ready = Promise.resolve(state); }
     return state;
@@ -243,6 +273,7 @@ async function control(rel, url) {
       }
       const nextKey = server.commit_staged();
       const myGen = ++gen;
+      storageBlocked = warn !== "";
       const state = { py, server, key: nextKey, storageWarning: warn };
       if (myGen === gen) { ready = Promise.resolve(state); }
       return state;
@@ -273,14 +304,18 @@ async function control(rel, url) {
 }
 
 self.addEventListener("install", (event) => {
-  const files = [...OWN].filter((f) => f !== "sw.js").map((f) => new URL(f, SCOPE).href)
-    .concat(MOMENT_FILES.map((f) => new URL(f, SCOPE).href))
-    .concat(PYODIDE.map((f) => new URL(`pyodide/${f}`, SCOPE).href));
-  // Cache files individually so a single missing preset never prevents startup.
-  event.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(files.map(async (f) => {
-    const res = await netFetch(f);
-    if (res.ok) { await c.put(f, res); }
-  }))).then(() => self.skipWaiting()));
+  const required = [...OWN].filter((f) => f !== "sw.js")
+    .concat(PYODIDE.map((f) => `pyodide/${f}`))
+    .map((f) => new URL(f, SCOPE).href);
+  const optional = MOMENT_FILES.map((f) => new URL(f, SCOPE).href);
+  // Mandatory runtime files must cache completely or install fails (keeping the prior release cache).
+  // Optional preset snapshots settle individually so one missing example never blocks startup.
+  event.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await c.addAll(required);
+    await Promise.allSettled(optional.map((f) => c.add(f)));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener("activate", (event) => event.waitUntil((async () => {
   for (const name of await caches.keys()) {

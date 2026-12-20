@@ -136,6 +136,14 @@ class LiveBundleTests(unittest.TestCase):
         moment_blk = sw.split('if (rel === "__live/moment")', 1)[1]
         self.assertLess(moment_blk.index("if (!MOMENTS.includes(name))"), moment_blk.index("commitPreset(buf)"))
 
+    def test_sw_splits_mandatory_and_optional_install_and_blocks_after_failed_save(self):
+        """G5: missing runtime rejects install; missing moment settles softly; failed IDB save blocks writes."""
+        sw = (ROOT / "pages_src" / "live" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("await c.addAll(required);", sw)
+        self.assertIn("await Promise.allSettled(optional.map(", sw)
+        self.assertIn("storageBlocked = true;", sw)
+        self.assertIn("if (isWrite && storageBlocked)", sw)
+
     def test_cache_hash_includes_pyodide_provenance(self):
         """E4: a dependency-only Pyodide provenance change must rotate the service worker cache name."""
         hashes_a = fake_cache(self.cache)
