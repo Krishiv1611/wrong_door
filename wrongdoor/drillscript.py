@@ -274,7 +274,7 @@ class _Drill:
         st, prev1 = self.srv.call("POST", f"/api/events/{self.ev}/preview", R01_BODY, operator=True)
         _require(st == 200 and prev1["outcome"]["kind"] == "plan_minimal" and len(prev1["outcome"]["moves"]) == 3,
                  f"prev1: {prev1}")
-        self.say(1, f"step 1 | previewed closing {A} 10:30-11:00 (3 moves) | open",
+        self.say(1, f"step 1 | previewed closing {A} 10:30-11:00 (3 moves) | Preview only · no published change",
                  "preview", "Preview losing UD2.120 (3 moves)")
         status, res = self.srv.call("POST", f"/api/events/{self.ev}/publish",
                                     {"preview_id": prev1["id"], "idem_key": "e17-r2"}, operator=True)

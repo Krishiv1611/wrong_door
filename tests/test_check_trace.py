@@ -197,6 +197,16 @@ class CheckTraceTests(unittest.TestCase):
                 for token in ("reconnect_first", "step 7", "UD2.218A", "redirect[0]", field):
                     self.assertIn(token, errs[0])
 
+    def test_step1_is_preview_only(self):
+        import tempfile
+
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            assert drillscript.run(Path(tmp) / "drill", out)
+        step1 = next(line for line in out.getvalue().splitlines() if line.startswith("step 1 |"))
+        self.assertIn("Preview only · no published change", step1)
+        self.assertNotIn("| open", step1)
+
     def test_report_all_polls_doors_concurrently_in_sorted_order(self):
         doors = {d: {"binding": d, "token": "t"} for d in ("D4", "D2", "D3", "D1")}
         obs = []
