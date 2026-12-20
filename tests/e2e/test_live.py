@@ -243,6 +243,7 @@ class LiveDemo(unittest.TestCase):
         expect(self.page.locator("#why-open")).to_be_visible()
         expect(self.page.locator("#todo")).to_contain_text("S-UD2.218A-2-01")
         expect(self.page.locator("#incident")).to_have_text("Not done yet")
+        expect(self.page.locator("#drill-title")).to_contain_text("step 7 of 8")
 
     def test_unknown_moment_falls_back(self):
         """L5: an unknown ?moment= name falls back to a fresh sandbox with a visible note."""

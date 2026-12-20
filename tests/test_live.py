@@ -87,7 +87,7 @@ class LiveBundleTests(unittest.TestCase):
         with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes):
             build_pages.build_live(self.out, ROOT, self.cache)
         live = self.out / "live"
-        from wrongdoor import delivery
+        from wrongdoor import delivery, drill
         from wrongdoor.store import Store
 
         expected = ("start", "after-publish", "old-sheet-up", "closed")
@@ -113,11 +113,15 @@ class LiveBundleTests(unittest.TestCase):
                     self.assertIn("S-UD2.218A-2-01", inc.doors["UD2.218A"].paper.stale_sheets)
                     self.assertTrue(any("S-UD2.218A-2-01" in a for a in inc.actions), inc.actions)
                     self.assertFalse(inc.closed)
+                    self.assertEqual(drill.progress(store, ev).next_step, "resume")
+                    self.assertTrue(drill.is_paused(store, ev, drill.DRILL_B))
                 elif name == "closed":
                     self.assertEqual(head, 3)
                     self.assertEqual(inc.doors["UD2.218A"].paper.stale_sheets, ())
                     self.assertEqual(inc.doors["UD2.218A"].paper.posted_sheets, ())
                     self.assertFalse(any("S-UD2.218A-2-01" in a for a in inc.actions), inc.actions)
+                    self.assertTrue(drill.progress(store, ev).done)
+                    self.assertFalse(drill.is_paused(store, ev, drill.DRILL_B))
                 self.assertTrue(store.get_setting("operator_key"))
             finally:
                 store.close()

@@ -275,12 +275,18 @@ class _Drill:
         q = f"binding={self.doors[door]['binding']}&token={self.doors[door]['token']}"
         return self.srv.call("GET", f"/api/doors/{self.ev}/{door}/card?{q}")[1]["card"]
 
+    def set_wall_paused(self, paused: bool) -> None:
+        action = "pause" if paused else "resume"
+        status, body = self.srv.call("POST", f"/api/events/{self.ev}/wall/{B}/{action}", {}, operator=True)
+        _require(status == 200 and body["paused"] is paused, f"{action} {B}: {status} {body}")
+
     def steps_1_to_4(self) -> None:
         st, prev1 = self.srv.call("POST", f"/api/events/{self.ev}/preview", R01_BODY, operator=True)
         _require(st == 200 and prev1["outcome"]["kind"] == "plan_minimal" and len(prev1["outcome"]["moves"]) == 3,
                  f"prev1: {prev1}")
         self.say(1, f"step 1 | previewed closing {A} 10:30-11:00 (3 moves) | Preview only · no published change",
                  "preview", "Preview losing UD2.120 (3 moves)")
+        self.set_wall_paused(True)
         status, res = self.srv.call("POST", f"/api/events/{self.ev}/publish",
                                     {"preview_id": prev1["id"], "idem_key": "e17-r2"}, operator=True)
         _require(status == 200 and res["kind"] == "ok" and res["revision"] == 2, f"publish r2: {res}")
@@ -319,6 +325,7 @@ class _Drill:
                  "post_old_sheet", "Old sheet S-UD2.218A-2-01 posted (stale)")
 
     def steps_7_and_8(self) -> None:
+        self.set_wall_paused(False)
         card, card_a = self.card(B), self.card(A)
         _require(card["door_rev"] == 3 and bool(card["unavailable"]), f"card B: {card}")
         _require({(r["guid"], r["to_room"]) for r in card["redirects"]} == {(GO, A), (SPEGEL, C)}, f"B redirs: {card}")
@@ -340,6 +347,7 @@ class _Drill:
         _require(_door(state, B)["screen"]["kind"] == "behind" and not state["closed"], f"after remove first: {state}")
         self.say(7, f"step 7 | removed {self.sheet['sheet_id']} first; {B} still behind on update 1 | open",
                  "remove_first", "Remove stale sheet first (UD2.218A still on update 1)")
+        self.set_wall_paused(False)
         _report_all(self.srv, self.ev, self.doors, self.last_cards, self.obs)
         _require(self.state()["closed"] is True, "expected closed after reconnect second")
         self.say(8, f"step 8 | reconnected {B}: update 3 reported, no stale sheet | closed",
