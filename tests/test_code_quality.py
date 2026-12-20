@@ -16,6 +16,21 @@ def modules():
 
 
 class CodeQualityTests(unittest.TestCase):
+    def test_test_doubles_are_inventoried(self):
+        """B4: every patch/MagicMock in tests/ is counted in docs/TESTING.md with its reason."""
+        import re
+        pat = re.compile(r"(?<![\w.])(?:mock\.)?patch(?:\.object)?\(|\bMagicMock\(")
+        doc = (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8")
+        listed = {m.group(1): int(m.group(2)) for m in re.finditer(r"^\| `(tests/[^`]+)` \| (\d+) \|", doc, re.M)}
+        found = {}
+        for path in sorted((ROOT / "tests").rglob("*.py")):
+            if path.name == "test_code_quality.py":  # this file only names the pattern
+                continue
+            n = len(pat.findall(path.read_text(encoding="utf-8")))
+            if n:
+                found[path.relative_to(ROOT).as_posix()] = n
+        self.assertEqual(found, listed, "update docs/TESTING.md's test-double table")
+
     def test_every_module_says_what_it_is_for(self):
         missing = [str(f.relative_to(ROOT)) for f in modules()
                    if not ast.get_docstring(ast.parse(f.read_text("utf-8")))]
