@@ -99,6 +99,18 @@ class AuditDbTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("overlap", out)
 
+    def test_audit_accepts_hostile_filenames(self):
+        for name in ("a b.db", "hash#name.db", "a%20b.db", "ünï.db"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                dst = Path(folder) / name
+                shutil.copy2(self.clean, dst)
+                before_bytes = dst.read_bytes()
+                before_names = sorted(p.name for p in Path(folder).iterdir())
+                code, out = audit(dst)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), before_names)
+                self.assertEqual(dst.read_bytes(), before_bytes)
+
     def test_unreadable_file_exit_2(self):
         bad = Path(self.tmp.name) / "not-a-db.db"
         bad.write_bytes(b"this is not sqlite")

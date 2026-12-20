@@ -84,6 +84,22 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("RESULT: ok", done.stdout)
             self.assertIn("commit unknown", done.stdout)
 
+    def test_clean_clone_in_hostile_path(self):
+        """A4 (Review Focus 4): extracting into a path with spaces and '#' runs the drill cleanly."""
+        from tools.build_release import build_release
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp_p = Path(tmp)
+            zpath = build_release(out_dir=tmp_p / "dist", allow_dirty=True)
+            unpacked = tmp_p / "judge dir #1"
+            with zipfile.ZipFile(zpath) as zf:
+                zf.extractall(unpacked)
+            done = subprocess.run(
+                [sys.executable, "-m", "wrongdoor", "drill"],
+                cwd=unpacked, capture_output=True, text=True, timeout=180,
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
 
 class PyzTests(unittest.TestCase):
     """Q4: one file to download and run; no repository, no install."""

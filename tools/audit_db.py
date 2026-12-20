@@ -101,36 +101,49 @@ def check_revision(number, snapshot, closures):
     return problems, notes
 
 
+def readonly_uri(path: Path) -> str:
+    """Build a properly escaped read-only SQLite file URI for any local path."""
+    return Path(path).resolve().as_uri() + "?mode=ro"
+
+
 def audit(path, only_event=None):
     """(exit code, report lines)."""
-    if not Path(path).is_file():
+    target = Path(path)
+    if not target.is_file():
         return 2, [f"{path}: no such file"]
+    uri = readonly_uri(target)
+    if not target.with_name(target.name + "-wal").exists():
+        uri += "&immutable=1"
+    conn = None
     try:
-        conn = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
-        events = [r["id"] for r in conn.execute("SELECT id FROM events ORDER BY rowid")]
-    except sqlite3.DatabaseError as exc:
-        return 2, [f"{path}: not a readable Wrong Door database ({exc})"]
-    lines, failed = [], False
-    for event_id in events:
-        if only_event and event_id != only_event:
-            continue
-        chain_problems, count = check_chain(conn, event_id)
-        rule_problems, notes, revisions = [], [], 0
-        for r in conn.execute("SELECT number, snapshot, closures FROM revisions WHERE event_id=? ORDER BY number",
-                              (event_id,)):
-            revisions += 1
-            p, n = check_revision(r["number"], json.loads(r["snapshot"]), json.loads(r["closures"]))
-            rule_problems += p
-            notes += n
-        failed = failed or bool(chain_problems or rule_problems)
-        lines.append(f"event {event_id}: {count} chained rows, {revisions} revisions")
-        lines.append("  chain ok" if not chain_problems else "  CHAIN BROKEN")
-        lines += [f"  - {p}" for p in chain_problems]
-        lines.append("  schedule rules ok" if not rule_problems else "  SCHEDULE RULES BROKEN")
-        lines += [f"  - {p}" for p in rule_problems]
-        lines += [f"  note (confirmed seat shortfall): {n}" for n in notes]
-    conn.close()
+        try:
+            conn = sqlite3.connect(uri, uri=True)
+            conn.row_factory = sqlite3.Row
+            events = [r["id"] for r in conn.execute("SELECT id FROM events ORDER BY rowid")]
+        except sqlite3.DatabaseError as exc:
+            return 2, [f"{path}: not a readable Wrong Door database ({exc})"]
+        lines, failed = [], False
+        for event_id in events:
+            if only_event and event_id != only_event:
+                continue
+            chain_problems, count = check_chain(conn, event_id)
+            rule_problems, notes, revisions = [], [], 0
+            for r in conn.execute("SELECT number, snapshot, closures FROM revisions WHERE event_id=? ORDER BY number",
+                                  (event_id,)):
+                revisions += 1
+                p, n = check_revision(r["number"], json.loads(r["snapshot"]), json.loads(r["closures"]))
+                rule_problems += p
+                notes += n
+            failed = failed or bool(chain_problems or rule_problems)
+            lines.append(f"event {event_id}: {count} chained rows, {revisions} revisions")
+            lines.append("  chain ok" if not chain_problems else "  CHAIN BROKEN")
+            lines += [f"  - {p}" for p in chain_problems]
+            lines.append("  schedule rules ok" if not rule_problems else "  SCHEDULE RULES BROKEN")
+            lines += [f"  - {p}" for p in rule_problems]
+            lines += [f"  note (confirmed seat shortfall): {n}" for n in notes]
+    finally:
+        if conn is not None:
+            conn.close()
     if only_event and not lines:
         return 2, [f"{path}: no event {only_event}"]
     lines.append("RESULT: " + ("FAILED" if failed else "ok"))

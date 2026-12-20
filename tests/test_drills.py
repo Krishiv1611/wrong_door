@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
+from tools.audit_db import readonly_uri
+
 ROOT = Path(__file__).resolve().parent.parent
 A, B = "UD2.120", "UD2.218A"
 KILL_FAULTS = ("before_commit", "after_commit_before_response", "mid_receipt", "mid_sheet_event")
@@ -28,7 +30,7 @@ def _has_saved_port(data_dir: Path) -> bool:
     db = data_dir / "wrongdoor.db"
     if not db.exists():
         return False
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn = sqlite3.connect(readonly_uri(db), uri=True)
     try:
         row = conn.execute("SELECT value FROM settings WHERE key='port'").fetchone()
         return bool(row and row[0] and int(row[0]) > 0)
