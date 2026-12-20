@@ -22,6 +22,8 @@ class ReleaseTests(unittest.TestCase):
                 names = set(zf.namelist())
             self.assertIn("VERSION", names)
             self.assertIn("README.md", names)
+            self.assertIn("DESIGN.md", names)
+            self.assertIn("heldout/README.md", names)
             if (ROOT / "LICENSE").exists():
                 self.assertIn("LICENSE", names)
             self.assertIn("run.bat", names)
@@ -65,6 +67,12 @@ class ReleaseTests(unittest.TestCase):
             unpacked = tmp_p / "app"
             with zipfile.ZipFile(zpath) as zf:
                 zf.extractall(unpacked)
+            import re
+            readme = (unpacked / "README.md").read_text(encoding="utf-8")
+            for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", readme):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                self.assertTrue((unpacked / target).exists(), f"broken README link in release ZIP: {target}")
             env = dict(os.environ)
             # Strip git from PATH so verify cannot find git.
             env["PATH"] = str(Path(sys.executable).parent)

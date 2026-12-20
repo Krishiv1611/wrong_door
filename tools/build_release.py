@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT))
 from wrongdoor import __version__  # noqa: E402
 from wrongdoor.verify import git_state  # noqa: E402
 
-INCLUDE_DIRS = ("wrongdoor", "tests", "tools", "docs", "evidence")
-INCLUDE_FILES = ("README.md", "LICENSE", "ruff.toml", "requirements-dev.txt")
+INCLUDE_DIRS = ("wrongdoor", "tests", "tools", "docs", "evidence", "heldout")
+INCLUDE_FILES = ("README.md", "DESIGN.md", "LICENSE", "ruff.toml", "requirements-dev.txt")
 EXCLUDE_DIR_NAMES = {"__pycache__", ".git", ".superpowers", "wrongdoor-data", "Wrong Door Plan", "dist", "_pages",
                      "scratch"}
 EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".db", ".db-wal", ".db-shm", "-wal", "-shm", ".log")

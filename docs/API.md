@@ -46,7 +46,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/wall/{door}/pause` | operator | no | Record a rehearsal wall tile pause |
 | `POST` | `/api/events/{event}/wall/{door}/resume` | operator | no | Record a rehearsal wall tile resume |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
-| `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket (`historical-real` only; `409` with `choices` when ambiguous, `400` on invalid date/time) |
+| `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `GET` | `/api/policy` | public | yes | Timing rules shared by the server and every sign client |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen switched off |

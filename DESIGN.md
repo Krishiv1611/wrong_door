@@ -12,7 +12,7 @@ Every rule a judge would check lives in seven files, about 2,400 of the package'
 | [`wrongdoor/publish.py`](wrongdoor/publish.py) | 585 | Previews and the single atomic publish; nothing half-applies | `tests/test_publish.py::test_rejected_repair_leaves_head` |
 | [`wrongdoor/views.py`](wrongdoor/views.py) | 515 | What each door says to every old ticket, in both directions | `tests/test_views.py::test_R12_cards` |
 | [`wrongdoor/delivery.py`](wrongdoor/delivery.py) | 589 | What screens, paper and volunteers have confirmed, and when an incident is really closed | `tests/test_delivery.py::test_closed_only_when_all_covered_and_no_stale` |
-| [`wrongdoor/sheets.py`](wrongdoor/sheets.py) | 55 | Issuing paper sheets and their 4-letter check codes | `tests/test_delivery.py::test_stale_sheet_on_unaffected_door_blocks_closure` |
+| [`wrongdoor/sheets.py`](wrongdoor/sheets.py) | 72 | Issuing paper sheets, check codes, and screen cover sequence lookups | `tests/test_delivery.py::test_stale_sheet_on_unaffected_door_blocks_closure` |
 | [`wrongdoor/pairing.py`](wrongdoor/pairing.py) | 74 | Single-use 6-digit codes that pair a phone or tablet to a door | `tests/test_hardening.py::test_pairing_code_dies_with_its_server` |
 | [`wrongdoor/static/sign-render.js`](wrongdoor/static/sign-render.js) | 95 | How a door card is drawn, shared by the live sign and the replay | `tests/test_pages.py::test_replay_frames_match_drill` |
 

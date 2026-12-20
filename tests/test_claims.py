@@ -70,6 +70,11 @@ class ClaimsTests(unittest.TestCase):
             self.assertEqual(data["dirty"], False, f.name)
             self.assertRegex(data["commit"], r"^[0-9a-f]{40}$", f.name)
 
+    def test_no_retired_claims(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for claim in ("old tickets get the right room and time", "one atomic update to every door"):
+            self.assertNotIn(claim, readme)
+
 
 if __name__ == "__main__":
     unittest.main()
