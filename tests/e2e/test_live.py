@@ -197,6 +197,56 @@ class LiveDemo(unittest.TestCase):
         expect(page.locator("#doors tr")).to_have_count(4, timeout=30000)
         expect(page.locator("#problem-meta")).to_contain_text("update 1")
 
+    def test_unknown_moment_preserves_work(self):
+        """E4: an unknown ?moment= name must keep the user's existing exercise intact."""
+        self.open_desk("?moment=old-sheet-up")
+        expect(self.page.locator("#problem-meta")).to_contain_text("update 3")
+        self.open_desk("?moment=misspelled")
+        expect(self.page.locator("#problem-meta")).to_contain_text("update 3")
+        expect(self.page.locator("#todo")).to_contain_text("S-UD2.218A-2-01")
+
+    def test_valid_moment_offers_choice_and_corrupt_preset_keeps_work(self):
+        """E4: saved work triggers Continue/Replace choice; corrupt preset preserves previous work."""
+        self.open_desk("?moment=old-sheet-up")
+        expect(self.page.locator("#problem-meta")).to_contain_text("update 3")
+        page = self.page
+        page.goto(self.root + "?moment=start")
+        expect(page.locator("#choice-box")).to_be_visible(timeout=90000)
+        page.locator("#continue-work").click()
+        expect(page.locator("#status")).to_contain_text("still available")
+        page.locator("#open-desk").click()
+        expect(page.locator("#problem-meta")).to_contain_text("update 3", timeout=30000)
+        # Replacing with a corrupt preset fails cleanly and keeps update 3 intact.
+        page.goto(self.root + "?moment=start")
+        expect(page.locator("#choice-box")).to_be_visible(timeout=90000)
+        page.evaluate("""async () => {
+            const url = new URL("moments/start.db", location.href).href;
+            for (const name of await caches.keys()) {
+                if (name.startsWith("wrongdoor-live-")) {
+                    const c = await caches.open(name);
+                    await c.put(url, new Response("corrupt", {status: 200}));
+                }
+            }
+        }""")
+        page.locator("#replace-work").click()
+        expect(page.locator("#status")).to_contain_text("Could not replace", timeout=30000)
+        expect(page.locator("#status")).not_to_contain_text("Opened the \"start\"")
+        page.locator("#open-desk").click()
+        expect(page.locator("#problem-meta")).to_contain_text("update 3", timeout=30000)
+
+    def test_unsupported_browser_shows_recorded_fallback(self):
+        """E4: without service workers, show prominent Recorded run fallback on first paint."""
+        ctx = self.browser.new_context()
+        try:
+            p = ctx.new_page()
+            p.add_init_script("Object.defineProperty(navigator, 'serviceWorker', {value: undefined});")
+            p.goto(self.root)
+            expect(p.locator("#status")).to_contain_text("no service workers", timeout=10000)
+            expect(p.locator("#fallback-box")).to_have_class("live-fallback prominent")
+            expect(p.locator('#fallback-box a[href="../replay.html"]')).to_be_visible()
+        finally:
+            ctx.close()
+
     def test_landing_two_clicks(self):
         """S1: landing -> Take the old sheet down -> desk closes it -> All doors done."""
         page = self.page

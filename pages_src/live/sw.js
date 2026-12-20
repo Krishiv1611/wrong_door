@@ -15,8 +15,16 @@ const DB_NAME = "wrongdoor-live";
 const STORE = "db";
 const KEY = "snapshot";
 
-let ready = null; // Promise<{ py, server, key }>
+let ready = null; // Promise<{ py, server, key, storageWarning? }>
+let runtime = null; // Promise<{ py, server }>
 let gen = 0; // bumped on reset/moment so stale writes never overwrite the new snapshot
+let txQueue = Promise.resolve();
+
+function serialize(fn) {
+  const run = txQueue.then(fn, fn);
+  txQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
 
 // After the first visit everything comes from this cache, so the demo also starts offline. Pyodide's own
 // downloads use fetch() inside this worker, which never reaches the fetch handler: route them here too.
@@ -48,41 +56,91 @@ async function idbDo(mode, fn) {
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
-      const req = fn(tx.objectStore(STORE));
+      let req;
+      try {
+        req = fn(tx.objectStore(STORE), tx);
+      } catch (err) {
+        try { tx.abort(); } catch (_) { /* ignore */ }
+        reject(err);
+        return;
+      }
       tx.oncomplete = () => resolve(req && req.result);
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
     });
   } finally {
     db.close();
   }
 }
 
-async function boot(fresh, preset = null, myGen = gen) {
-  const py = await loadPyodide({ indexURL: new URL("pyodide/", SCOPE).href, createPyodideModule });
-  const zip = await (await fetch(new URL("wrongdoor.zip", SCOPE), { cache: "no-cache" })).arrayBuffer();
-  py.unpackArchive(zip, "zip", { extractDir: "/home/pyodide/" });
-  const glue = await (await fetch(new URL("server.py", SCOPE), { cache: "no-cache" })).text();
-  py.FS.writeFile("/home/pyodide/wd_live_server.py", glue);
-  await py.runPythonAsync('import sys; sys.path.insert(0, "/home/pyodide")');
-  const server = py.pyimport("wd_live_server");
-  const saved = preset ? preset : (fresh ? null : await idbDo("readonly", (s) => s.get(KEY)).catch(() => null));
-  const bytes = saved ? (saved instanceof Uint8Array ? saved : new Uint8Array(saved)) : null;
-  const key = server.start(bytes, BASE);
-  if (!saved && myGen === gen) { await save(py, server); }
-  return { py, server, key };
+async function loadRuntime() {
+  if (!runtime) {
+    runtime = (async () => {
+      const py = await loadPyodide({ indexURL: new URL("pyodide/", SCOPE).href, createPyodideModule });
+      const zip = await (await fetch(new URL("wrongdoor.zip", SCOPE), { cache: "no-cache" })).arrayBuffer();
+      py.unpackArchive(zip, "zip", { extractDir: "/home/pyodide/" });
+      const glue = await (await fetch(new URL("server.py", SCOPE), { cache: "no-cache" })).text();
+      py.FS.writeFile("/home/pyodide/wd_live_server.py", glue);
+      await py.runPythonAsync('import sys; sys.path.insert(0, "/home/pyodide")');
+      const server = py.pyimport("wd_live_server");
+      return { py, server };
+    })().catch((err) => { runtime = null; throw err; });
+  }
+  return runtime;
 }
 
-async function save(py, server) {
-  const proxy = server.snapshot();
-  const bytes = proxy.toJs();
+function copyBytes(proxy) {
+  const view = proxy.toJs();
+  const out = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength);
   proxy.destroy();
-  await idbDo("readwrite", (s) => s.put(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), KEY));
+  return out;
+}
+
+async function idbPutChecked(buf, expectedGen) {
+  await idbDo("readwrite", (s, tx) => {
+    if (expectedGen !== gen) {
+      tx.abort();
+      throw new Error("stale-gen");
+    }
+    return s.put(buf, KEY);
+  });
+}
+
+async function boot(fresh, preset = null, myGen = gen) {
+  const { py, server } = await loadRuntime();
+  // Distinguish absent bytes (undefined) from a failed storage read; never overwrite on read failure.
+  const saved = preset ?? (fresh ? null : await idbDo("readonly", (s) => s.get(KEY)));
+  const bytes = saved ? (saved instanceof Uint8Array ? saved : new Uint8Array(saved)) : null;
+  server.stage_start(bytes, BASE);
+  let storageWarning = "";
+  if (!saved && myGen === gen) {
+    try {
+      const buf = copyBytes(server.staged_snapshot());
+      await idbPutChecked(buf, myGen);
+    } catch (err) {
+      if (err && err.message === "stale-gen") {
+        server.discard_staged();
+        throw err;
+      }
+      storageWarning = `Browser storage write failed (${err && err.message ? err.message : err}); changes will not survive reload.`;
+    }
+  }
+  const key = server.commit_staged();
+  return { py, server, key, storageWarning };
+}
+
+async function save(py, server, expectedGen) {
+  const buf = copyBytes(server.snapshot());
+  await idbPutChecked(buf, expectedGen);
 }
 
 function live() {
   if (!ready) {
     const myGen = gen;
-    ready = boot(false, null, myGen).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
+    ready = serialize(async () => {
+      if (myGen !== gen) { throw new Error("stale-gen"); }
+      return boot(false, null, myGen);
+    }).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
   }
   return ready;
 }
@@ -90,6 +148,10 @@ function live() {
 async function answer(request, rel) {
   const myGen = gen;
   const { py, server } = await live();
+  if (myGen !== gen) {
+    return new Response("This tab is from an earlier exercise that was replaced or reset. Reload to continue.",
+                        { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
   const headers = {};
   for (const [k, v] of request.headers) { headers[k] = v; }
   if (headers.origin === SCOPE.origin) { headers.origin = "wrongdoor-live-same-origin"; }
@@ -104,7 +166,20 @@ async function answer(request, rel) {
   let bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   const framed = request.destination === "iframe"; // the wall and its signs sit inside the bannered desk
   if (!framed && (out.get("Content-Type") || "").startsWith("text/html")) { bytes = withBanner(bytes); }
-  if (request.method !== "GET" && request.method !== "HEAD" && myGen === gen) { await save(py, server); }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    try {
+      await save(py, server, myGen);
+    } catch (err) {
+      if (err && err.message === "stale-gen") {
+        return new Response("Exercise changed in another tab; this change was not saved. Reload to continue.",
+                            { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      }
+      return new Response(
+        `Change was NOT saved in browser storage: ${err && err.message ? err.message : err}`,
+        { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+      );
+    }
+  }
   const nullBody = status === 204 || status === 304 || request.method === "HEAD";
   return new Response(nullBody ? null : bytes, { status, headers: out });
 }
@@ -121,38 +196,78 @@ function withBanner(bytes) {
   return new TextEncoder().encode(html.slice(0, end) + BANNER + html.slice(end));
 }
 
+async function commitPreset(buf) {
+  return serialize(async () => {
+    const { py, server } = await loadRuntime();
+    try {
+      server.stage_start(new Uint8Array(buf), BASE);
+    } catch (err) {
+      server.discard_staged();
+      throw err;
+    }
+    const snap = copyBytes(server.staged_snapshot());
+    try {
+      await idbDo("readwrite", (s) => s.put(snap, KEY));
+    } catch (err) {
+      server.discard_staged();
+      throw new Error(`Could not save the new example; previous exercise kept (${err && err.message ? err.message : err}).`);
+    }
+    const key = server.commit_staged();
+    const myGen = ++gen;
+    const state = { py, server, key, storageWarning: "" };
+    if (myGen === gen) { ready = Promise.resolve(state); }
+    return state;
+  });
+}
+
 async function control(rel, url) {
   if (rel === "__live/key") {
-    const { key } = await live();
-    return Response.json({ key, base: BASE });
+    const { key, storageWarning } = await live();
+    return Response.json({ key, base: BASE, storageWarning: storageWarning || "" });
   }
   if (rel === "__live/reset") {
-    const myGen = ++gen;
-    await idbDo("readwrite", (s) => s.delete(KEY));
-    const next = boot(true, null, myGen).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
-    if (myGen === gen) { ready = next; }
-    const { key } = await next;
-    return Response.json({ key, base: BASE });
+    const { key, storageWarning } = await serialize(async () => {
+      const { py, server } = await loadRuntime();
+      try {
+        server.stage_start(null, BASE);
+      } catch (err) {
+        server.discard_staged();
+        throw err;
+      }
+      const snap = copyBytes(server.staged_snapshot());
+      let warn = "";
+      try {
+        await idbDo("readwrite", (s) => s.put(snap, KEY));
+      } catch (err) {
+        warn = `Browser storage write failed (${err && err.message ? err.message : err}); reset is in memory only.`;
+      }
+      const nextKey = server.commit_staged();
+      const myGen = ++gen;
+      const state = { py, server, key: nextKey, storageWarning: warn };
+      if (myGen === gen) { ready = Promise.resolve(state); }
+      return state;
+    });
+    return Response.json({ key, base: BASE, storageWarning: storageWarning || "" });
   }
   if (rel === "__live/moment") {
     const name = url.searchParams.get("name") || "";
-    const myGen = ++gen;
     if (!MOMENTS.includes(name)) {
-      await idbDo("readwrite", (s) => s.delete(KEY));
-      const next = boot(true, null, myGen).catch((err) => { if (myGen === gen) { ready = null; } throw err; });
-      if (myGen === gen) { ready = next; }
-      const { key } = await next;
-      return Response.json({ key, base: BASE, moment: null, unknown: name });
+      const existing = await idbDo("readonly", (s) => s.get(KEY));
+      const { key, storageWarning } = await live();
+      return Response.json({ key, base: BASE, moment: null, unknown: name, preserved: true,
+                             hadSaved: existing !== undefined, storageWarning: storageWarning || "" });
+    }
+    const existing = await idbDo("readonly", (s) => s.get(KEY));
+    if (existing !== undefined && url.searchParams.get("replace") !== "1") {
+      const { key, storageWarning } = await live();
+      return Response.json({ key, base: BASE, moment: name, needsChoice: true, preserved: true,
+                             storageWarning: storageWarning || "" });
     }
     const res = await cached(new Request(new URL(`moments/${name}.db`, SCOPE)));
     if (!res.ok) { throw new Error(`Could not load moment "${name}" (${res.status}).`); }
     const buf = await res.arrayBuffer();
-    if (myGen === gen) { await idbDo("readwrite", (s) => s.put(buf, KEY)); }
-    const next = boot(false, new Uint8Array(buf), myGen)
-      .catch((err) => { if (myGen === gen) { ready = null; } throw err; });
-    if (myGen === gen) { ready = next; }
-    const { key } = await next;
-    return Response.json({ key, base: BASE, moment: name, unknown: null });
+    const { key, storageWarning } = await commitPreset(buf);
+    return Response.json({ key, base: BASE, moment: name, unknown: null, storageWarning: storageWarning || "" });
   }
   return Response.json({ error: "Not found." }, { status: 404 });
 }
@@ -161,7 +276,11 @@ self.addEventListener("install", (event) => {
   const files = [...OWN].filter((f) => f !== "sw.js").map((f) => new URL(f, SCOPE).href)
     .concat(MOMENT_FILES.map((f) => new URL(f, SCOPE).href))
     .concat(PYODIDE.map((f) => new URL(`pyodide/${f}`, SCOPE).href));
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(files)).then(() => self.skipWaiting()));
+  // Cache files individually so a single missing preset never prevents startup.
+  event.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(files.map(async (f) => {
+    const res = await netFetch(f);
+    if (res.ok) { await c.put(f, res); }
+  }))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (event) => event.waitUntil((async () => {
   for (const name of await caches.keys()) {

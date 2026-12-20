@@ -133,6 +133,26 @@ class LiveBundleTests(unittest.TestCase):
         self.assertIn("let gen = 0;", sw)
         self.assertIn("const myGen = ++gen;", sw)
         self.assertIn("myGen === gen", sw)
+        moment_blk = sw.split('if (rel === "__live/moment")', 1)[1]
+        self.assertLess(moment_blk.index("if (!MOMENTS.includes(name))"), moment_blk.index("commitPreset(buf)"))
+
+    def test_cache_hash_includes_pyodide_provenance(self):
+        """E4: a dependency-only Pyodide provenance change must rotate the service worker cache name."""
+        hashes_a = fake_cache(self.cache)
+        with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes_a):
+            build_pages.build_live(self.out, ROOT, self.cache)
+        sw_a = (self.out / "live" / "sw.js").read_text(encoding="utf-8")
+        m_a = re.search(r'const CACHE = "(wrongdoor-live-[0-9a-f]{16})"', sw_a).group(1)
+
+        out2 = Path(self.tmp.name) / "out2"
+        out2.mkdir()
+        (self.cache / "pyodide.asm.wasm").write_bytes(b"different wasm bytes")
+        hashes_b = dict(hashes_a, **{"pyodide.asm.wasm": hashlib.sha256(b"different wasm bytes").hexdigest()})
+        with mock.patch.object(build_pages, "provenance_hashes", return_value=hashes_b):
+            build_pages.build_live(out2, ROOT, self.cache)
+        sw_b = (out2 / "live" / "sw.js").read_text(encoding="utf-8")
+        m_b = re.search(r'const CACHE = "(wrongdoor-live-[0-9a-f]{16})"', sw_b).group(1)
+        self.assertNotEqual(m_a, m_b)
 
 
 class LivePagesBuildTests(unittest.TestCase):
@@ -187,6 +207,13 @@ class LiveGlueTests(unittest.TestCase):
             self.assertEqual(glue.start(saved, "/wrong_door/live"), key)  # same database, same desk key
             status, _, body = glue.handle("GET", "/wrong_door/live/api/events",
                                           json.dumps({"X-Operator-Key": key}), b"")
+            self.assertEqual(json.loads(body)["events"], events)
+            # Corrupt staged preset must fail without disturbing the live DB or key.
+            with self.assertRaises(Exception):
+                glue.stage_start(b"not a sqlite database", "/wrong_door/live")
+            status, _, body = glue.handle("GET", "/wrong_door/live/api/events",
+                                          json.dumps({"X-Operator-Key": key}), b"")
+            self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)["events"], events)
             glue._app.store.close()
 

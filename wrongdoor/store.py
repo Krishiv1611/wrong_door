@@ -223,8 +223,12 @@ class Store:
         if self._shared is not None:
             return self._shared
         conn = sqlite3.connect(str(self.path), isolation_level=None, timeout=2.0)  # busy timeout 2 s
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA synchronous=FULL" if self.durable else "PRAGMA synchronous=OFF")
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA synchronous=FULL" if self.durable else "PRAGMA synchronous=OFF")
+        except BaseException:
+            conn.close()
+            raise
         if self.reuse_connection:
             self._shared = conn
         return conn

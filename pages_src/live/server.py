@@ -20,6 +20,7 @@ PORT = 8000  # a virtual port: the app only uses it to name its own host
 HOST = f"127.0.0.1:{PORT}"
 SAME_ORIGIN = "wrongdoor-live-same-origin"
 _app: Optional[App] = None
+_staged: Optional[Tuple[Path, App]] = None
 
 
 def _bytes(data: object) -> bytes:
@@ -28,20 +29,104 @@ def _bytes(data: object) -> bytes:
     return to_bytes() if callable(to_bytes) else bytes(data or b"")
 
 
-def start(saved: object, base_path: str) -> str:
-    """Open the saved database (or a fresh FOSDEM sandbox) and return the desk key."""
-    global _app
-    DB.parent.mkdir(parents=True, exist_ok=True)
-    for extra in (DB, DB.with_name(DB.name + "-wal"), DB.with_name(DB.name + "-shm")):
+def _unlink_db(path: Path) -> None:
+    for extra in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         if extra.exists():
             extra.unlink()
-    if saved:
-        DB.write_bytes(_bytes(saved))
-    store = Store.open(DB)
-    ensure_sandbox(store)
-    _app = App(store, False, base_path=base_path)
-    _app.set_port(PORT)
-    return _app.operator_key
+
+
+def stage_start(saved: object, base_path: str) -> str:
+    """Open and health-check a candidate database without touching the live _app or DB."""
+    global _staged
+    discard_staged()
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    stage_db = DB.with_name(DB.name + ".stage")
+    _unlink_db(stage_db)
+    raw = _bytes(saved)
+    if raw:
+        stage_db.write_bytes(raw)
+        probe = sqlite3.connect(stage_db)
+        try:
+            probe.execute("PRAGMA schema_version").fetchone()
+        except BaseException:
+            probe.close()
+            _unlink_db(stage_db)
+            raise
+        probe.close()
+    try:
+        store = Store.open(stage_db)
+    except BaseException:
+        _unlink_db(stage_db)
+        raise
+    try:
+        ensure_sandbox(store)
+        app = App(store, False, base_path=base_path)
+        app.set_port(PORT)
+        prefix = base_path.rstrip("/")
+        resp = app.dispatch("GET", f"{prefix}/api/health", {"host": HOST}, b"", "127.0.0.1")
+        if resp.status != 200:
+            raise RuntimeError(f"health check failed ({resp.status})")
+    except BaseException:
+        store.close()
+        _unlink_db(stage_db)
+        raise
+    _staged = (stage_db, app)
+    return app.operator_key
+
+
+def discard_staged() -> None:
+    """Drop any staged candidate without disturbing the live database."""
+    global _staged
+    if _staged is None:
+        return
+    stage_db, app = _staged
+    _staged = None
+    app.store.close()
+    _unlink_db(stage_db)
+
+
+def commit_staged() -> str:
+    """Replace the live DB and _app with the validated staged candidate."""
+    global _app, _staged
+    assert _staged is not None, "stage_start() first"
+    stage_db, app = _staged
+    _staged = None
+    old = _app
+    if old is not None:
+        old.store.close()
+    _unlink_db(DB)
+    # Copy via backup so WAL state is clean, then reopen at DB path.
+    src = sqlite3.connect(stage_db)
+    dst = sqlite3.connect(DB)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    app.store.close()
+    _unlink_db(stage_db)
+    live_store = Store.open(DB)
+    live_app = App(live_store, False, base_path=app.base_path)
+    live_app.set_port(PORT)
+    _app = live_app
+    return live_app.operator_key
+
+
+def staged_snapshot() -> bytes:
+    """Serialize the validated staged database before committing it."""
+    assert _staged is not None, "stage_start() first"
+    stage_db, _ = _staged
+    con = sqlite3.connect(stage_db)
+    try:
+        return con.serialize()
+    finally:
+        con.close()
+
+
+def start(saved: object, base_path: str) -> str:
+    """Open the saved database (or a fresh FOSDEM sandbox) and return the desk key."""
+    stage_start(saved, base_path)
+    return commit_staged()
 
 
 def handle(method: str, target: str, headers_json: str, body: object) -> Tuple[int, str, bytes]:

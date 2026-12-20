@@ -189,7 +189,8 @@ def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
         return False
     live = out / "live"
     (live / "pyodide").mkdir(parents=True, exist_ok=True)
-    for name, want in provenance_hashes(root).items():
+    hashes = provenance_hashes(root)
+    for name, want in hashes.items():
         data = (Path(pyodide_cache) / name).read_bytes()
         got = hashlib.sha256(data).hexdigest()
         if got != want:
@@ -200,6 +201,8 @@ def build_live(out: Path, root: Path, pyodide_cache: Optional[Path]) -> bool:
             z.write(path, arc)
     build_moments(live / "moments")
     build = hashlib.sha256()
+    for name, digest in sorted(hashes.items()):
+        build.update(f"{name}:{digest}\n".encode("utf-8"))
     for name in LIVE_FILES:
         shutil.copy2(root / "pages_src" / "live" / name, live / name)
         build.update((live / name).read_bytes())

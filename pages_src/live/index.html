@@ -11,16 +11,34 @@
 <main class="live-main">
   <h1>Wrong Door, running in your browser</h1>
   <p>This page loads Python (Pyodide) and the unchanged <code>wrongdoor</code> package, then answers the desk,
-    the door wall, the signs and the volunteer view from inside this tab. Nothing is sent to a server:
-    the event lives in this browser and survives a reload. The first visit downloads about 7 MB.</p>
+    the door wall, the signs and the volunteer view from inside this tab. Event data you create stays in this browser
+    and survives a reload; loading the page still downloads static app and Python files (first visit: about 7 MB,
+    plus moment snapshots).</p>
+  <noscript>
+    <p class="live-fallback prominent">JavaScript is required to run Python in your browser. Open the
+      <a href="../replay.html">Recorded run</a> or run <code>python -m wrongdoor</code> locally.</p>
+  </noscript>
   <p id="status" class="live-status" role="status" aria-live="polite">Starting…</p>
   <progress id="progress" max="4" value="0"></progress>
   <p class="live-actions">
     <a id="open-desk" class="live-button" href="#" hidden>Open the desk</a>
     <button type="button" id="reset" hidden>Reset the demo</button>
+    <button type="button" id="retry" hidden>Retry startup</button>
   </p>
-  <p class="live-note">Needs a recent Chrome, Edge, Firefox or Safari. To run it on your own laptop instead:
-    <code>python -m wrongdoor</code>. <a href="../">Back to the project page</a></p>
+  <div id="choice-box" class="live-fallback prominent" hidden>
+    <button type="button" id="continue-work" class="live-button">Continue my exercise</button>
+    <button type="button" id="replace-work">Replace with example</button>
+  </div>
+  <div id="reset-confirm-box" class="live-fallback" hidden>
+    <span>Replace your current exercise with a fresh sandbox?</span>
+    <button type="button" id="confirm-reset">Reset everything</button>
+    <button type="button" id="cancel-reset">Cancel</button>
+  </div>
+  <p id="fallback-box" class="live-fallback">
+    <a href="../replay.html">Recorded run</a> · Run locally: <code>python -m wrongdoor</code> ·
+    <a href="../">Back to the project page</a>
+    <span id="fallback-note" class="live-note"></span>
+  </p>
 </main>
 <script type="module" src="boot.js"></script>
 </body>
