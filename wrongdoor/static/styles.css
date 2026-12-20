@@ -23,6 +23,7 @@ body { margin: 0; font: 16px/1.45 "Segoe UI", system-ui, -apple-system, sans-ser
 :focus-visible { outline: 3px solid #cb4911; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 button, input, select { font: inherit; min-height: 44px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 button {
   cursor: pointer;
   border: 1px solid var(--line);
@@ -47,7 +48,7 @@ button.primary:hover { background: #003378; }
 .sign-unavailable p { font-size: clamp(1.25rem, 3vw, 1.8rem); font-weight: 800; background: var(--caution); color: var(--ink); padding: 0.55rem 0.8rem; margin: 0.25rem 0; border-radius: 4px; }
 .sign-talk { font-size: clamp(1.2rem, 2.8vw, 1.65rem); margin: 0.5rem 0 0; }
 .sign-previously { margin: 0; color: var(--muted); }
-.sign-directions p { font-size: clamp(1.15rem, 2.8vw, 1.55rem); font-weight: 700; margin: 0.5rem 0; padding: 0.55rem 0.8rem; background: var(--sign); color: #fff; border-left: 6px solid var(--caution); border-radius: 4px; }
+.sign-directions p { font-size: clamp(1.5rem, 2.8vw, 1.55rem); font-weight: 700; margin: 0.5rem 0; padding: 0.55rem 0.8rem; background: var(--sign); color: #fff; border-left: 6px solid var(--caution); border-radius: 4px; }
 .sign-stale { background: var(--caution); color: var(--ink); padding: 0.85rem; font-weight: 800; border-radius: 4px; }
 
 /* Door wall */

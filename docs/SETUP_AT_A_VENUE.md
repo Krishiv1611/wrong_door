@@ -36,6 +36,8 @@ Pairing a door again replaces its previous device: only one device speaks for a 
   Wake Lock API on plain-HTTP network pages, so the device's own setting is what keeps it on.
 - If a sign loses the laptop for 8 seconds it hides its directions and shows
   *This sign may be out of date · check the desk*. The desk shows that screen as not up to date.
+- At the browser's default text size, the door heading is at least 32 CSS px and directions are at least 24 CSS px.
+  The browser test measures both at a 390 px viewport.
 
 ## 5. Paper
 
