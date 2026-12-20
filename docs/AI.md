@@ -7,8 +7,7 @@ the work and decided what it would and would not claim.
 the scope. Directed every round of work through written plans, set the priorities between rounds, and chose which
 agent took which part. Brought in outside reviews and decided which findings to act on. Set the honesty rules the
 project follows: no invented checks, numbers or people; real data labelled real and simulations labelled simulated;
-a limit stated rather than hidden. Approved the one third-party download (Pyodide, for the live demo). Kept the
-repository private until the work was finished. Chose the MIT licence. Decided when to run the soaks, which ran
+a limit stated rather than hidden. Approved the one third-party download (Pyodide, for the live demo). Chose the MIT licence. Decided when to run the soaks, which ran
 on the owner's laptop. The owner did not review the code line by line.
 
 **What the AI tools did.**
@@ -18,7 +17,7 @@ on the owner's laptop. The owner did not review the code line by line.
 | Claude Code (Anthropic) | The first implementation and tests; the live demo in the browser (path prefix, service worker, Pyodide); `judge`, `chaos` and the planted-bug catalogue; the README's first screen, demo GIF and checkpoint for the history; checking other agents' work, where it found and fixed an opt-in gap in the restart supervisor, a volunteer form that could get stuck, and live-demo reads that could show an unsaved change |
 | Antigravity (Google) | Delivery and paper rules, archive provenance, attendee and volunteer flows, the benchmark, load and release tooling, replay checks, the soak reporting, and most audit fixes |
 | Codex (OpenAI) | The later V5 work: release readiness, quality gates, accessibility and phone-emulation tests, the cross-surface comparison, the full-schedule run, the attack corpus, plan certificates, the oracle inside `chaos`, the desk code split and the walkthrough |
-| Astra | Reviews, competitor research and plan extensions that the owner passed to the coding agents |
+| Astra | External design reviews and plan extensions that the owner passed to the coding agents |
 
 The commit history shows which tool made each change, and the [build log](BUILD_LOG.md) records the decisions.
 
