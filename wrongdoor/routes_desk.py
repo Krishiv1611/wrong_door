@@ -120,7 +120,7 @@ def _check_plan(app: "App", req: Request) -> Response:
 def _restart(app: "App", req: Request) -> Response:
     """Request a real server process restart (loopback operator only)."""
     if app.on_restart is None:
-        raise HTTPError(409, "Restart needs the supervisor (run without --no-supervisor).")
+        raise HTTPError(409, "Restart needs the supervisor: start with python -m wrongdoor --supervised.")
     app.on_restart()
     return json_response(202, {"restarting": True})
 
@@ -212,7 +212,7 @@ def _state(app: "App", req: Request) -> Response:
         naive_comparison = {"naive_closed": board.closed, "wrong_door_closed": incident.closed,
                             "discrepancy": naive.discrepancy(board, incident)}
     return json_response(200, {
-        "naive_comparison": naive_comparison,
+        "naive_comparison": naive_comparison, "supervised": app.on_restart is not None,
         "event": ev, "name": info["name"], "mode": EVENT_MODES.get(info["kind"], info["kind"]),
         "head": head.number, "replay_now": info["replay_now"],
         "event_time": now.isoformat(), "event_day": now.date().isoformat(),

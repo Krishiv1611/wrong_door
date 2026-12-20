@@ -40,8 +40,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="serve under a path prefix, e.g. /wrong_door/live (default: the root)")
     parser.add_argument("--data-dir", default=None,
                         help="where the database lives (default: ./wrongdoor-data for serve, temp dir for drill)")
+    parser.add_argument("--supervised", action="store_true",
+                        help="run the server under a supervisor so the desk can restart it for real")
     parser.add_argument("--no-supervisor", action="store_true",
-                        help="serve in a single process without automatic restart")
+                        help="single process (the default; kept so older commands still work)")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     return parser
 
@@ -66,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if drillscript.run(Path(args.data_dir), sys.stdout) else 1
         with tempfile.TemporaryDirectory() as tmp:
             return 0 if drillscript.run(Path(tmp) / "data", sys.stdout) else 1
-    if not args.child and not args.no_supervisor:
+    if args.supervised and not args.child and not args.no_supervisor:
         from wrongdoor import supervisor
 
         child_argv: list[str] = []

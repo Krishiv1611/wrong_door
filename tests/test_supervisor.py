@@ -83,7 +83,7 @@ class SupervisorTests(unittest.TestCase):
             data.mkdir()
             kw = {"start_new_session": True} if sys.platform != "win32" else {}
             proc = subprocess.Popen(
-                [sys.executable, "-m", "wrongdoor", "--data-dir", str(data), "--port", "0"],
+                [sys.executable, "-m", "wrongdoor", "--supervised", "--data-dir", str(data), "--port", "0"],
                 cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", **kw,
             )
             try:

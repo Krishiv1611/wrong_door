@@ -62,6 +62,7 @@ def stage_start(saved: object, base_path: str) -> str:
     try:
         ensure_sandbox(store)
         app = App(store, False, base_path=base_path)
+        app.on_restart = _restart_handled_by_worker
         app.set_port(PORT)
         prefix = base_path.rstrip("/")
         resp = app.dispatch("GET", f"{prefix}/api/health", {"host": HOST}, b"", "127.0.0.1")
@@ -110,8 +111,13 @@ def commit_staged() -> str:
     live_store = Store.open(DB)
     live_app = App(live_store, False, base_path=app.base_path)
     live_app.set_port(PORT)
+    live_app.on_restart = _restart_handled_by_worker
     _app = live_app
     return live_app.operator_key
+
+
+def _restart_handled_by_worker() -> None:
+    """sw.js answers POST api/restart itself by rebooting Python from saved data; this marks restart available."""
 
 
 def staged_snapshot() -> bytes:

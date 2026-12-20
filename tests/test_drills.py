@@ -53,8 +53,7 @@ class Server:
         self.stderr_path = data_dir / f"stderr-{time.monotonic_ns()}.log"
         data_dir.mkdir(parents=True, exist_ok=True)
         args = [sys.executable, "-m", "wrongdoor", "--data-dir", str(data_dir)]
-        if not supervised:
-            args.append("--no-supervisor")
+        args.append("--supervised" if supervised else "--no-supervisor")
         self.base = os.environ.get("WRONGDOOR_BASE_PATH", "").rstrip("/")  # B1: run any suite under a prefix
         if self.base:
             args += ["--base-path", self.base]

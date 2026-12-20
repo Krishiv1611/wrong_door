@@ -27,7 +27,7 @@ python -m wrongdoor
 1. **Open the desk link it prints** and tick **Compare with a naive status board** before printing any sheet.
 2. Follow the guided drill at the top: lose a room, pause a door, preview — open **Try your own moves** to test a double booking (refused) or a valid longer plan (told the proven minimum) — then publish, print its sheet, change again, put the old sheet up, resume, and take it down in **either order**. Watch the naive board claim "closed" too early while Wrong Door stays open.
 3. **Tools → Try alternate venue** loads a separate 4-room venue (`HALL-1`–`HALL-4`, no FOSDEM room IDs) so you can trigger your own A → B → A swap and verify the same rules.
-4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. **Tools → Restart the server now** triggers a real process restart (exit 75, respawned by the supervisor on the same port) and shows what survives.
+4. **Tools → Try to break the history** flips one bit in a copy of the database; the independent auditor names the row. Start with `python -m wrongdoor --supervised` and **Tools → Restart the server now** triggers a real process restart (exit 75, respawned by the supervisor on the same port) and shows what survives.
 5. In a second terminal, with the desk still open:
 
 ```powershell

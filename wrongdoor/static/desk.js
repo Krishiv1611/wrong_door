@@ -486,6 +486,7 @@ function renderState() {
   $("event-mode").textContent = state.mode || "";
   $("go-live").hidden = state.mode !== "rehearsal";
   $("tamper-open").hidden = state.mode !== "sandbox";  // never offered on a real event's history
+  $("restart-server").hidden = !state.supervised;  // a real restart needs the supervisor (--supervised)
   renderNaive();
   $("scenario").textContent = state.labels.scenario;
   $("clock").textContent = state.replay_now ? `REPLAY ${hhmm(state.event_time)}` : `LIVE ${hhmm(state.event_time)}`;
