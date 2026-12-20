@@ -15,7 +15,6 @@ this table (the count is the number of `patch(...)`, `patch.object(...)` and `Ma
 | `tests/test_hostile_http.py` | 1 | `delivery.incident_state` raises, to prove an internal error becomes a logged 500 with an id, never a crash |
 | `tests/test_http_integration.py` | 2 | `delivery.incident_state` publishes mid-call, to force a race the desk must survive; `time.time` pinned, to test an exact clock boundary |
 | `tests/test_live.py` | 6 | `build_pages.provenance_hashes` returns hashes for small fake files, so the bundle checks run without the 13 MB Pyodide download |
-| `tests/test_mutations.py` | 5 | Plants each of the 12 catalogued bugs (a rule switched off) to prove a test catches every one |
 | `tests/test_repair.py` | 1 | `_Planner.search` is interrupted after a solution, to prove an interrupted tie-break search does not claim the best margin |
 | `tests/test_security.py` | 1 | `socket.connect` is spied on, to prove nothing in the code opens an outside connection |
 | `tests/test_sequences.py` | 1 | `delivery._verdict` counts late receipts, to prove the sequence check catches that bug |
@@ -23,3 +22,6 @@ this table (the count is the number of `patch(...)`, `patch.object(...)` and `Ma
 | `tests/test_static_site.py` | 1 | `Path.write_text` fails midway, to prove a half-written static site is never left behind |
 | `tests/test_sweep.py` | 2 | The planner returns an invalid plan, then different answers on repeats, to prove the sweep's validator and variability report catch them (the real planner never does either) |
 | `tests/test_web.py` | 1 | `socket.getfqdn` raises if called, to prove the server never makes the slow lookup that stalled macOS CI |
+
+The 12 planted bugs used by `tests/test_mutations.py`, `python -m wrongdoor chaos --unsafe` and the judge command
+live in `tools/sabotage_catalogue.py` (each switches one safety rule off; `python tools/sabotage_catalogue.py list`).
