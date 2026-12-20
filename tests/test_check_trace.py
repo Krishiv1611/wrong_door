@@ -136,6 +136,46 @@ class CheckTraceTests(unittest.TestCase):
                 code, lines = check_trace(doc)
                 self.assertEqual(code, 1, lines)
 
+    def test_g2_delivered_card_and_operator_fields_checked(self):
+        cases = (
+            ("missing_step", "expected 10 steps"),
+            ("wrong_dest", "last_counted_card"),
+            ("wrong_head", "published_rev"),
+            ("paper_posted", "paper_posted"),
+            ("wrong_kind", "screen_kind"),
+            ("phantom_covered", "covered"),
+            ("bad_ticket", "tickets"),
+            ("restart_carryover", "reported_rev"),
+        )
+        for name, token in cases:
+            with self.subTest(case=name):
+                doc = copy.deepcopy(self.trace)
+                stages = doc["branches"]["reconnect_first"]["steps"]
+
+                def door(step):
+                    return stages[step - 1]["doors"]["UD2.218A"]
+
+                if name == "missing_step":
+                    stages.pop(5)
+                elif name == "wrong_dest":
+                    card = door(7)["last_counted_card"]["card"]
+                    next(r for r in card["redirects"] if r["title"] == "The state of Go")["to_room"] = "WRONG"
+                elif name == "wrong_head":
+                    stages[7]["published_rev"] = 99
+                elif name == "paper_posted":
+                    door(8)["paper_posted"] = ["S-UD2.218A-2-01"]
+                elif name == "wrong_kind":
+                    door(4)["screen_kind"] = "current"
+                elif name == "phantom_covered":
+                    door(8)["covered"] = False
+                elif name == "bad_ticket":
+                    doc["comparison"]["tickets"][0]["expected_room"] = "WRONG"
+                elif name == "restart_carryover":
+                    door(9)["reported_rev"] = 3
+                code, lines = check_trace(doc)
+                self.assertNotEqual(code, 0, lines)
+                self.assertIn(token, "\n".join(lines))
+
     def test_report_all_polls_doors_concurrently_in_sorted_order(self):
         doors = {d: {"binding": d, "token": "t"} for d in ("D4", "D2", "D3", "D1")}
         obs = []

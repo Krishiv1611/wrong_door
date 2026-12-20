@@ -40,6 +40,15 @@ EXPECTED_EXP_FULL = {
     (SPEGEL_GUID, "UB5.132", "2025-02-01T10:30:00+01:00", "go_to"),
     (GO_GUID, "UD2.120", "2025-02-01T10:30:00+01:00", "go_to"),
 }
+EXPECTED_EXP_FULL_TITLES = {
+    (SPEGEL_GUID, "Cache me if you can: P2P Image Sharing in Kubernetes with Spegel",
+     "UB5.132", "2025-02-01T10:30:00+01:00", "go_to"),
+    (GO_GUID, "The state of Go", "UD2.120", "2025-02-01T10:30:00+01:00", "go_to"),
+}
+EXPECTED_TICKETS = (
+    ("go", 2, "The state of Go", "UD2.120", "10:30"),
+    ("spegel", 1, "Spegel", "UB5.132", "10:30"),
+)
 
 
 def _is_int(value: Any) -> bool:
@@ -171,6 +180,35 @@ def _apply_observation(name: str, idx: int, ev: Any, required: Dict[str, int],
     return True
 
 
+def _check_counted_card(name: str, step_num: int, door: str, seen: Optional[int],
+                        actual: Dict[str, Any], errors: List[str]) -> None:
+    wrapper = actual.get("last_counted_card")
+    if seen is None:
+        if wrapper is not None:
+            errors.append(f"{name} step {step_num} door {door}: last_counted_card must be None without a report")
+        return
+    if not isinstance(wrapper, dict) or not _is_int(wrapper.get("door_rev")) or wrapper.get("door_rev") != seen:
+        errors.append(f"{name} step {step_num} door {door}: invalid last_counted_card door_rev")
+        return
+    card = wrapper.get("card")
+    if not isinstance(card, dict) or card.get("door") != door or card.get("door_rev") != seen:
+        errors.append(f"{name} step {step_num} door {door}: last_counted_card inner card mismatch")
+        return
+    if door == SHEET_DOOR and seen == 3:
+        redirects = card.get("redirects")
+        if not isinstance(redirects, list):
+            errors.append(f"{name} step {step_num} door {door}: last_counted_card redirects must be a list")
+            return
+        rows = []
+        for r in redirects:
+            if not isinstance(r, dict):
+                errors.append(f"{name} step {step_num} door {door}: last_counted_card redirect must be an object")
+                return
+            rows.append((r.get("guid"), r.get("title"), r.get("to_room"), r.get("to_start"), r.get("state")))
+        if len(rows) != len(set(rows)) or set(rows) != EXPECTED_EXP_FULL_TITLES:
+            errors.append(f"{name} step {step_num} door {door}: last_counted_card redirects mismatch: {rows}")
+
+
 def _check_branch(name: str, branch: Any) -> Tuple[List[str], Optional[List[Dict[str, Any]]]]:
     if not isinstance(branch, dict):
         return [f"{name}: branch must be an object"], None
@@ -189,6 +227,7 @@ def _check_branch(name: str, branch: Any) -> Tuple[List[str], Optional[List[Dict
     naive_updated: Set[str] = set()
     naive_printed: Set[str] = set()
     prev = 0
+    head = 1
     want_keys = EXPECTED_KEYS[name]
 
     for idx, step in enumerate(steps):
@@ -212,10 +251,15 @@ def _check_branch(name: str, branch: Any) -> Tuple[List[str], Optional[List[Dict
         delta = obs[prev:count]
         errors.extend(_check_interval_delta(name, step_num, key, delta))
         for j in range(prev, count):
-            _apply_observation(name, j, obs[j], required, reported, issued, posted,
-                               naive_updated, naive_printed, errors)
+            if _apply_observation(name, j, obs[j], required, reported, issued, posted,
+                                  naive_updated, naive_printed, errors) and obs[j].get("kind") == "publish":
+                pub_rev = obs[j].get("rev")
+                if _is_int(pub_rev):
+                    head = pub_rev
         prev = count
 
+        if not _is_int(step.get("published_rev")) or step.get("published_rev") != head:
+            errors.append(f"{name} step {step_num}: expected published_rev={head}, got {step.get('published_rev')!r}")
         stale = {sid for sid in posted if issued[sid][1] < required[issued[sid][0]]}
         affected = {d for d in required if required[d] > 1}
         expected_closed = not stale and all(reported.get(d) == required[d] for d in affected)
@@ -234,15 +278,26 @@ def _check_branch(name: str, branch: Any) -> Tuple[List[str], Optional[List[Dict
             if not isinstance(actual, dict):
                 errors.append(f"{name} step {step_num} door {door}: must be an object")
                 continue
+            seen = reported.get(door)
             wanted_stale = sorted(sid for sid in stale if issued[sid][0] == door)
             if (actual.get("required_rev"), actual.get("reported_rev"), actual.get("paper_stale")) != (
-                    rev, reported.get(door), wanted_stale):
+                    rev, seen, wanted_stale):
                 errors.append(
                     f"{name} step {step_num}: inconsistent door {door} "
-                    f"(got req={actual.get('required_rev')}, rep={actual.get('reported_rev')}, "
-                    f"stale={actual.get('paper_stale')}; expected req={rev}, rep={reported.get(door)}, "
-                    f"stale={wanted_stale})"
+                    f"(got required_rev={actual.get('required_rev')}, reported_rev={actual.get('reported_rev')}, "
+                    f"paper_stale={actual.get('paper_stale')}; expected required_rev={rev}, "
+                    f"reported_rev={seen}, paper_stale={wanted_stale})"
                 )
+            expected_kind = ("unknown_since_restart" if seen is None else "current" if seen == rev else "behind")
+            expected_posted = sorted(sid for sid in posted if issued[sid][0] == door)
+            for field, expected_value in (
+                ("screen_kind", expected_kind), ("paper_posted", expected_posted),
+                ("affected", rev > 1), ("display", seen == rev), ("covered", seen == rev),
+            ):
+                if type(actual.get(field)) is not type(expected_value) or actual.get(field) != expected_value:
+                    errors.append(f"{name} step {step_num} door {door}: inconsistent {field} "
+                                  f"(got {actual.get(field)!r}, expected {expected_value!r})")
+            _check_counted_card(name, step_num, door, seen, actual, errors)
 
     if prev != len(obs):
         errors.append(f"{name}: {len(obs) - prev} unconsumed trailing observation(s)")
@@ -274,6 +329,17 @@ def _check_comparison(cmp: Any) -> List[str]:
     et = cmp.get("event_time")
     if not isinstance(et, str) or not et.startswith("2025-02-01") or not et.endswith("+01:00"):
         errors.append(f"comparison.event_time: expected 2025-02-01 with +01:00 offset, got {et!r}")
+    tickets = cmp.get("tickets")
+    if not isinstance(tickets, list):
+        errors.append("comparison.tickets: must be a list")
+    else:
+        got_tickets = tuple(
+            (t.get("id"), t.get("issued_rev"), t.get("title"), t.get("expected_room"), t.get("expected_time"))
+            if isinstance(t, dict) else None
+            for t in tickets
+        )
+        if got_tickets != EXPECTED_TICKETS:
+            errors.append(f"comparison.tickets: got {got_tickets!r}, expected {EXPECTED_TICKETS!r}")
     for field, expected in (("endpoints_only", EXPECTED_EXP_ENDPOINTS), ("full_history", EXPECTED_EXP_FULL)):
         block = cmp.get(field)
         if not isinstance(block, dict) or not isinstance(block.get("redirects"), list):
