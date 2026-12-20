@@ -1,4 +1,4 @@
-"""Compare two business-rule faults in disposable in-memory incident stores."""
+"""Compare four business-rule faults in disposable in-memory incident stores."""
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
@@ -43,7 +43,28 @@ def repeat_receipt(store, event, now):
     return delivery.accept_receipt(store, event, B, receipt, 10.2)
 
 
-RULES = {"old-sheet-current": old_sheet, "double-receipt": repeat_receipt}
+def restart_ignored(store, event, now):
+    receipt = issue(store, event, B)
+    saved = (delivery._EPOCH, delivery._STARTED_AT)
+    try:
+        delivery.reset_epoch()
+        return delivery.accept_receipt(store, event, B, receipt, 10.2)
+    finally:
+        delivery._EPOCH, delivery._STARTED_AT = saved
+
+
+def sheet_code(store, event, now):
+    sheet = delivery.create_sheet(store, event, B, 2, 0.0)
+    wrong = "ZZZZ" if sheet.check_code != "ZZZZ" else "AAAA"
+    return delivery.record_sheet_event(store, event, sheet.sheet_id, "posted", "script:demo", "posted", wrong)
+
+
+RULES = {
+    "old-sheet-current": old_sheet,
+    "double-receipt": repeat_receipt,
+    "restart-ignored": restart_ignored,
+    "sheet-code": sheet_code,
+}
 
 
 def exercise(check):

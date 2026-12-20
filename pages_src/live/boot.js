@@ -86,7 +86,11 @@ function showReady(key, message, storageWarning = "") {
   $("open-desk").hidden = false;
   $("reset").hidden = false;
   $("retry").hidden = true;
+  $("rule-demo").hidden = true;
+  $("rule-demo").open = false;
   $("rule-demo").hidden = false;
+  $("rule-demo").open = true;
+  if (location.hash === "#rule-demo") { $("rule-demo").scrollIntoView({ block: "start" }); }
   $("choice-box").hidden = true;
   $("reset-confirm-box").hidden = true;
   showFallback(false);
@@ -105,6 +109,8 @@ async function start() {
   $("open-desk").hidden = true;
   $("reset").hidden = true;
   $("retry").hidden = true;
+  $("rule-demo").hidden = true;
+  $("rule-demo").open = false;
   $("choice-box").hidden = true;
   $("reset-confirm-box").hidden = true;
   showFallback(false);

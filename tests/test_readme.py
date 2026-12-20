@@ -102,10 +102,27 @@ class HeroTests(unittest.TestCase):
     def test_readme_first_screen_is_the_moment(self):
         """The hero image comes right after the title, before any other text or heading."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        hero = text.index("](docs/img/hero.svg)")
+        hero = text.index('src="docs/img/hero.svg"')
         self.assertLess(hero, text.index("\n## "))
         self.assertLess(hero, text.index("Code Olympics Winter 2026"))
         self.assertTrue((ROOT / "docs" / "img" / "hero.svg").is_file())
+
+    def test_hero_has_dark_variant(self):
+        """H8/T4: README and Pages offer light and dark heroes drawn from the same trace."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("<picture>", readme)
+        self.assertIn('media="(prefers-color-scheme: dark)"', readme)
+        self.assertIn('srcset="docs/img/hero-dark.svg"', readme)
+        self.assertIn('src="docs/img/hero.svg"', readme)
+        light = (ROOT / "docs" / "img" / "hero.svg").read_text(encoding="utf-8")
+        dark = (ROOT / "docs" / "img" / "hero-dark.svg").read_text(encoding="utf-8")
+        self.assertNotEqual(light, dark)
+        for token in ("UD2.218A", "S-UD2.218A-2-01", "A naive status board", "Wrong Door"):
+            self.assertIn(token, light)
+            self.assertIn(token, dark)
+        landing = (ROOT / "pages_src" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<picture>", landing)
+        self.assertIn('srcset="img/hero-dark.svg"', landing)
 
 
 class FirstScreenTests(unittest.TestCase):

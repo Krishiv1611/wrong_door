@@ -210,12 +210,15 @@ class LivePagesBuildTests(unittest.TestCase):
         self.assertIn('href="live/"', build_pages.LIVE_LINK)
         self.assertIn("Try it in your browser", build_pages.LIVE_LINK)
         self.assertIn('href="live/?moment=old-sheet-up"', build_pages.LIVE_MORE)
+        self.assertIn('href="live/#rule-demo"', build_pages.LIVE_MORE)
+        self.assertIn("Break a rule", build_pages.LIVE_MORE)
         self.assertIn("$live_more", tpl)
         self.assertIn("history/ticket", build_pages.TICKET_LINK)
         self.assertIn(build_pages.TICKET_LINK, build_pages.LIVE_LINK)
         self.assertIn("Take the old sheet down", build_pages.LIVE_MORE)
         self.assertIn("not in this build", build_pages.NO_LIVE)
         self.assertNotIn("live/?moment=", build_pages.NO_LIVE)
+        self.assertNotIn("live/#rule-demo", build_pages.NO_LIVE)
 
 
 class LiveGlueTests(unittest.TestCase):
@@ -235,13 +238,22 @@ class LiveGlueTests(unittest.TestCase):
             try:
                 before = glue.snapshot()
                 receipt_rule, paper_rule = delivery._verdict, delivery._paper
+                epoch, started_at = delivery.current_epoch(), delivery.started_at()
                 first = json.loads(glue.compare_rule("old-sheet-current"))
                 second = json.loads(glue.compare_rule("double-receipt"))
+                third = json.loads(glue.compare_rule("restart-ignored"))
+                fourth = json.loads(glue.compare_rule("sheet-code"))
                 self.assertEqual((first["normal"], first["broken"]), ("Open", "Closed"))
                 self.assertEqual((second["normal"], second["broken"]), ("duplicate", "counted"))
+                self.assertEqual((third["normal"], third["broken"]), ("rejected:epoch", "counted"))
+                self.assertIn("test_epoch_change_unknown", third["caught_by"])
+                self.assertEqual((fourth["normal"], fourth["broken"]), ("rejected:code", "recorded"))
+                self.assertIn("test_E21_wrong_code_rejected", fourth["caught_by"])
                 self.assertEqual(glue.snapshot(), before)
                 self.assertIs(delivery._verdict, receipt_rule)
                 self.assertIs(delivery._paper, paper_rule)
+                self.assertEqual(delivery.current_epoch(), epoch)
+                self.assertEqual(delivery.started_at(), started_at)
             finally:
                 glue._app.store.close()
 

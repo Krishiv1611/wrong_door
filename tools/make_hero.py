@@ -19,6 +19,7 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "img" / "hero.svg"
+OUT_DARK = ROOT / "docs" / "img" / "hero-dark.svg"
 DOOR = "UD2.218A"
 CAPTION = "Every screen is updated. The paper is not. Wrong Door knows the difference."
 
@@ -54,7 +55,7 @@ def _reveal(at: float, total: float = 4.0) -> str:
             f'dur="{total}s" fill="freeze"/>')
 
 
-def render(trace: Dict[str, Any]) -> str:
+def render(trace: Dict[str, Any], dark: bool = False) -> str:
     step, door = moment(trace)
     card = door["last_counted_card"]["card"]
     redirects = card["redirects"]
@@ -70,39 +71,59 @@ def render(trace: Dict[str, Any]) -> str:
     naive_word = "closed" if step["naive_closed"] else "open"
     wd_word = "closed" if step["closed"] else "open"
 
-    css = ("text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:#1d1d1f}"
-           ".h{font-weight:700;fill:#555}.t{fill:#1d1d1f}.go{font-weight:700;fill:#0b5cad}"
-           ".big{font-weight:800}.bad{fill:#b42318}.good{fill:#05603a}.cap{font-style:italic;fill:#333}"
-           ".k{fill:#666}")
+    if dark:
+        palette = {
+            "bg": "#0f172a", "panel": "#1e293b", "border": "#475569", "sign_border": "#60a5fa",
+            "bad_bg": "#3b1619", "bad_border": "#f87171", "good_bg": "#0d2f24", "good_border": "#34d399",
+            "text": "#f1f5f9", "heading": "#cbd5e1", "go": "#93c5fd",
+            "bad": "#fca5a5", "good": "#6ee7b7", "cap": "#e2e8f0", "k": "#94a3b8",
+        }
+    else:
+        palette = {
+            "bg": "#fbfbfa", "panel": "#fff", "border": "#d0d0d0", "sign_border": "#0b5cad",
+            "bad_bg": "#fff4f2", "bad_border": "#f04438", "good_bg": "#ecfdf3", "good_border": "#12b76a",
+            "text": "#1d1d1f", "heading": "#555", "go": "#0b5cad",
+            "bad": "#b42318", "good": "#05603a", "cap": "#333", "k": "#666",
+        }
+    css = (f"text{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:{palette['text']}}}"
+           f".h{{font-weight:700;fill:{palette['heading']}}}.t{{fill:{palette['text']}}}"
+           f".go{{font-weight:700;fill:{palette['go']}}}"
+           f".big{{font-weight:800}}.bad{{fill:{palette['bad']}}}.good{{fill:{palette['good']}}}"
+           f".cap{{font-style:italic;fill:{palette['cap']}}}"
+           f".k{{fill:{palette['k']}}}")
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="100%" '
         'role="img" aria-label="' + escape(
             f"Door {DOOR}, update {step['published_rev']}. A naive status board says {naive_word}; "
             f"Wrong Door says {wd_word}: {reason}. {CAPTION}") + '">',
         f"<style>{css}</style>",
-        '<rect width="1000" height="330" fill="#fbfbfa"/>',
+        f'<rect width="1000" height="330" fill="{palette["bg"]}"/>',
         _lines(24, 32, [("h", f"Door {DOOR} · update {step['published_rev']} published · {when} "
                               "· real FOSDEM 2025 schedule, simulated incident")], size=14),
         # Panel 1: the old tickets people are holding.
         '<g opacity="1">' + _reveal(0.0),
-        '<rect x="16" y="50" width="300" height="200" rx="10" fill="#fff" stroke="#d0d0d0"/>',
+        f'<rect x="16" y="50" width="300" height="200" rx="10" fill="{palette["panel"]}" '
+        f'stroke="{palette["border"]}"/>',
         _lines(32, 78, [("h", "Old tickets that lead here")], size=14),
         _lines(32, 110, tickets),
         "</g>",
         # Panel 2: the sign on the door.
         '<g opacity="1">' + _reveal(0.9),
-        '<rect x="332" y="50" width="330" height="200" rx="10" fill="#fff" stroke="#0b5cad" stroke-width="2"/>',
+        f'<rect x="332" y="50" width="330" height="200" rx="10" fill="{palette["panel"]}" '
+        f'stroke="{palette["sign_border"]}" stroke-width="2"/>',
         _lines(348, 78, [("h", "The sign on this door")], size=14),
         _lines(348, 110, sign, gap=21),
         "</g>",
         # Panel 3: the two boards.
         '<g opacity="1">' + _reveal(1.8),
-        '<rect x="678" y="50" width="306" height="92" rx="10" fill="#fff4f2" stroke="#f04438"/>',
+        f'<rect x="678" y="50" width="306" height="92" rx="10" fill="{palette["bad_bg"]}" '
+        f'stroke="{palette["bad_border"]}"/>',
         _lines(694, 76, [("h", "A naive status board")], size=14),
         _lines(694, 112, [("big bad", f"Incident {naive_word} ✓")], size=22),
         "</g>",
         '<g opacity="1">' + _reveal(2.6),
-        '<rect x="678" y="158" width="306" height="92" rx="10" fill="#ecfdf3" stroke="#12b76a"/>',
+        f'<rect x="678" y="158" width="306" height="92" rx="10" fill="{palette["good_bg"]}" '
+        f'stroke="{palette["good_border"]}"/>',
         _lines(694, 184, [("h", "Wrong Door")], size=14),
         _lines(694, 212, [("big good", f"Still {wd_word}:")], size=18),
         _lines(694, 236, [("t", _short(reason, 44))], size=13),
@@ -121,7 +142,8 @@ def main() -> int:
     trace = drillscript.run_trace_pair(io.StringIO(), commit="hero")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(render(trace), encoding="utf-8", newline="\n")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    OUT_DARK.write_text(render(trace, dark=True), encoding="utf-8", newline="\n")
+    print(f"wrote {OUT.relative_to(ROOT)} and {OUT_DARK.relative_to(ROOT)}")
     return 0
 
 

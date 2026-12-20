@@ -6,7 +6,10 @@
 
 <sub>Automated recording of the real app (no narration, made by <a href="tools/record_demo.py">tools/record_demo.py</a>).</sub>
 
-![At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door](docs/img/hero.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.svg">
+  <img src="docs/img/hero.svg" alt="At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door">
+</picture>
 
 **[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · **Run it locally:** `python -m wrongdoor` · **Check it in about 11 s:** `python -m wrongdoor judge` · **Kill it while it works:** `python -m wrongdoor chaos`
 

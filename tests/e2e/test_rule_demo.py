@@ -18,10 +18,12 @@ class RuleDemoTests(unittest.TestCase):
                 page = browser.new_page()
                 page.goto(root + "?moment=old-sheet-up")
                 expect(page.locator("#status")).to_contain_text("Ready", timeout=90000)
-                page.get_by_text("Break a rule", exact=True).click()
+                expect(page.locator("#rule-demo")).to_have_attribute("open", "")
                 for label, baseline, changed, check in (
                     ("Count yesterday's sheet as current", "Open", "Closed", "test_sheet_from_another_day_is_stale"),
                     ("Count a receipt twice", "duplicate", "counted", "A2DuplicateReceiptTests"),
+                    ("Count a report from before a restart", "rejected:epoch", "counted", "test_epoch_change_unknown"),
+                    ("Accept a wrong sheet check code", "rejected:code", "recorded", "test_E21_wrong_code_rejected"),
                 ):
                     page.get_by_role("button", name=label).click()
                     expect(page.locator("#rule-result")).to_contain_text(check, timeout=15000)

@@ -149,7 +149,8 @@ def _rewrite_report(raw: str, footer: str) -> str:
 # The real FOSDEM 2025 Swift time swap, prefilled in the archive lookup.
 TICKET_LINK = ("live/?go=history/ticket%3Froom%3DK.4.401%26day%3D2025-02-01"
                "%26time%3D15%3A10%26title%3DSwift")
-LIVE_MORE = '<a class="btn" href="live/?moment=old-sheet-up">Take the old sheet down</a>'
+LIVE_MORE = ('<a class="btn" href="live/?moment=old-sheet-up">Take the old sheet down</a> '
+             '<a class="btn" href="live/#rule-demo">Break a rule</a>')
 LIVE_LINK = ('<p class="live-cta"><a class="live-cta-button" href="' + TICKET_LINK + '">Check your ticket</a> '
              '<a class="live-cta-link" href="replay.html">See the incident in 60 seconds</a> · '
              '<a class="live-cta-link" href="live/">Open the full live desk</a></p>'
@@ -358,6 +359,7 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
             shutil.copy2(src, out / "img" / name)
     # The ten-second moment, drawn from this build's own replay trace.
     (out / "img" / "hero.svg").write_text(render_hero(trace), encoding="utf-8", newline="\n")
+    (out / "img" / "hero-dark.svg").write_text(render_hero(trace, dark=True), encoding="utf-8", newline="\n")
 
     # 4. Evidence copy + index.
     (out / "evidence").mkdir(parents=True, exist_ok=True)
