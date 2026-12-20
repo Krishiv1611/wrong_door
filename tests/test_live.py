@@ -181,8 +181,11 @@ class LivePagesBuildTests(unittest.TestCase):
         self.assertIn("$live", tpl)
         self.assertIn('href="live/"', build_pages.LIVE_LINK)
         self.assertIn("Try it in your browser", build_pages.LIVE_LINK)
-        self.assertIn('href="live/?moment=old-sheet-up"', build_pages.LIVE_LINK)
-        self.assertIn("Take the old sheet down", build_pages.LIVE_LINK)
+        self.assertIn('href="live/?moment=old-sheet-up"', build_pages.LIVE_MORE)
+        self.assertIn("$live_more", tpl)
+        self.assertIn("history/ticket", build_pages.TICKET_LINK)
+        self.assertIn(build_pages.TICKET_LINK, build_pages.LIVE_LINK)
+        self.assertIn("Take the old sheet down", build_pages.LIVE_MORE)
         self.assertIn("not in this build", build_pages.NO_LIVE)
         self.assertNotIn("live/?moment=", build_pages.NO_LIVE)
 

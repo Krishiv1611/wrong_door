@@ -84,6 +84,34 @@ class LiveDemo(unittest.TestCase):
             self.page.locator("#tools > summary").click()
         self.page.locator("#wall-open").click()
 
+    def test_ticket_link_answers_swift(self):
+        """D3: the 'Check your ticket' link boots the demo and opens the real archive lookup, prefilled."""
+        go = "history/ticket%3Froom%3DK.4.401%26day%3D2025-02-01%26time%3D15%3A10%26title%3DSwift"
+        self.page.goto(self.root + "?go=" + go)
+        expect(self.page.locator("body")).to_contain_text("More than one talk matches", timeout=90000)
+        expect(self.page.locator("body")).to_contain_text("Blink them to death using Embedded Swift")
+        expect(self.page.locator("body")).to_contain_text("Why Swift is the Next Big Thing for IoT")
+        self.assertIn("/wrong_door/live/history/ticket", self.page.url)
+
+    def test_go_never_leaves_the_demo(self):
+        for bad in ("%2F%2Fevil.example%2F", "https%3A%2F%2Fevil.example%2F", "..%2F..%2Fsecret"):
+            with self.subTest(go=bad):
+                self.page.goto(self.root + "?go=" + bad)
+                expect(self.page.locator("#status")).to_contain_text("cannot open", timeout=90000)
+                self.assertTrue(self.page.url.startswith(self.root), self.page.url)
+
+    def test_landing_390_one_primary_action(self):
+        """D2: at phone size the landing page offers one primary action above the fold."""
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.goto(self.root.replace("live/", ""))
+        buttons = self.page.locator(".live-cta-button")
+        self.assertEqual(buttons.count(), 1)
+        self.assertIn("history/ticket", buttons.first.get_attribute("href"))
+        box = buttons.first.bounding_box()
+        self.assertLess(box["y"] + box["height"], 844, "the primary action is below the fold")
+        above = [a for a in self.page.locator("a").all() if a.is_visible() and a.bounding_box()["y"] < 844]
+        self.assertLessEqual(len(above), 3, [a.inner_text() for a in above])
+
     def test_live_desk_loads(self):
         self.open_desk()
         expect(self.page.get_by_role("note")).to_contain_text("Live demo · your browser runs the real Wrong Door code")

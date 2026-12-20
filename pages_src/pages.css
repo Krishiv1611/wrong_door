@@ -91,3 +91,6 @@ footer { max-width: 1120px; margin: 0 auto; padding: 1rem 1.5rem 2rem; color: va
 .live-cta-button { display: inline-block; background: #0b5cad; color: #fff; padding: .55rem 1.1rem; border: 2px solid #0b5cad; border-radius: 6px; font-weight: 700; text-decoration: none; }
 .live-cta-button.secondary { background: #fff; color: #0b5cad; }
 .live-cta-button.secondary:hover { background: #e8eff8; }
+.live-cta-link { color: #0b5cad; font-weight: 600; }
+.live-note { color: #555; font-size: .92rem; margin: -1rem 0 1.5rem; }
+.hero-question { font-size: 1.15rem; font-weight: 600; max-width: 46rem; }

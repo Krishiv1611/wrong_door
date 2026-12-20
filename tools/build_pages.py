@@ -145,10 +145,16 @@ def _rewrite_report(raw: str, footer: str) -> str:
     return raw.replace("</body>", note, 1) if "</body>" in raw else raw + note
 
 
-LIVE_LINK = ('<p class="live-cta"><a class="live-cta-button" href="live/">Try it in your browser</a> '
-             '<a class="live-cta-button secondary" href="live/?moment=old-sheet-up">Take the old sheet down</a> '
-             "The real Wrong Door runs in this tab: desk, door wall, signs and volunteer view. "
-             "Nothing is sent to a server. First visit downloads about 7 MB (plus ~5 MB of moment snapshots).</p>")
+# The real FOSDEM 2025 Swift time swap, prefilled in the archive lookup.
+TICKET_LINK = ("live/?go=history/ticket%3Froom%3DK.4.401%26day%3D2025-02-01"
+               "%26time%3D15%3A10%26title%3DSwift")
+LIVE_MORE = '<a class="btn" href="live/?moment=old-sheet-up">Take the old sheet down</a>'
+LIVE_LINK = ('<p class="live-cta"><a class="live-cta-button" href="' + TICKET_LINK + '">Check your ticket</a> '
+             '<a class="live-cta-link" href="replay.html">See the incident in 60 seconds</a> · '
+             '<a class="live-cta-link" href="live/">Open the full live desk</a></p>'
+             '<p class="live-note">The real Wrong Door runs in your browser tab (Try it in your browser): desk, door '
+             "wall, signs and volunteer view. Nothing is sent to a server. First visit downloads about 7 MB "
+             "(plus ~5 MB of moment snapshots).</p>")
 NO_LIVE = ('<p class="live-cta">The live demo is not in this build. '
            "Run it locally: <code>python -m wrongdoor</code></p>")
 LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")
@@ -328,6 +334,7 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
     # The live demo (real wrongdoor package on Pyodide), when a verified Pyodide cache is given.
     has_live = build_live(out, root, pyodide_cache)
     idx_html = _fill_claim_markers(idx_tpl).replace("$footer", footer)
+    idx_html = idx_html.replace("$live_more", LIVE_MORE if has_live else "")
     idx_html = idx_html.replace("$live", LIVE_LINK if has_live else NO_LIVE)
     (out / "index.html").write_text(idx_html, encoding="utf-8")
 

@@ -9,20 +9,13 @@
 <body>
 <header class="page-head">
   <h1><span class="mark" aria-hidden="true">↱</span> Wrong Door · Endurance</h1>
-  <p>A talk moves from A to B and back to A. What does the person standing at B see?</p>
+  <p class="hero-question">You wrote down "Swift, K.4.401, 15:10". Before the day, two Swift talks in that room swapped times. Which one are you about to walk into?</p>
 </header>
 <main>
   <figure class="hero">
     <img src="img/hero.svg" width="1000" height="330" alt="At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door">
   </figure>
   $live
-  <nav aria-label="Snapshot sections">
-    <a href="replay.html">Interactive replay</a>
-    <a href="demo/site/index.html">Attendee site snapshot</a>
-    <a href="demo/report.html">Incident report</a>
-    <a href="history/index.html">64-ticket real history</a>
-    <a href="evidence/index.html">Evidence files</a>
-  </nav>
 
   <section class="card">
     <p class="eyebrow">Recorded snapshot · no server</p>
@@ -30,14 +23,23 @@
     <p>At <strong>UD2.218A</strong>, one attendee expects <strong>The state of Go</strong> (moved there in update 2, now back in <strong>UD2.120</strong>); the other expects <strong>Spegel</strong> (originally there, now in <strong>UB5.132</strong>). Wrong Door keeps both directions on the same sign and keeps the incident open until every affected screen reports and every outdated paper sheet is reported removed.</p>
     <p class="controls">
       <a class="btn primary" href="replay.html">Open interactive replay</a>
+      $live_more
       <a class="btn" href="history/index.html#t-18cf17f5-b91d-5513-8ccd-58d9974bcbd0">Try an actual schedule change</a>
       <a class="btn" href="https://github.com/Krishiv1611/wrong_door/releases">View releases</a>
       <a class="btn" href="https://github.com/Krishiv1611/wrong_door">View repository</a>
     </p>
     <pre>git clone https://github.com/Krishiv1611/wrong_door
 cd wrong_door
+python -m wrongdoor judge
 python -m wrongdoor</pre>
   </section>
+  <nav aria-label="Snapshot sections">
+    <a href="replay.html">Interactive replay</a>
+    <a href="demo/site/index.html">Attendee site snapshot</a>
+    <a href="demo/report.html">Incident report</a>
+    <a href="history/index.html">64-ticket real history</a>
+    <a href="evidence/index.html">Evidence files</a>
+  </nav>
 
   <section class="card">
     <h2>Real vs simulated</h2>

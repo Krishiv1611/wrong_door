@@ -42,6 +42,17 @@ async function ask(path) {
   return res.json();
 }
 
+// ?go=<path inside this demo> opens that page once Python is ready: a scanned QR code or a "Check your
+// ticket" link works on a first visit. Only plain relative paths are followed, never another site.
+const GO = new URLSearchParams(location.search).get("go");
+
+function safeGo(raw) {
+  if (!raw || raw.length > 300) { return null; }
+  if (!/^[a-z][a-z0-9_\-./]*(\?[A-Za-z0-9_\-.~%&=+:]*)?$/.test(raw)) { return null; }
+  if (raw.includes("..") || raw.includes("//")) { return null; }
+  return raw;
+}
+
 function showReady(key, message, storageWarning = "") {
   const warn = storageWarning ? ` Note: ${storageWarning}` : "";
   setStatus(message + warn, 4);
@@ -52,6 +63,13 @@ function showReady(key, message, storageWarning = "") {
   $("choice-box").hidden = true;
   $("reset-confirm-box").hidden = true;
   showFallback(false);
+  const go = safeGo(GO);
+  if (go) {
+    setStatus("Ready. Opening the page you asked for…", 4);
+    location.replace(go);
+  } else if (GO) {
+    setStatus(`${message} (The link asked for a page this demo cannot open.)`, 4);
+  }
 }
 
 async function start() {
