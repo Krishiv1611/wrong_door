@@ -75,6 +75,8 @@ class BrowserE17(unittest.TestCase):
             btn.click()
 
     def test_e17(self):
+        from tests.e2e.incident_assertions import IncidentRecord
+
         srv = self.start()
         page = self.page
         page.goto(f"http://127.0.0.1:{srv.port}{srv.base}/desk#k={srv.key}")
@@ -83,11 +85,13 @@ class BrowserE17(unittest.TestCase):
         # 1-2. Pause B, then preview and publish the R01 repair (update 2).
         self.tile_button(B).click()
         expect(self.tile_button(B)).to_have_text("Resume")
+        self.parity = IncidentRecord(page)
         page.locator("#try-go").click()
         expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)")
         page.locator("#publish").click()
         expect(page.locator("#publish-result")).to_have_text("Published as update 2.")
         expect(self.row(B)).to_contain_text("Screen hasn't updated (last: update 1)", timeout=10000)
+        self.parity.checkpoint()
         # 3. Print S-B-2-01; read its check code from the print view.
         with page.expect_popup() as pop:
             self.row(B).get_by_role("button", name="Print sheet").click()
@@ -95,6 +99,7 @@ class BrowserE17(unittest.TestCase):
         sheet_id = sheet.locator(".sheet-id").inner_text()
         code = sheet.locator(".sheet-code").inner_text()
         self.assertEqual(sheet_id, "S-UD2.218A-2-01")
+        self.parity.printed(sheet)
         self.assertRegex(code, r"^[2-9A-HJKMNP-Z]{4}$")
         # 4. Reopen A and close B in one publish (update 3).
         page.locator("#lose-open").click()
@@ -115,6 +120,8 @@ class BrowserE17(unittest.TestCase):
         expect(vol.locator("#sheet-result")).to_have_text("Recorded · this sheet is old · take it down")
         expect(self.row(B)).to_contain_text("OLD SHEET STILL UP · S-UD2.218A-2-01 · remove it", timeout=10000)
         expect(page.locator("#incident")).to_have_text("Not done yet")
+        self.parity.checkpoint()
+        self.parity.retry_stale_preview()
         # 6. Resume B: it shows update 3 with both directions; the incident is still not closed.
         self.tile_button(B).click()
         sign = self.sign(B)
@@ -125,10 +132,13 @@ class BrowserE17(unittest.TestCase):
         expect(self.row(B)).to_contain_text("Up to date", timeout=10000)
         expect(page.locator("#incident")).to_have_text("Not done yet")
         expect(self.sign("UD2.120").locator("#directions")).not_to_contain_text("The state of Go")
+        self.parity.checkpoint()
         # 7. The volunteer removes the sheet: closed, derived.
         vol.locator("#code").fill(code)
         vol.get_by_role("button", name="I took it down").click()
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=10000)
+        self.parity.checkpoint()
+        self.parity.assert_expected(self)
         expect(page.locator("#drill-title")).to_contain_text("done", timeout=10000)
         expect(page.locator("#drill-steps li.todo")).to_have_count(0)
         # 8-9. Kill the server mid-receipt; restart on the same port; doors report again; closed again.

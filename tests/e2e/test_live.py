@@ -167,6 +167,8 @@ class LiveDemo(unittest.TestCase):
 
     def test_live_demo_full_incident(self):
         """L4: the whole E17 incident, with desk, wall, signs, print view and volunteer tab all in the demo."""
+        from tests.e2e.incident_assertions import IncidentRecord
+
         requests = []
         self.context.on("request", lambda r: requests.append(r.url))
         self.open_desk()
@@ -176,11 +178,13 @@ class LiveDemo(unittest.TestCase):
         # Pause B, then preview and publish the repair (update 2).
         self.tile_button(B).click()
         expect(self.tile_button(B)).to_have_text("Resume")
+        self.parity = IncidentRecord(page)
         page.locator("#try-go").click()
         expect(page.locator("#preview-kind")).to_have_text("Fewest moves (proven)", timeout=30000)
         page.locator("#publish").click()
         expect(page.locator("#publish-result")).to_have_text("Published as update 2.", timeout=30000)
         expect(self.row(B)).to_contain_text("Screen hasn't updated (last: update 1)", timeout=15000)
+        self.parity.checkpoint()
         # Print B's sheet; read its check code from the print view.
         with page.expect_popup() as pop:
             self.row(B).get_by_role("button", name="Print sheet").click()
@@ -188,6 +192,7 @@ class LiveDemo(unittest.TestCase):
         sheet_id = sheet.locator(".sheet-id").inner_text()
         code = sheet.locator(".sheet-code").inner_text()
         self.assertEqual(sheet_id, "S-UD2.218A-2-01")
+        self.parity.printed(sheet)
         # Reopen UD2.120 and lose B in one publish (update 3).
         page.locator("#lose-open").click()
         page.locator("#lose-room").select_option(B)
@@ -207,17 +212,23 @@ class LiveDemo(unittest.TestCase):
         vol.get_by_role("button", name="I put it up").click()
         expect(vol.locator("#sheet-result")).to_have_text("Recorded · this sheet is old · take it down")
         expect(self.row(B)).to_contain_text("OLD SHEET STILL UP · S-UD2.218A-2-01 · remove it", timeout=15000)
+        self.parity.checkpoint()
+        self.parity.retry_stale_preview()
         # Resume B: both directions on its sign; still not done.
         self.tile_button(B).click()
         sign = self.sign(B)
         expect(sign.locator("#directions")).to_contain_text("Looking for The state of Go? Go to UD2.120 · 10:30",
                                                             timeout=15000)
         expect(sign.locator("#directions")).to_contain_text("Spegel? Go to UB5.132 · 10:30")
+        expect(self.row(B)).to_contain_text("Up to date", timeout=15000)
         expect(page.locator("#incident")).to_have_text("Not done yet")
+        self.parity.checkpoint()
         # The volunteer takes it down: closed, derived.
         vol.locator("#code").fill(code)
         vol.get_by_role("button", name="I took it down").click()
         expect(page.locator("#incident")).to_have_text("All doors done", timeout=15000)
+        self.parity.checkpoint()
+        self.parity.assert_expected(self)
         origin = self.root.split("/wrong_door/")[0]
         leaked = [u for u in requests if not u.startswith((origin + "/", "blob:", "data:"))]
         self.assertEqual(leaked, [], "requests left the demo's own origin")
