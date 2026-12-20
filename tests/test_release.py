@@ -100,6 +100,66 @@ class ReleaseTests(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_every_markdown_link_in_release_resolves(self):
+        """A6: every relative markdown link and #heading fragment in the release ZIP resolves."""
+        import re
+        from urllib.parse import unquote
+        from tools.build_release import build_release
+
+        def strip_fences(text: str) -> str:
+            out, in_fence = [], False
+            for line in text.splitlines():
+                if line.lstrip().startswith(("```", "~~~")):
+                    in_fence = not in_fence
+                    continue
+                if not in_fence:
+                    out.append(line)
+            return "\n".join(out)
+
+        def headings(md_path: Path) -> set[str]:
+            slugs: set[str] = set()
+            seen: dict[str, int] = {}
+            for line in strip_fences(md_path.read_text(encoding="utf-8")).splitlines():
+                m = re.match(r"^#{1,6}\s+(.*?)\s*#*$", line)
+                if not m:
+                    continue
+                raw = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", m.group(1))
+                raw = re.sub(r"`([^`]+)`", r"\1", raw).strip().lower()
+                slug = "".join(ch for ch in raw if ch.isalnum() or ch in (" ", "-", "_"))
+                slug = slug.replace(" ", "-")
+                n = seen.get(slug, 0)
+                seen[slug] = n + 1
+                slugs.add(slug if n == 0 else f"{slug}-{n}")
+            return slugs
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp_p = Path(tmp)
+            zpath = build_release(out_dir=tmp_p / "dist", allow_dirty=True)
+            unpacked = tmp_p / "app"
+            with zipfile.ZipFile(zpath) as zf:
+                zf.extractall(unpacked)
+            broken = []
+            for md in sorted(unpacked.rglob("*.md")):
+                text = strip_fences(md.read_text(encoding="utf-8"))
+                for target in re.findall(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", text):
+                    if target.startswith(("http://", "https://", "mailto:")):
+                        continue
+                    rel_part, _, frag = target.partition("#")
+                    dest = (md.parent / unquote(rel_part)).resolve() if rel_part else md.resolve()
+                    try:
+                        dest.relative_to(unpacked.resolve())
+                    except ValueError:
+                        broken.append(f"{md.relative_to(unpacked)} -> {target} (escapes release)")
+                        continue
+                    if not dest.exists():
+                        broken.append(f"{md.relative_to(unpacked)} -> {target} (missing)")
+                        continue
+                    if frag and dest.is_file() and dest.suffix.lower() == ".md":
+                        frag_l = unquote(frag).lower()
+                        if frag_l not in headings(dest):
+                            broken.append(f"{md.relative_to(unpacked)} -> {target} (missing heading #{frag})")
+            self.assertEqual(broken, [], "\n".join(broken))
+
 
 class PyzTests(unittest.TestCase):
     """Q4: one file to download and run; no repository, no install."""

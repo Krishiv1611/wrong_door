@@ -15,10 +15,10 @@ sys.path.insert(0, str(ROOT))
 from wrongdoor import __version__  # noqa: E402
 from wrongdoor.verify import git_state  # noqa: E402
 
-INCLUDE_DIRS = ("wrongdoor", "tests", "tools", "docs", "evidence", "heldout")
+INCLUDE_DIRS = ("wrongdoor", "tests", "tools", "docs", "evidence", "heldout", "pages_src")
 INCLUDE_FILES = ("README.md", "DESIGN.md", "LICENSE", "ruff.toml", "requirements-dev.txt")
 EXCLUDE_DIR_NAMES = {"__pycache__", ".git", ".superpowers", "wrongdoor-data", "Wrong Door Plan", "dist", "_pages",
-                     "scratch"}
+                     "scratch", "pyodide"}
 EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".db", ".db-wal", ".db-shm", "-wal", "-shm", ".log")
 
 RUN_BAT = "@echo off\r\npython -m wrongdoor %*\r\n"
@@ -49,6 +49,8 @@ def build_release(out_dir: Path | None = None, repo: Path | None = None, allow_d
             src = root / fname
             if src.is_file():
                 zf.write(src, fname)
+            else:
+                print(f"warning: missing release file {fname}", file=sys.stderr)
         for dname in INCLUDE_DIRS:
             base = root / dname
             if not base.is_dir():
