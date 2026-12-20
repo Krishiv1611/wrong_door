@@ -176,6 +176,27 @@ class CheckTraceTests(unittest.TestCase):
                 self.assertNotEqual(code, 0, lines)
                 self.assertIn(token, "\n".join(lines))
 
+    def test_wrong_field_types_are_rejected_not_crashed(self):
+        import json
+
+        cases = (
+            ("to_room", ["UD2.120"]),
+            ("title", {"x": 1}),
+            ("guid", None),
+            ("to_start", 5),
+        )
+        for field, bad_val in cases:
+            with self.subTest(field=field):
+                doc = json.loads(json.dumps(self.trace))
+                card = doc["branches"]["reconnect_first"]["steps"][6]["doors"]["UD2.218A"]["last_counted_card"]["card"]
+                card["redirects"][0][field] = bad_val
+                code, lines = check_trace(doc)
+                self.assertNotEqual(code, 0, lines)
+                errs = [line for line in lines if line != "RESULT: FAILED"]
+                self.assertEqual(len(errs), 1, lines)
+                for token in ("reconnect_first", "step 7", "UD2.218A", "redirect[0]", field):
+                    self.assertIn(token, errs[0])
+
     def test_report_all_polls_doors_concurrently_in_sorted_order(self):
         doors = {d: {"binding": d, "token": "t"} for d in ("D4", "D2", "D3", "D1")}
         obs = []

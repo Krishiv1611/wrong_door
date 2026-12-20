@@ -200,11 +200,21 @@ def _check_counted_card(name: str, step_num: int, door: str, seen: Optional[int]
             errors.append(f"{name} step {step_num} door {door}: last_counted_card redirects must be a list")
             return
         rows = []
-        for r in redirects:
+        fields = ("guid", "title", "to_room", "to_start", "state")
+        for r_idx, r in enumerate(redirects):
             if not isinstance(r, dict):
-                errors.append(f"{name} step {step_num} door {door}: last_counted_card redirect must be an object")
+                errors.append(
+                    f"{name} step {step_num} door {door}: last_counted_card redirect[{r_idx}] must be an object"
+                )
                 return
-            rows.append((r.get("guid"), r.get("title"), r.get("to_room"), r.get("to_start"), r.get("state")))
+            for field in fields:
+                if not isinstance(r.get(field), str):
+                    errors.append(
+                        f"{name} step {step_num} door {door}: "
+                        f"last_counted_card redirect[{r_idx}] {field} must be a string"
+                    )
+                    return
+            rows.append(tuple(r[f] for f in fields))
         if len(rows) != len(set(rows)) or set(rows) != EXPECTED_EXP_FULL_TITLES:
             errors.append(f"{name} step {step_num} door {door}: last_counted_card redirects mismatch: {rows}")
 
