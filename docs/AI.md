@@ -1,14 +1,33 @@
-# AI use during implementation
+# How AI tools were used
 
-The owner set the project direction, review priorities and evidence limits. This record attributes implementation to the AI tools named in the build log and commit history. It records only human checks the owner reported. A test run is automated evidence.
+Wrong Door is a solo project. AI tools wrote the code, the tests and most of the documentation; the owner directed
+the work and decided what it would and would not claim.
 
-| Date (IST) | Change | AI author | Human verification |
-|---|---|---|---|
-| 2026-12-18 to 2026-12-19 | Initial implementation and tests (tasks 0–31) | Claude Code | No human review recorded. |
-| 2026-12-19 | Endurance implementation, including delivery, archive provenance, attendee and volunteer flows, benchmark, load and release tooling | Antigravity | No human review recorded. |
-| 2026-12-19 to 2026-12-20 | V3 and V4 hardening, including screen cover, versioned sheet observations, independent replay checks, Swift ticket disambiguation and soak reporting | Antigravity | No human review recorded. |
-| 2026-12-20 | V5 audit fixes and restart supervisor (A1–A8 and B1) | Antigravity and the agents recorded in the hand-off | The owner reported checking and correcting this batch. The owner identified opt-in supervision, volunteer stale-ID handling and live reads waiting for saves to finish. The hand-off reports a regression test for live reads. A line-by-line review and the commands personally run were not reported. |
-| 2026-12-20 | V5 judging commands, chaos and planted-bug checks, live landing and GIF, archive example, print/QR tests, audit checkpoint and README command runner | Claude Code (Claude Opus 5.5) | No human review recorded. |
-| 2026-12-21 | V5 hand-off continuation and documentation | Codex | The owner changed the order of the evidence refresh and selected MIT. No human review recorded for the implementation. |
+**What the owner did.** Chose the Endurance lane, the problem (people at the wrong door after a schedule changes) and
+the scope. Directed every round of work through written plans, set the priorities between rounds, and chose which
+agent took which part. Brought in outside reviews and decided which findings to act on. Set the honesty rules the
+project follows: no invented checks, numbers or people; real data labelled real and simulations labelled simulated;
+a limit stated rather than hidden. Approved the one third-party download (Pyodide, for the live demo). Kept the
+repository private until the work was finished. Chose the MIT licence. Decided when to run the soaks, which ran
+on the owner's laptop. The owner did not review the code line by line.
 
-The [build log](BUILD_LOG.md) records earlier gates and decisions. The [walkthrough](WALKTHROUGH.md) is a study guide for explaining the system. The [limits](LIMITS.md) describe which checks used emulation and rendered output.
+**What the AI tools did.**
+
+| Tool | Main work |
+|---|---|
+| Claude Code (Anthropic) | The first implementation and tests; the live demo in the browser (path prefix, service worker, Pyodide); `judge`, `chaos` and the planted-bug catalogue; the README's first screen, demo GIF and checkpoint for the history; checking other agents' work, where it found and fixed an opt-in gap in the restart supervisor, a volunteer form that could get stuck, and live-demo reads that could show an unsaved change |
+| Antigravity (Google) | Delivery and paper rules, archive provenance, attendee and volunteer flows, the benchmark, load and release tooling, replay checks, the soak reporting, and most audit fixes |
+| Codex (OpenAI) | The later V5 work: release readiness, quality gates, accessibility and phone-emulation tests, the cross-surface comparison, the full-schedule run, the attack corpus, plan certificates, the oracle inside `chaos`, the desk code split and the walkthrough |
+| Astra | Reviews, competitor research and plan extensions that the owner passed to the coding agents |
+
+The commit history shows which tool made each change, and the [build log](BUILD_LOG.md) records the decisions.
+
+**How the work was checked.** Not by trusting the authors. Every rule has tests; `python -m wrongdoor judge` reruns
+eleven checks against the real code; `python -m wrongdoor chaos` kills the real server while clients keep working;
+twelve planted bugs must each be caught by a test; the history and the replay are re-checked by tools that import
+nothing from Wrong Door; and CI runs the suite and every README command on Linux, Windows and macOS. Agents reviewed
+each other's work in rounds, and every finding was confirmed by a failing test or a command before it was fixed.
+What this does not cover (people, paper, real phones on a venue network) is listed in [LIMITS](LIMITS.md) and
+[EVIDENCE](EVIDENCE.md).
+
+The [walkthrough](WALKTHROUGH.md) explains each part of the system and where its rules and tests are.

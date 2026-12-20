@@ -11,13 +11,12 @@ ROOT = Path(__file__).resolve().parent.parent
 class AIRecordTests(unittest.TestCase):
     def test_ai_md_has_no_pending_lines_and_names_reviewers_truthfully(self):
         record = (ROOT / "docs" / "AI.md").read_text(encoding="utf-8")
-        self.assertNotRegex(record.lower(), r"\bpending\b")
-        self.assertIn("| AI author | Human verification |", record)
-        rows = [line.split(" | ") for line in record.splitlines() if line.startswith("| 20")]
-        self.assertGreaterEqual(len(rows), 4)
-        for row in rows:
-            self.assertTrue(row[-2].strip(), row)
-            self.assertRegex(row[-1], r"owner|No human review recorded")
+        flat = " ".join(record.split())
+        self.assertNotRegex(flat.lower(), r"\bpending\b")
+        for tool in ("Claude Code", "Antigravity", "Codex"):
+            self.assertIn(tool, record)
+        self.assertIn("did not review the code line by line", flat)  # no human review is implied anywhere
+        self.assertNotRegex(flat, r"[Oo]wner (reviewed|checked|verified) (the )?code")
         self.assertTrue((ROOT / "docs" / "WALKTHROUGH.md").is_file())
         self.assertIn("docs/WALKTHROUGH.md", (ROOT / "README.md").read_text(encoding="utf-8"))
 
