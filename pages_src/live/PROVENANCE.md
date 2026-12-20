@@ -6,7 +6,7 @@ The live demo runs the unchanged `wrongdoor` package in the visitor's browser on
 - **Version:** 314.0.8 (Python 3.14.2, SQLite 3.39.0)
 - **Source:** https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2
 - **Archive SHA-256:** `ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37` (equals the digest GitHub publishes for that release asset)
-- **Approved by the team:** 20 Dec 2026, before the download.
+- **Approved by the owner:** 20 Dec 2026, before the download.
 
 | File | SHA-256 |
 |---|---|

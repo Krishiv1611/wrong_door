@@ -1,4 +1,4 @@
-"""P2.4: the runner for held-out incident cases that teammates write from CONTRACTS.md and seal by hash."""
+"""P2.4: the runner for held-out incident cases that a non-author writes from CONTRACTS.md and seals by hash."""
 import shutil
 import tempfile
 import unittest

@@ -1,7 +1,8 @@
 # Held-out incident cases
 
-These cases are written by teammates who did **not** write the code, from `docs/CONTRACTS.md` and the README
-alone. Each one is sealed by its SHA-256 in `SEALED.md` and committed **before** it is run for the first time,
+These cases are meant to be written by someone who did **not** write the code, from `docs/CONTRACTS.md` and the
+README alone. Wrong Door is a solo project and no such person was available, so `cases/` holds no sealed cases and
+no held-out result is claimed (docs/LIMITS.md); the runner and the sealing rules are ready for one. Each one is sealed by its SHA-256 in `SEALED.md` and committed **before** it is run for the first time,
 so nobody can adjust a case to fit the code. The first run's result is recorded as it happened.
 
 ## How to write and seal a case

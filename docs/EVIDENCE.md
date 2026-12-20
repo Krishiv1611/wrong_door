@@ -59,18 +59,24 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
   - `tests.e2e.test_e17.BrowserE17.test_e17`: `AssertionError: Locator expected to have text 'All doors done' Actual value: Not done yet` (line 141, after stopping and restarting the server while `wall-frame` iframes re-poll).
   - `tests.e2e.test_e17.BrowserE17.test_naive_board_says_closed_too_early`: `AssertionError: Locator expected to contain text 'would call this incident closed now' Actual value: Naive board: open · Wrong Door: open (they agree right now).` (line 715, after opening the `Print sheet` popup).
 
-## Manual and physical checks (Task E6 — team only)
+## Manual and physical checks
 
-Nothing is pre-filled here. Record who, when (UTC/IST), device/OS, outcome, and first wrong answer if any.
+Wrong Door is a solo project. The owner has one laptop (Windows 11) and one phone, and no second machine, LAN,
+printer or test participants. Each check below says what was possible, what replaced it, and what was not done.
+Nothing here is claimed until its result is recorded.
 
-| Check | Who | When | Device / OS | Outcome | First failure / notes |
-|---|---|---|---|---|---|
-| Phone on trusted LAN (`--lan`): pair door, volunteer post/remove, Wi-Fi drop & retry | _pending_ | _pending_ | _pending_ | Not run | — |
-| Blind retest (`BLIND_TEST_FINAL.md`, sheet `S-UD2.218A-2-01`, 4 characters; targets ≤30 s preview / ≤2 min completion) | _pending_ | _pending_ | _pending_ | Not run | — |
-| 6-hour soak (`python tools/soak.py --hours 6 --doors 20 --out evidence/`) | _pending_ | _pending_ | _pending_ | Not run | — |
-| Fresh clone + release ZIP on second machine (Windows + macOS or Linux) | _pending_ | _pending_ | _pending_ | Not run | — |
-| Unprompted teammate explanation (solver min bound, receipt expiry, restart preservation) | _pending_ | _pending_ | _pending_ | Not run | — |
-| Anonymous GitHub access, Pages check, release download, registration details | _pending_ | _pending_ | _pending_ | Not run | — |
+| Check | Status | What was done instead, or why not |
+|---|---|---|
+| Phone paired over a venue LAN (`--lan`): door sign, volunteer post/remove, Wi-Fi drop and retry | **Not possible** (no LAN or second device) | Android and iPhone browser profiles emulated on loopback (`tests/e2e/test_mobile.py`); no real phone paired as a sign or volunteer |
+| Real phone opens the live demo over mobile data | Pending (owner, after the repo and Pages are public) | Phone model, browser, time to "Ready" and anything that failed will be recorded here as reported |
+| Real phone camera scans a sheet's QR code | Pending (owner; from the laptop screen, no printer) | The QR is already decoded from a rendered image (`tests/e2e/test_print.py`); the camera result will be recorded as reported |
+| Printed sheet on paper | **Not possible** (no printer) | A4 and Letter PDFs rendered by Chromium and checked: one page, nothing past the edge (`tests/e2e/test_print.py`) |
+| First-time user / blind comprehension test | **Not run** (no participants) | None; no claim about how people read the signs |
+| Held-out cases by a non-author | **Not run** (no second person) | None; see `heldout/README.md` |
+| Fresh clone and release ZIP on a second machine | **Not possible** (one laptop) | CI job `readme-cold-run` runs every README command on a fresh checkout on Linux, Windows and macOS once CI is enabled |
+| Explaining every part without notes | Owner's own check | `docs/WALKTHROUGH.md` is the study guide; no claim that a review happened beyond `docs/AI.md` |
+| Soak | Overnight run at `bf066b4`: 5 h 39 min of 9 h, ended by a Windows Update restart (11 harness errors, 3 oracle disagreements not reproduced). A 6-hour run on the frozen commit `aaaa06e` started 20 Dec 20:11 UTC on the owner's laptop | Its result will be added exactly as `tools/soak_evidence.py` reports it |
+| Anonymous GitHub access, Pages, release download | Pending (owner, at go-public) | Status codes and what each page showed will be recorded |
 
 ### Prior author-run manual browser notes (19 Dec, Task 11–12)
 
@@ -78,8 +84,8 @@ Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; th
 
 ## Not run yet (no claim is made)
 
-- **SOAK01 (6 hours overnight):** not run. Only the deterministic smoke soak (`tools/soak.py --smoke`) ran.
+- **Soak:** see the table above (one partial overnight run; a 6-hour run on `aaaa06e` in progress when this was written).
 - **O1 (outside organizer's real schedule):** not run.
 - **Held-out cases (`python -m wrongdoor heldout`):** no independently authored cases were sealed or run in this pass.
-- **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). Scanning a printed sheet with a real phone: not done yet (manual check H6).
+- **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). No printer is available; the QR is decoded from a rendered image, and a real-phone scan from the screen is pending (table above).
 - **GitHub Pages live URL:** static bundle built and verified locally under `/wrong_door/` subpath; not published externally yet.

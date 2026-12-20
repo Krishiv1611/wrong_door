@@ -399,7 +399,7 @@ def build_pages(out_dir: Optional[Path] = None, repo: Optional[Path] = None,
 
 
 def publish_pages(out_dir: Path, repo: Path = ROOT) -> None:
-    """Push _pages/ contents to gh-pages using a temporary git worktree (team-authorized only)."""
+    """Push _pages/ contents to gh-pages using a temporary git worktree (owner-authorized only)."""
     g = git_state(repo)
     if g.commit is None or g.dirty is not False:
         raise SystemExit("Refusing to publish Pages from a dirty git tree.")

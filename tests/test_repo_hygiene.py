@@ -10,6 +10,7 @@ PRIVATE_PREFIXES = ("Wrong Door Plan/", ".superpowers/", ".ruff_cache/", "dist/"
 SECRET = re.compile(r"(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 RIVALS = ("false-friends", "False Friends", "RosterDelta", "dagproof", "competetiors")
 TEAM_SIZE = re.compile(r"team of (four|4|three|3|two|2)|four-person|[0-9]-person team", re.I)
+TEAM_WORDS = re.compile(r"\bteam(s|mate|mates|'s)?\b", re.I)  # a solo project: no team wording anywhere
 
 
 def tracked():
@@ -73,6 +74,19 @@ class RepoHygieneTests(unittest.TestCase):
                 continue
             if TEAM_SIZE.search(path.read_text(encoding="utf-8", errors="replace")):
                 hits.append(f)
+        self.assertEqual(hits, [])
+
+    def test_solo_project_has_no_team_wording(self):
+        files = tracked()
+        if files is None:
+            self.skipTest("not a git checkout")
+        hits = []
+        for f in files:
+            path = ROOT / f
+            if path.suffix in {".md", ".html", ".py", ".js", ".txt"} and path.is_file() \
+                    and path.name != "test_repo_hygiene.py":
+                text = path.read_text(encoding="utf-8", errors="replace")
+                hits += [f"{f}: {m.group(0)}" for m in TEAM_WORDS.finditer(text)]
         self.assertEqual(hits, [])
 
     def test_no_html_injection_sinks_in_static_js(self):
