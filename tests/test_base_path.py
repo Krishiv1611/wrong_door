@@ -11,7 +11,21 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "wrongdoor" / "static"
 HOST = {"Host": "127.0.0.1:8000"}
 ROOT_PATH = re.compile(r"""(?<![\w.(])['"`]/[A-Za-z]|(?<!appUrl)\(['"`]/[A-Za-z]""")  # a quoted root-relative path
-API_CALL = re.compile(r"""\bapi\("[A-Z]+", ['"`]/api/""")  # desk.js api() sends its path through appUrl()
+API_CALL = re.compile(r"""\bapi\(\s*"[A-Z]+"\s*,\s*['"`](/api/)""")  # desk.js api() sends its path through appUrl()
+
+
+def find_bad_paths(name: str, text: str) -> list[str]:
+    """Return lines with root-relative app paths not passed through appUrl() or api()."""
+    allowed_slashes = {m.start(1) for m in API_CALL.finditer(text)}
+    lines = text.splitlines()
+    bad = []
+    for m in ROOT_PATH.finditer(text):
+        slash = m.end() - 2
+        if slash in allowed_slashes:
+            continue
+        line_no = text.count("\n", 0, slash) + 1
+        bad.append(f"{name}:{line_no}: {lines[line_no - 1].strip()}")
+    return bad
 
 
 class BrowserCodeTests(unittest.TestCase):
@@ -19,10 +33,16 @@ class BrowserCodeTests(unittest.TestCase):
         """Every app path in static JS/HTML goes through appUrl() or is relative, so a prefix reaches it."""
         bad = []
         for path in sorted(STATIC.glob("*.js")) + sorted(STATIC.glob("*.html")):
-            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if ROOT_PATH.search(line) and not API_CALL.search(line):
-                    bad.append(f"{path.name}:{n}: {line.strip()}")
+            bad.extend(find_bad_paths(path.name, path.read_text(encoding="utf-8")))
         self.assertEqual(bad, [])
+
+    def test_path_checker_handles_multiline_api_and_flags_bare_fetch(self):
+        ok_sample = 'api(\n  "POST",\n  `/api/events/${id}/sheets`,\n  {},\n);'
+        self.assertEqual(find_bad_paths("ok.js", ok_sample), [])
+        bad_sample = 'api("GET", "/api/ok"); fetch("/api/x");'
+        hits = find_bad_paths("bad.js", bad_sample)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("/api/x", hits[0])
 
 
 class PrefixDispatchTests(unittest.TestCase):
