@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 from tests.oracle import Oracle  # noqa: E402
 from wrongdoor import delivery  # noqa: E402
-from wrongdoor.loadgen import HeadlessDoor  # noqa: E402
+from wrongdoor.loadgen import HeadlessDoor, receipt_verdict  # noqa: E402
 from wrongdoor.model import Room, Schedule, Session  # noqa: E402
 from wrongdoor.store import Store  # noqa: E402
 from wrongdoor.verify import git_state  # noqa: E402
@@ -257,6 +257,8 @@ class SoakRunner:
         self.disagreements_sample = 0
         self.disagreements_list: List[Dict[str, Any]] = []
         self.last_card_meta: Dict[str, Tuple[str, int, int]] = {}
+        self.last_ack_issued_t: Dict[str, float] = {}
+        self.epoch_gen = 0
         self.checkpoint_path: Optional[Path] = None
         self.checkpoint_duration: float = 0.0
         self.first_failure: Optional[str] = None
@@ -279,26 +281,49 @@ class SoakRunner:
             if self.paused_until.get(d, 0) > now:
                 continue
             try:
-                req_start = time.monotonic()
+                t_card_start = time.monotonic()
                 base = f"/api/doors/{self.ev}/{d}"
                 status, card = client._call("GET", f"{base}/card?binding={client.binding}&token={client.token}")
+                t_card_end = time.monotonic()
                 if status != 200:
                     raise RuntimeError(f"card {status}")
                 if card["epoch"] != self.seen_epoch:
                     self.seen_epoch = card["epoch"]
+                    self.epoch_gen += 1
                     self.oracle.on_restart(self.seen_epoch)
-                    print(f"[soak] epoch t={round(time.monotonic() - self.t0, 1)} epoch={self.seen_epoch}", flush=True)
+                    print(f"[soak] epoch t={round(t_card_end - self.t0, 1)} gen={self.epoch_gen} "
+                          f"epoch={self.seen_epoch}", flush=True)
                 self.last_card_meta[d] = (card["epoch"], card["serve_seq"], card["door_rev"])
                 self.oracle.on_issue(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"],
-                                     time.monotonic())
+                                     t_card_end)
                 receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
                 receipt["binding"] = client.binding
-                st, _ = client._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": client.token})
-                if st not in (200, 204):
-                    raise RuntimeError(f"receipt {st}")
-                self.oracle.on_receipt(d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"], True,
-                                       time.monotonic())
-                self.latencies.append(time.monotonic() - req_start)
+                st, rbody = client._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": client.token})
+                t_receipt_end = time.monotonic()
+                verdict = receipt_verdict(st, rbody, card)
+                predicted = self.oracle.on_receipt(
+                    d, client.binding, card["epoch"], card["serve_seq"], card["door_rev"], True, t_receipt_end
+                )
+                observed = verdict == "counted"
+                if predicted != observed:
+                    self.disagreements_sample += 1
+                    rec = {
+                        "kind": "verdict_mismatch", "door": d,
+                        "predicted": predicted, "observed": observed, "verdict": verdict,
+                        "epoch_gen": self.epoch_gen, "epoch": card["epoch"],
+                        "serve_seq": card["serve_seq"], "door_rev": card["door_rev"],
+                        "t_card_start": round(t_card_start - self.t0, 3),
+                        "t_card_end": round(t_card_end - self.t0, 3),
+                        "t_receipt_end": round(t_receipt_end - self.t0, 3),
+                    }
+                    self.disagreements_list.append(rec)
+                    if self.first_failure is None:
+                        self.first_failure = (f"receipt verdict mismatch at {d}: "
+                                              f"predicted={predicted} verdict={verdict}")
+                if not observed:
+                    raise RuntimeError(f"receipt verdict {verdict}")
+                self.last_ack_issued_t[d] = t_card_end
+                self.latencies.append(t_receipt_end - t_card_start)
                 self.doors_seen.add(d)
                 self.doors_polled_sample.add(d)
             except Exception as exc:  # noqa: BLE001 - counted and reported, never hidden
@@ -308,6 +333,7 @@ class SoakRunner:
     def compare_state(self) -> None:
         self.state_reads += 1
         self.sample_state_reads += 1
+        state_start = time.monotonic()
         try:
             status, state = self.server.call("GET", f"/api/events/{self.ev}/state")
         except Exception as exc:  # noqa: BLE001 - counted explicitly
@@ -315,27 +341,40 @@ class SoakRunner:
             self.sample_failed_state += 1
             self._note_error(f"state GET failed: {exc}")
             return
+        state_end = time.monotonic()
         if status != 200:
             self.failed_state_reads += 1
             self.sample_failed_state += 1
             self._note_error(f"state GET returned {status}")
             return
         self.oracle.on_publish({x["door"]: x["update"] for x in state["doors"] if x["door"] in self.doors})
-        check_now = time.monotonic()
         for x in state["doors"]:
             d = x["door"]
             if d in self.doors:
                 self.comparisons += 1
                 self.sample_comparisons += 1
-                expected = self.oracle.state(d, check_now)
+                expected = self.oracle.state(d, state_end)
                 if x["screen"]["kind"] != expected:
                     self.disagreements_sample += 1
                     ep, seq, crev = self.last_card_meta.get(d, (self.seen_epoch, None, x.get("reported_rev")))
+                    issued_t = self.last_ack_issued_t.get(d)
+                    age_lo = (state_start - issued_t) if issued_t is not None else None
+                    age_hi = (state_end - issued_t) if issued_t is not None else None
+                    ambiguous = (
+                        age_lo is not None and age_hi is not None
+                        and any(age_lo <= th <= age_hi for th in (8.0, 10.0, 30.0))
+                    )
                     rec = {
-                        "door": d, "desk": x["screen"]["kind"], "oracle": expected,
-                        "epoch": ep, "serve_seq": seq, "door_rev": crev,
+                        "kind": "state_mismatch", "door": d,
+                        "desk": x["screen"]["kind"], "oracle": expected,
+                        "epoch_gen": self.epoch_gen, "epoch": ep, "serve_seq": seq, "door_rev": crev,
                         "required_rev": x.get("required_rev"), "reported_rev": x.get("reported_rev"),
-                        "event_time": state.get("event_time"), "check_t": round(check_now - self.t0, 3),
+                        "last_ack_age_s": round(age_hi, 3) if age_hi is not None else None,
+                        "state_start": round(state_start - self.t0, 3),
+                        "state_end": round(state_end - self.t0, 3),
+                        "paused": self.paused_until.get(d, 0) > state_end,
+                        "timing_ambiguous": ambiguous,
+                        "event_time": state.get("event_time"), "check_t": round(state_end - self.t0, 3),
                     }
                     self.disagreements_list.append(rec)
                     if self.first_failure is None:

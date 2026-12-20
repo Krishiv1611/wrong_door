@@ -115,15 +115,16 @@ class _Server:
 def _report_one(srv: _Server, ev: str, door: str, pair: Dict[str, str],
                 last_cards: Optional[Dict[str, Dict[str, Any]]] = None,
                 obs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    from wrongdoor.loadgen import receipt_verdict
+
     q = f"binding={pair['binding']}&token={pair['token']}"
     st, card = srv.call("GET", f"/api/doors/{ev}/{door}/card?{q}")
     _require(st == 200, f"card GET {door}: {st} {card}")
     body = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
     body["binding"] = pair["binding"]
     rst, rbody = srv.call("POST", f"/api/doors/{ev}/{door}/receipt", body, headers={"X-Door-Token": pair["token"]})
-    _require(rst in (200, 204), f"receipt POST {door}: {rst} {rbody}")
-    if rst == 200 and isinstance(rbody, dict):
-        _require(rbody.get("verdict") in ("counted", "duplicate"), f"receipt verdict {door}: {rbody}")
+    verdict = receipt_verdict(rst, rbody, card)
+    _require(verdict == "counted", f"receipt verdict {door}: {verdict} {rbody}")
     rec = {"card": card["card"], "event_time": card["event_time"], "door_rev": card["door_rev"]}
     if last_cards is not None:
         last_cards[door] = rec

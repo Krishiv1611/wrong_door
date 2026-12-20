@@ -278,6 +278,73 @@ class SoakValidationTests(unittest.TestCase):
             self.assertIn("down_s=", out)
             self.assertIn("epoch=", out)
 
+    def test_late_receipt_is_not_delivery(self):
+        from unittest.mock import patch
+        from wrongdoor.loadgen import HeadlessDoor
+
+        d = HeadlessDoor("http://127.0.0.1:1", "exercise", "B", "t", "b")
+        card = dict(epoch="e", serve_seq=1, door_rev=3, fingerprint="example")
+        with patch.object(d, "_call", side_effect=[(200, card), (200, {"verdict": "late"})]):
+            with self.assertRaises(RuntimeError):
+                d.poll_cycle()
+        self.assertIsNone(d.last_door_rev)
+
+    def test_receipt_verdict_matrix(self):
+        from unittest.mock import patch
+        from wrongdoor.loadgen import HeadlessDoor, receipt_verdict
+
+        card = dict(epoch="e1", serve_seq=2, door_rev=3, fingerprint="fp")
+        # Accepted only when HTTP 200, matching epoch/door_rev, and verdict == "counted".
+        self.assertEqual(receipt_verdict(200, {"verdict": "counted", "epoch": "e1", "door_rev": 3}, card), "counted")
+        self.assertEqual(
+            receipt_verdict(200, {"verdict": "duplicate", "epoch": "e1", "door_rev": 3}, card), "duplicate"
+        )
+        for status, body in (
+            (204, None),
+            (500, {"verdict": "counted", "epoch": "e1", "door_rev": 3}),
+            (200, "not-a-dict"),
+            (200, {"verdict": "", "epoch": "e1", "door_rev": 3}),
+            (200, {"verdict": "counted", "epoch": "other", "door_rev": 3}),
+            (200, {"verdict": "counted", "epoch": "e1", "door_rev": 2}),
+        ):
+            with self.subTest(status=status, body=body):
+                with self.assertRaises(RuntimeError):
+                    receipt_verdict(status, body, card)
+        # Non-counted valid verdicts must NOT advance last_door_rev on HeadlessDoor.
+        for bad_verdict in ("duplicate", "late", "rejected:epoch"):
+            with self.subTest(verdict=bad_verdict):
+                d = HeadlessDoor("http://127.0.0.1:1", "ex", "B", "t", "b")
+                reply = {"verdict": bad_verdict, "epoch": "e1", "door_rev": 3}
+                with patch.object(d, "_call", side_effect=[(200, card), (200, reply)]):
+                    with self.assertRaises(RuntimeError):
+                        d.poll_cycle()
+                self.assertIsNone(d.last_door_rev)
+
+    def test_soak_records_verdict_prediction_mismatch_without_latency_sample(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self._make_stub_runner(Path(tmp))
+            card = {"card": {}, "epoch": "e1", "serve_seq": 1, "door_rev": 1, "fingerprint": "fp",
+                    "event_time": "2025-02-01T10:20:00+01:00"}
+            late_reply = {"verdict": "late", "epoch": "e1", "door_rev": 1}
+            with patch.object(r.doors["S00"], "_call", side_effect=[(200, card), (200, late_reply)]), \
+                 patch.object(r, "compare_state"):
+                r.poll_round()
+            self.assertEqual(r.latencies, [], "rejected receipt must not contribute a latency sample")
+            self.assertNotIn("S00", r.doors_seen)
+            self.assertEqual(r.disagreements_sample, 1)
+            d = r.disagreements_list[0]
+            self.assertEqual((d["kind"], d["predicted"], d["observed"], d["verdict"]),
+                             ("verdict_mismatch", True, False, "late"))
+            self.assertTrue(any("late" in m for m in r.errors), r.errors)
+
+    def test_sign_js_checks_receipt_verdict_contract(self):
+        js = (ROOT / "wrongdoor" / "static" / "sign.js").read_text(encoding="utf-8")
+        self.assertNotIn('ackState = "counted";\n      } else if', js)
+        self.assertIn("unconfirmed:204", js)
+        self.assertIn("ackBody.epoch !== body.epoch", js)
+
 
 if __name__ == "__main__":
     unittest.main()

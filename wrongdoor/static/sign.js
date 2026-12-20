@@ -118,10 +118,16 @@ async function poll() {
                                door_rev: body.door_rev, fingerprint: body.fingerprint }),
       }, timeoutMs, controller);
       if (ackRes.status === 204) {
-        ackState = "counted";
-      } else if (ackRes.ok) {
-        const ackBody = await ackRes.json().catch(() => ({}));
-        ackState = ackBody.verdict || "unknown";
+        ackState = "unconfirmed:204";
+      } else if (ackRes.status === 200) {
+        const ackBody = await ackRes.json().catch(() => null);
+        if (!ackBody || typeof ackBody.verdict !== "string" || !ackBody.verdict) {
+          ackState = "unconfirmed:json";
+        } else if (ackBody.epoch !== body.epoch || ackBody.door_rev !== body.door_rev) {
+          ackState = "unconfirmed:mismatch";
+        } else {
+          ackState = ackBody.verdict;
+        }
       } else {
         ackState = `failed:${ackRes.status}`;
       }

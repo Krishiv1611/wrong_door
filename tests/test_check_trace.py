@@ -99,6 +99,27 @@ class CheckTraceTests(unittest.TestCase):
         self.assertEqual([e["door"] for e in obs], ["D1", "D2", "D3", "D4"])
         self.assertEqual(sorted(last_cards), ["D1", "D2", "D3", "D4"])
 
+    def test_report_one_rejects_204_and_duplicate(self):
+        card = {"card": {}, "event_time": "2025-02-01T10:20:00+01:00",
+                "epoch": "e1", "serve_seq": 1, "door_rev": 2, "fingerprint": "fp"}
+
+        class _FakeSrv:
+            def __init__(self, reply):
+                self.reply = reply
+
+            def call(self, method, path, body=None, headers=None, operator=False):
+                return (200, card) if method == "GET" else self.reply
+
+        pair = {"binding": "b1", "token": "t1"}
+        for bad in ((204, b""), (200, {"verdict": "duplicate", "epoch": "e1", "door_rev": 2}),
+                    (200, {"verdict": "late", "epoch": "e1", "door_rev": 2}),
+                    (200, {"verdict": "counted", "epoch": "old", "door_rev": 2})):
+            with self.subTest(reply=bad):
+                obs = []
+                with self.assertRaises(RuntimeError):
+                    drillscript._report_one(_FakeSrv(bad), "ev1", "UD2.218A", pair, {}, obs)
+                self.assertEqual(obs, [])
+
 
 if __name__ == "__main__":
     unittest.main()

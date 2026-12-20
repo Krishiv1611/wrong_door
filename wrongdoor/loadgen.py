@@ -4,8 +4,20 @@ from __future__ import annotations
 import http.client
 import json
 import time
-from typing import Optional, Tuple
+from typing import Any, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
+
+
+def receipt_verdict(status: int, body: object, card: Mapping[str, Any]) -> str:
+    """Validate a receipt HTTP reply against the card it acknowledges and return its verdict string."""
+    if status != 200 or not isinstance(body, dict):
+        raise RuntimeError(f"unconfirmed receipt HTTP {status}")
+    if body.get("epoch") != card["epoch"] or body.get("door_rev") != card["door_rev"]:
+        raise RuntimeError("receipt does not identify this update")
+    verdict = body.get("verdict")
+    if not isinstance(verdict, str) or not verdict:
+        raise RuntimeError("missing receipt verdict")
+    return verdict
 
 
 class HeadlessDoor:
@@ -40,10 +52,11 @@ class HeadlessDoor:
             raise RuntimeError(f"{self.door}: card returned {status}")
         receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
         receipt["binding"] = self.binding
-        status, _ = self._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": self.token})
+        status, rbody = self._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": self.token})
         cycle_s = time.perf_counter() - start
-        if status not in (200, 204):
-            raise RuntimeError(f"{self.door}: receipt returned {status}")
+        verdict = receipt_verdict(status, rbody, card)
+        if verdict != "counted":
+            raise RuntimeError(f"{self.door}: receipt verdict {verdict}")
         self.last_door_rev = card["door_rev"]
         return get_s, cycle_s, card["door_rev"]
 
