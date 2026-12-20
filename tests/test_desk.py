@@ -117,7 +117,7 @@ class DeskTests(unittest.TestCase):
         """T1: no button on the desk starts with 'Mark'; desk sheet form reads as a history report."""
         html = (STATIC / "desk.html").read_text(encoding="utf-8")
         buttons = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<button\b[^>]*>(.*?)</button>", html, re.S)]
-        js = (STATIC / "desk.js").read_text(encoding="utf-8")
+        js = "\n".join(p.read_text(encoding="utf-8") for p in sorted(STATIC.glob("desk*.js")))
         buttons += re.findall(r'Btn\.textContent\s*=\s*(?:[^;"\n]*\?\s*)?"([^"]+)"', js)
         self.assertFalse([b for b in buttons if b.lower().startswith("mark")], buttons)
         self.assertIn("Record: sheet taken down", buttons)
