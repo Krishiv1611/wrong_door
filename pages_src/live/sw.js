@@ -319,6 +319,14 @@ async function restartRuntime() {
 }
 
 async function control(rel, url) {
+  if (rel === "__live/compare-rule") {
+    const slug = url.searchParams.get("rule");
+    if (slug !== "old-sheet-current" && slug !== "double-receipt") {
+      return Response.json({ error: "Unknown demo rule." }, { status: 400 });
+    }
+    const { server } = await live();
+    return Response.json(JSON.parse(server.compare_rule(slug)));
+  }
   if (rel === "__live/restart") {
     const { key, storageWarning } = await restartRuntime();
     return Response.json({ key, base: BASE, restarted: true, storageWarning: storageWarning || "" });

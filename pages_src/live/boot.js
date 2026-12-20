@@ -86,6 +86,7 @@ function showReady(key, message, storageWarning = "") {
   $("open-desk").hidden = false;
   $("reset").hidden = false;
   $("retry").hidden = true;
+  $("rule-demo").hidden = false;
   $("choice-box").hidden = true;
   $("reset-confirm-box").hidden = true;
   showFallback(false);
@@ -222,6 +223,22 @@ $("confirm-reset").addEventListener("click", async () => {
     showFallback(true);
   }
 });
+
+const ruleButtons = [...$("rule-demo").querySelectorAll("button")];
+for (const button of ruleButtons) {
+  button.addEventListener("click", async () => {
+    for (const choice of ruleButtons) { choice.disabled = true; }
+    $("rule-result").textContent = "Comparing the two results…";
+    try {
+      const { normal, broken, caught_by: guard } = await ask(`__live/compare-rule?rule=${button.dataset.rule}`);
+      $("rule-result").textContent = `Normal rule: ${normal}. Broken rule: ${broken}. Check: ${guard}.`;
+    } catch {
+      $("rule-result").textContent = "The comparison could not run. Try again.";
+    } finally {
+      for (const choice of ruleButtons) { choice.disabled = false; }
+    }
+  });
+}
 
 showInstantTicket().catch(() => {}); // The live route remains available if the preview is missing.
 runStart();

@@ -13,7 +13,7 @@ from pathlib import Path
 try:
     from playwright.sync_api import expect, sync_playwright
 except ImportError:  # pragma: no cover - optional dev dependency
-    sync_playwright = None
+    expect = sync_playwright = None
 
 SITE = os.environ.get("WRONGDOOR_LIVE_SITE", "")
 B = "UD2.218A"

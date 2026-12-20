@@ -30,6 +30,13 @@
     <button type="button" id="reset" hidden>Reset the demo</button>
     <button type="button" id="retry" hidden>Retry startup</button>
   </p>
+  <details id="rule-demo" hidden>
+    <summary>Break a rule</summary>
+    <p>Compare the normal result with a deliberately broken rule in a separate practice incident.</p>
+    <button type="button" data-rule="old-sheet-current">Count yesterday's sheet as current</button>
+    <button type="button" data-rule="double-receipt">Count a receipt twice</button>
+    <p id="rule-result" role="status"></p>
+  </details>
   <div id="choice-box" class="live-fallback prominent" hidden>
     <button type="button" id="continue-work" class="live-button">Continue my exercise</button>
     <button type="button" id="replace-work">Replace with example</button>

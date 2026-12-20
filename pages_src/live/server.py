@@ -162,3 +162,10 @@ def snapshot() -> bytes:
         return con.serialize()
     finally:
         con.close()
+
+
+def compare_rule(slug: str) -> str:
+    """Run the same delivery rule twice in disposable stores and restore the normal rule."""
+    from tools.demo_rules import compare
+
+    return json.dumps(compare(slug))

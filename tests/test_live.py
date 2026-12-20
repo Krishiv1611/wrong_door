@@ -221,6 +221,30 @@ class LivePagesBuildTests(unittest.TestCase):
 class LiveGlueTests(unittest.TestCase):
     """server.py runs in Pyodide, but it is plain Python: check it here against the real App."""
 
+    def test_rule_comparison_keeps_the_store_and_restores_the_rule(self):
+        import importlib.util
+        import json
+        from wrongdoor import delivery
+
+        spec = importlib.util.spec_from_file_location("wd_rule_demo_server", ROOT / "pages_src" / "live" / "server.py")
+        glue = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(glue)
+        with tempfile.TemporaryDirectory() as tmp:
+            glue.DB = Path(tmp) / "wrongdoor.db"
+            glue.start(None, "/wrong_door/live")
+            try:
+                before = glue.snapshot()
+                receipt_rule, paper_rule = delivery._verdict, delivery._paper
+                first = json.loads(glue.compare_rule("old-sheet-current"))
+                second = json.loads(glue.compare_rule("double-receipt"))
+                self.assertEqual((first["normal"], first["broken"]), ("Open", "Closed"))
+                self.assertEqual((second["normal"], second["broken"]), ("duplicate", "counted"))
+                self.assertEqual(glue.snapshot(), before)
+                self.assertIs(delivery._verdict, receipt_rule)
+                self.assertIs(delivery._paper, paper_rule)
+            finally:
+                glue._app.store.close()
+
     def test_glue_answers_like_the_app(self):
         import importlib.util
         import json

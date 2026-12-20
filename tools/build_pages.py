@@ -172,7 +172,7 @@ if (m) {
 </script></body></html>
 """
 LIVE_FILES = ("index.html", "sw.js", "boot.js", "live.css", "server.py")
-LIVE_TOOLS = ("audit_db.py", "check_plan.py", "check_trace.py")  # zero-import tools some desk actions load
+LIVE_TOOLS = ("audit_db.py", "check_plan.py", "check_trace.py", "demo_rules.py", "sabotage_catalogue.py")
 MOMENTS = ("start", "after-publish", "old-sheet-up", "closed")
 
 
