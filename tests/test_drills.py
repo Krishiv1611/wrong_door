@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -63,7 +64,8 @@ class Server:
             args += ["--port", "0"]
         self._err = open(self.stderr_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=self._err,
-                                     text=True, encoding="utf-8")
+                                     text=True, encoding="utf-8",
+                                     start_new_session=supervised and sys.platform != "win32")
         line = self.proc.stdout.readline()
         m = re.search(r"http://127\.0\.0\.1:(\d+)" + re.escape(self.base) + r"/desk#k=(\S+)", line)
         if not m:
@@ -119,6 +121,8 @@ class Server:
         if self.proc.poll() is None:
             if self.supervised and sys.platform == "win32":
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True, timeout=10)
+            elif self.supervised:
+                os.killpg(self.proc.pid, signal.SIGTERM)
             else:
                 self.proc.kill()
             self.proc.wait(timeout=10)

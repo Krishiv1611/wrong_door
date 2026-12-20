@@ -31,7 +31,7 @@ from wrongdoor.httpbase import (
 from wrongdoor.routes_attendee import _door_page, _find, _history_ticket_json, _history_ticket_page, _print_sheet, _talk
 from wrongdoor.routes_desk import (
     _check_plan, _clock, _events, _go_live, _hold, _import,
-    _preview, _publish, _reimport, _release, _restart, _rooms_route, _settings_route,
+    _preview, _publish, _reimport, _release, _restart, _restart_info, _rooms_route, _settings_route,
     _audit_copy, _setup_route, _state, _tamper_demo,
 )
 from wrongdoor.routes_public import (
@@ -100,6 +100,7 @@ ROUTES: List[Route] = [
     Route("POST", "/api/events/{event}/tamper-demo", _tamper_demo, "operator", False),
     Route("POST", "/api/events/{event}/audit", _audit_copy, "operator", False),
     Route("POST", "/api/restart", _restart, "operator", False),
+    Route("GET", "/api/restart", _restart_info, "operator", False),
     Route("POST", "/api/events/{event}/check-plan", _check_plan, "operator", False),
     Route("POST", "/api/events/{event}/release", _release, "operator", False),
     Route("POST", "/api/events/{event}/wall", _wall, "operator", False),

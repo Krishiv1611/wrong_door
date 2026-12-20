@@ -47,6 +47,7 @@ class _Run:
         self.sheets: List[Dict[str, Any]] = []        # {sheet_id, code, door, posted, removed}
         self.kills = 0
         self.recoveries: List[Dict[str, float]] = []
+        self.reported_since_restart: set[str] = set()
         self.violations: List[str] = []
         self.dead_epoch_counts: List[str] = []
         self.unsent: Dict[str, Dict[str, Any]] = {}  # door -> a card fetched but not yet reported
@@ -80,6 +81,7 @@ class _Run:
             self.srv = drillscript._Server(self.data, port=self.port)
             healthy = time.monotonic()
         self.recoveries.append({"to_health_s": healthy - killed_at, "killed_at": killed_at})
+        self.reported_since_restart.clear()
         self.check_restart_forgets_reports()
         return True
 
@@ -179,6 +181,10 @@ class _Run:
             path, hdr = f"/api/doors/{self.ev}/{door}/receipt", {"X-Door-Token": pair["token"]}
             st, body = self.call("POST", path, receipt, headers=hdr)
             counted = receipt_verdict(st, body, card) == "counted"
+            if counted and self.recoveries:
+                self.reported_since_restart.add(door)
+                if len(self.reported_since_restart) == len(self.doors):
+                    self.record_recovery_time("to_all_reports_s")
             # Misbehaving signs, as real ones do. Each must never count as a fresh report.
             if counted and self.rng.random() < 0.3:
                 self.probe("the same receipt sent twice", path, dict(receipt), hdr)
@@ -212,6 +218,10 @@ class _Run:
 
     def check_rule(self, st: Dict[str, Any]) -> None:
         self.samples += 1
+        expected = (all(not d["affected"] or d["covered"] for d in st["doors"])
+                    and not any(d["paper"]["stale"] for d in st["doors"]))
+        if st["closed"] == expected:
+            self.record_recovery_time("to_matching_verdict_s")
         if st["closed"]:
             for d in st["doors"]:
                 if d["affected"] and not d["covered"]:
@@ -223,10 +233,16 @@ class _Run:
         if naive.get("naive_closed") and not st["closed"]:
             self.naive_early += 1
 
+    def record_recovery_time(self, name: str) -> None:
+        if self.recoveries:
+            recovery = self.recoveries[-1]
+            recovery.setdefault(name, time.monotonic() - recovery["killed_at"])
+
     def check_restart_forgets_reports(self) -> None:
         st = self.state()
         if st is None:
             return
+        self.check_rule(st)
         for d in st["doors"]:
             if d["affected"] and d["screen"]["kind"] == "current":
                 self.dead_epoch_counts.append(f"{d['door']} still counted current right after a restart")
@@ -281,12 +297,15 @@ class _Run:
         return st
 
 
-def _recovery_line(recs: List[Dict[str, float]]) -> str:
+def _recovery_line(recs: List[Dict[str, float]], key: str, label: str) -> str:
     if not recs:
         return "no restarts"
-    secs = [r["to_health_s"] for r in recs]
+    secs = [r[key] for r in recs if key in r]
+    if not secs:
+        return f"{label}: no observations (0/{len(recs)} restarts)"
     med = statistics.median(secs)
-    return f"kill to healthy again: min {min(secs):.2f} s, median {med:.2f} s, max {max(secs):.2f} s"
+    return (f"{label}: min {min(secs):.2f} s, median {med:.2f} s, max {max(secs):.2f} s "
+            f"({len(secs)}/{len(recs)} restarts observed)")
 
 
 def run(seed: int, duration_s: float, out: TextIO = sys.stdout) -> int:
@@ -339,7 +358,9 @@ def run(seed: int, duration_s: float, out: TextIO = sys.stdout) -> int:
         ("independent auditor passes on the final database", code == 0,
          (report[-1] if report else "no report") if code is not None else report[0]),
     ]
-    print(f"  kills: {r.kills}; {_recovery_line(r.recoveries)}", file=out)
+    print(f"  kills: {r.kills}; {_recovery_line(r.recoveries, 'to_health_s', 'kill to healthy again')}", file=out)
+    print(f"  {_recovery_line(r.recoveries, 'to_all_reports_s', 'kill to all doors reported')}", file=out)
+    print(f"  {_recovery_line(r.recoveries, 'to_matching_verdict_s', 'kill to matching verdict')}", file=out)
     print(f"  publishes accepted: {len(r.accepted)}, refused or superseded: {r.refusals}; sheets issued: "
           f"{len(r.sheets)}", file=out)
     print(f"  naive status board closed too early: {r.naive_early} of {r.samples} readings (Wrong Door: 0)", file=out)

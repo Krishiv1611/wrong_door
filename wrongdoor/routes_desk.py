@@ -3,6 +3,7 @@ rooms and settings, go-live, the replay clock, and the desk's state.
 """
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -115,6 +116,13 @@ def _check_plan(app: "App", req: Request) -> Response:
                                "optimal_moves": v.optimal_moves, "explanation": list(v.explanation),
                                "optimal": [{"guid": m.guid, "from_room": m.from_room, "to_room": m.to_room}
                                            for m in v.optimal]})
+
+
+def _restart_info(app: "App", req: Request) -> Response:
+    """Return the supervised server's process ID (loopback operator only)."""
+    if app.on_restart is None:
+        raise HTTPError(409, "Restart needs the supervisor: start with python -m wrongdoor --supervised.")
+    return json_response(200, {"pid": os.getpid()})
 
 
 def _restart(app: "App", req: Request) -> Response:

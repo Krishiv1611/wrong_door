@@ -49,6 +49,7 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |
 | `GET` | `/api/policy` | public | yes | Timing rules shared by the server and every sign client |
+| `GET` | `/api/restart` | operator | no | Return the supervised server's process ID (loopback operator only) |
 | `POST` | `/api/restart` | operator | no | Request a real server process restart (loopback operator only) |
 | `POST` | `/api/vol/{event}/screen` | volunteer | yes | A volunteer reports a screen switched off |
 | `POST` | `/api/vol/{event}/screen-covered` | volunteer | yes | A volunteer reports a screen physically covered (persists until operator confirms restoration) |

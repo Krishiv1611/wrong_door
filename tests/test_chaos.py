@@ -2,6 +2,7 @@
 import io
 import subprocess
 import sys
+import tempfile
 import unittest
 from http.client import IncompleteRead
 from pathlib import Path
@@ -37,6 +38,35 @@ class ChaosTests(unittest.TestCase):
         for line in ("saved exactly once", "closed only when the rule held", "never counted",
                      "a restart forgets every screen report", "closed at the end", "independent auditor passes"):
             self.assertIn(line, text)
+
+    def test_chaos_reports_recovery_times(self):
+        out = io.StringIO()
+        self.assertEqual(chaos.run(7, 12, out), 0, out.getvalue())
+        for interval in ("kill to healthy again", "kill to all doors reported", "kill to matching verdict"):
+            self.assertRegex(out.getvalue(), rf"{interval}: min \d+\.\d\d s, median .*max")
+
+    def test_restart_command_changes_pid_keeps_head(self):
+        from tests.test_drills import Server, event_id, preview_r01
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            data = Path(tmp)
+            server = Server(data, supervised=True)
+            try:
+                event = event_id(server)
+                path = f"/api/events/{event}"
+                preview = preview_r01(server, event)
+                _, publish = server.call("POST", path + "/publish",
+                                         {"preview_id": preview, "idem_key": "restart-cli"}, operator=True)
+                self.assertEqual(publish["revision"], 2)
+                done = subprocess.run(
+                    [sys.executable, "-m", "wrongdoor", "restart", "--data-dir", str(data)],
+                    cwd=ROOT, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertRegex(done.stdout, r"PID (\d+) -> (?!\1\b)\d+")
+                self.assertEqual(server.call("GET", path + "/state", operator=True)[1]["head"], 2)
+            finally:
+                server.stop()
 
     def test_chaos_rejects_bad_args(self):
         self.assertEqual(chaos.run(7, 0, io.StringIO()), 2)

@@ -23,10 +23,11 @@ def check_python(version_info: tuple[int, int]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wrongdoor", description="Wrong Door change desk")
-    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill", "heldout", "judge", "chaos"],
+    parser.add_argument("command", nargs="?",
+                        choices=["serve", "verify", "drill", "heldout", "judge", "chaos", "restart"],
                         default="serve",
                         help="serve the desk (default), run the verify scorecard, run the E17 drill, "
-                             "run the sealed held-out cases in ./heldout, run the judge checks, or a chaos run")
+                             "run the held-out cases, run the judge or chaos checks, or restart the local server")
     parser.add_argument("--version", action="version", version=f"wrongdoor {__version__}")
     parser.add_argument("--full", action="store_true", help="verify: also run the slow sections")
     parser.add_argument("--record", action="store_true", help="verify: write stamped evidence (clean tree only)")
@@ -101,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
         return _judge(args.unsafe)
     if args.command == "chaos":
         return _chaos(args.seed, args.duration, args.unsafe)
+    if args.command == "restart":
+        from wrongdoor.restart import restart
+
+        return restart(Path(args.data_dir or "wrongdoor-data"), args.port, args.base_path)
     if args.command == "heldout":
         from wrongdoor import heldout
 
