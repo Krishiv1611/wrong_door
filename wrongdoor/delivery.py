@@ -386,12 +386,16 @@ def confirm_screen_off(store: Store, event_id: str, door: str, actor: str) -> No
             "event_id": event_id, "door": door, "state": "off", "actor": actor, "at": utc_now()})
 
 
-def confirm_screen_covered(store: Store, event_id: str, door: str, actor: str) -> str:
+def confirm_screen_covered(store: Store, event_id: str, door: str, actor: str,
+                           expected_seq: Optional[int] = None) -> str:
     """A person says this door's screen is physically covered. Persists across polling, restarts and rebinds."""
     with store.transaction() as conn:
         last = conn.execute(
-            "SELECT state FROM screen_states WHERE event_id=? AND door=? AND state IN ('covered', 'restored') "
-            "ORDER BY chain_seq DESC LIMIT 1", (event_id, door)).fetchone()
+            "SELECT state, chain_seq FROM screen_states WHERE event_id=? AND door=? "
+            "AND state IN ('covered', 'restored') ORDER BY chain_seq DESC LIMIT 1", (event_id, door)).fetchone()
+        cur_seq = int(last["chain_seq"]) if last is not None else 0
+        if expected_seq is not None and expected_seq != cur_seq:
+            return "rejected:stale_screen"
         if last is not None and last["state"] == "covered":
             return "duplicate"
         store.chain_append(conn, event_id, "screen_states", {

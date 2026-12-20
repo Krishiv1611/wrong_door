@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Callable, TYPE_CHECKING
 
-from wrongdoor import __version__, delivery, drill, rules, views
+from wrongdoor import __version__, delivery, drill, rules, sheets, views
 from wrongdoor.httpbase import (
     CONTENT_TYPES, HTTPError, Request, Response, STATIC_DIR, _parse_expected_version, _require_door,
     _require_volunteer, _sheet_result, json_response,
@@ -84,11 +84,12 @@ def _vol_tasks(app: "App", req: Request) -> Response:
     with app.store.snapshot() as conn:
         incident = delivery.incident_state(app.store, ev, time.monotonic(), conn=conn)
         versions = delivery.sheet_versions(app.store, ev, conn=conn)
+        cover_seqs = sheets.screen_cover_seqs(app.store, ev, conn=conn)
     doors = [{"door": d, "paper": {"posted": list(s.paper.posted_sheets), "stale": list(s.paper.stale_sheets)},
               "screen_needs_cover": s.affected and not s.covered and not s.display}
              for d, s in sorted(incident.doors.items())]
     return json_response(200, {"tasks": list(incident.actions), "doors": doors, "closed": incident.closed,
-                               "sheet_versions": versions})
+                               "sheet_versions": versions, "screen_seqs": cover_seqs})
 
 
 def _record_drill_sheet(app: "App", ev: str, sheet_id: str, action: str, verdict: str) -> None:
@@ -150,7 +151,12 @@ def _vol_screen_covered(app: "App", req: Request) -> Response:
     door = str(body.get("door") or "")
     if door not in app.store.head(ev).snapshot.rooms:
         raise HTTPError(400, f"Unknown room {door!r}.")
-    verdict = delivery.confirm_screen_covered(app.store, ev, door, str(body.get("actor") or "volunteer")[:80])
+    exp_seq = _parse_expected_version(body.get("expected_seq"))
+    verdict = delivery.confirm_screen_covered(app.store, ev, door, str(body.get("actor") or "volunteer")[:80],
+                                              expected_seq=exp_seq)
+    if verdict == "rejected:stale_screen":
+        return json_response(409, {"ok": False, "verdict": verdict,
+                                   "error": "This screen changed since you loaded tasks. Check the screen again."})
     return json_response(200, {"ok": True, "verdict": verdict})
 
 

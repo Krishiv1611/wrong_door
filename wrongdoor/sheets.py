@@ -56,3 +56,17 @@ def sheet_history(store: Store, event_id: str, sheet_id: str) -> List[Dict[str, 
             label += " · marked at the desk without the code"
         out.append({"label": label, "actor": r["actor"], "at": r["at"], "reason": r["desk_reason"]})
     return out
+
+
+def screen_cover_seqs(store: Store, event_id: str, conn: Optional[Any] = None) -> Dict[str, int]:
+    """Latest cover/restore chain_seq per door (0 when none) for optimistic concurrency."""
+    def query(c: Any) -> Dict[str, int]:
+        rows = c.execute(
+            "SELECT door, MAX(chain_seq) AS seq FROM screen_states"
+            " WHERE event_id=? AND state IN ('covered', 'restored') GROUP BY door",
+            (event_id,)).fetchall()
+        return {r["door"]: int(r["seq"]) for r in rows}
+    if conn is not None:
+        return query(conn)
+    with store.read() as c:
+        return query(c)

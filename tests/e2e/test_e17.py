@@ -1008,18 +1008,66 @@ class BrowserE17(unittest.TestCase):
         page.locator("#event-switch").select_option(index=1)
         expect(page.locator("#desk-sheet-reason")).to_have_value("", timeout=10000)
 
-    def test_volunteer_invalid_json_not_recorded(self):
-        srv = self.start()
-        ev = srv.call("GET", "/api/events", operator=True)[1]["events"][0]["id"]
-        st, link = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)
-        self.assertEqual(st, 200)
+    def test_volunteer_draft_cannot_follow_a_repost(self):
+        import io
+        from wrongdoor.drillscript import _Drill, _Server
+        srv = _Server(self.data, port=0)
+        self.servers.append(srv)
+        drill = _Drill(srv, io.StringIO())
+        drill.steps_1_to_4()
+        drill.steps_5_and_6()
+        sheet = drill.sheet["sheet_id"]
+        path = f"/api/vol/{drill.ev}/tasks"
+
+        def version():
+            st, data = srv.call("GET", path, headers=drill.vol)
+            self.assertEqual(st, 200)
+            return data["sheet_versions"][sheet]
+
         page = self.page
-        page.goto(f"http://127.0.0.1:{srv.port}{link['url']}")
-        page.route(f"**/api/vol/{ev}/sheet",
-                   lambda r: r.fulfill(status=200, content_type="application/json", body="{oops"))
+        sent = []
+        page.on("request", lambda req: sent.append(req.post_data_json.get("expected_version"))
+                if req.method == "POST" and req.url.endswith("/sheet") else None)
+        with page.expect_response(lambda r: r.url.endswith(path)) as first:
+            page.goto(f"http://127.0.0.1:{srv.port}/volunteer#event={drill.ev}&token={drill.vol['X-Volunteer-Token']}")
+        self.assertEqual(first.value.json()["sheet_versions"][sheet], 1)
+        page.locator("#actor").fill("Review")
+        page.locator("#sheet-id").fill(f"  {sheet.lower()}  ")
+        page.locator("#code").fill(drill.code)
+        expect(page.locator("#sheet-context")).to_contain_text("v1", timeout=10000)
+        for action in ("removed", "posted"):
+            st, data = drill.volunteer(action, "second-" + action)
+            self.assertEqual((st, data["verdict"]), (200, "recorded"))
+        self.assertEqual(version(), 3)
+        expect(page.locator("#sheet-result")).to_contain_text("posted again", timeout=10000)
+        expect(page.locator('button[value="removed"]')).to_be_disabled()
+        self.assertEqual(sent, [])
+        self.assertEqual(version(), 3)
+        # Re-check explicitly, then remove version 3 cleanly -> single version 4.
+        page.locator("#sheet-recheck").click()
+        expect(page.locator("#sheet-context")).to_contain_text("v3", timeout=10000)
+        page.locator("#code").fill(drill.code)
+        page.locator('button[value="removed"]').click()
+        expect(page.locator("#sheet-result")).to_contain_text("Recorded. Thank you.", timeout=10000)
+        self.assertEqual(sent, [3])
+        self.assertEqual(version(), 4)
+
+    def test_volunteer_invalid_json_not_recorded(self):
+        import io
+        from wrongdoor.drillscript import _Drill, _Server
+        srv = _Server(self.data, port=0)
+        self.servers.append(srv)
+        drill = _Drill(srv, io.StringIO())
+        drill.steps_1_to_4()
+        drill.steps_5_and_6()
+        page = self.page
+        page.goto(f"http://127.0.0.1:{srv.port}/volunteer#event={drill.ev}&token={drill.vol['X-Volunteer-Token']}")
         page.locator("#actor").fill("Sam")
-        page.locator("#sheet-id").fill("S-UD2.218A-2-01")
-        page.locator("#code").fill("ABCD")
+        page.locator("#sheet-id").fill(drill.sheet["sheet_id"])
+        page.locator("#code").fill(drill.code)
+        expect(page.locator("#sheet-context")).to_contain_text("v1", timeout=10000)
+        page.route(f"**/api/vol/{drill.ev}/sheet",
+                   lambda r: r.fulfill(status=200, content_type="application/json", body="{oops"))
         page.get_by_role("button", name="I took it down").click()
         expect(page.locator("#sheet-result")).to_contain_text("unexpected response", timeout=10000)
         expect(page.locator("#sheet-result")).not_to_contain_text("Recorded")

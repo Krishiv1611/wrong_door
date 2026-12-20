@@ -651,3 +651,17 @@ class SheetObservationVersionTests(unittest.TestCase):
             delivery.record_sheet_event(self.store, self.event, self.sheet.sheet_id, "removed", "A", "k1",
                                         self.sheet.check_code, expected_version=1),
             "rejected:idem_conflict")
+
+    def test_screen_cover_stale_seq_rejected(self):
+        from wrongdoor import sheets
+        self.assertEqual(sheets.screen_cover_seqs(self.store, self.event), {})
+        self.assertEqual(delivery.confirm_screen_covered(self.store, self.event, B, "A", expected_seq=0), "recorded")
+        seq1 = sheets.screen_cover_seqs(self.store, self.event)[B]
+        self.assertEqual(delivery.confirm_screen_restored(self.store, self.event, B, "desk"), "recorded")
+        seq2 = sheets.screen_cover_seqs(self.store, self.event)[B]
+        self.assertGreater(seq2, seq1)
+        self.assertEqual(
+            delivery.confirm_screen_covered(self.store, self.event, B, "stale-vol", expected_seq=0),
+            "rejected:stale_screen")
+        self.assertEqual(delivery.confirm_screen_covered(self.store, self.event, B, "fresh-vol", expected_seq=seq2),
+                         "recorded")
