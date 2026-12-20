@@ -12,6 +12,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @unittest.skipUnless(os.environ.get("WRONGDOOR_FULL") == "1", "optional: the soak smoke runs with WRONGDOOR_FULL=1")
 class SoakSmoke(unittest.TestCase):
+    def test_rss_is_measured_here(self):
+        """Q8: server memory is measured on this OS (Linux, Windows or macOS), not left null."""
+        import os
+        from tools.soak import rss_mb
+        value = rss_mb(os.getpid())
+        self.assertIsNotNone(value)
+        self.assertGreater(value, 1.0)
+
+    def test_memory_trend_is_a_number_not_a_verdict(self):
+        from tools.soak_evidence import memory_trend
+        samples = [{"t": 60.0 * i, "rss_mb": 30.0 + i * 0.5} for i in range(10)]
+        trend = memory_trend(samples)
+        self.assertEqual((trend["first_mb"], trend["last_mb"], trend["max_mb"]), (30.0, 34.5, 34.5))
+        self.assertAlmostEqual(trend["slope_mb_per_hour"], 30.0, places=1)
+        self.assertIsNone(memory_trend([{"t": 1, "rss_mb": None}]))
+
     def test_soak_smoke(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "evidence"

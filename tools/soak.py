@@ -202,11 +202,44 @@ def write_report(path: Path, report: Dict[str, Any]) -> None:
 
 
 def rss_mb(pid: int) -> Optional[float]:
-    status = Path(f"/proc/{pid}/status")
-    if not status.exists():
+    """Resident memory of a process in MB on Linux (/proc), Windows (GetProcessMemoryInfo) and macOS (ps)."""
+    try:
+        if sys.platform.startswith("linux"):
+            for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+            return None
+        if sys.platform == "win32":
+            return _rss_windows(pid)
+        out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+        return round(int(out.stdout.strip()) / 1024, 1) if out.stdout.strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
-    m = re.search(r"VmRSS:\s+(\d+) kB", status.read_text())
-    return round(int(m.group(1)) / 1024, 1) if m else None
+
+
+def _rss_windows(pid: int) -> Optional[float]:
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000 | 0x0010, False, pid)  # QUERY_LIMITED_INFORMATION | VM_READ
+    if not handle:
+        return None
+    try:
+        counters = Counters()
+        counters.cb = ctypes.sizeof(Counters)
+        ok = kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+        return round(counters.WorkingSetSize / (1024 * 1024), 1) if ok else None
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 class SoakRunner:
@@ -520,7 +553,7 @@ class SoakRunner:
             "missed_samples": self.missed_samples, "first_failure": self.first_failure,
             "runner_error": redact(runner_error) if runner_error else None,
             "actors": self.actors,
-            "rss_note": "rss_mb is read from /proc on Linux; it is null on other systems",
+            "rss_note": "rss_mb is the server's resident memory (Linux /proc, Windows working set, macOS ps)",
             "simulated": "scripted operator and volunteer, simulated doors, one machine, serial polling",
         }
 

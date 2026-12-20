@@ -86,6 +86,21 @@ def _collect_issues(data: Dict[str, Any], summary: Dict[str, Any]) -> List[str]:
     return issues
 
 
+def memory_trend(samples: List[Dict[str, Any]]) -> Optional[Dict[str, float]]:
+    """First, last and peak server memory (MB) and the least-squares slope in MB per hour; None if unmeasured."""
+    pts = [(float(s["t"]), float(s["rss_mb"])) for s in samples
+           if isinstance(s.get("rss_mb"), (int, float)) and isinstance(s.get("t"), (int, float))]
+    if len(pts) < 2:
+        return None
+    n = len(pts)
+    mt = sum(t for t, _ in pts) / n
+    mr = sum(r for _, r in pts) / n
+    var = sum((t - mt) ** 2 for t, _ in pts)
+    slope = (sum((t - mt) * (r - mr) for t, r in pts) / var * 3600.0) if var else 0.0
+    return {"first_mb": pts[0][1], "last_mb": pts[-1][1], "max_mb": max(r for _, r in pts),
+            "slope_mb_per_hour": round(slope, 2), "points": n}
+
+
 def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str, Any]:
     """Compute summary metrics without altering any field of the source soak JSON."""
     samples = list(data.get("samples") or [])
@@ -135,6 +150,7 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
         "comparisons": comparisons,
         "p50_ms": _metric_stats(samples, "p50_ms"),
         "p95_ms": _metric_stats(samples, "p95_ms"),
+        "memory": memory_trend(samples),
         "db_mb": db_mb,
     }
     if log_path is not None:
@@ -145,6 +161,14 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
     summary["issues"] = issues
     summary["passed"] = (summary["complete"] is True) and (data.get("passed") is not False) and (not issues)
     return summary
+
+
+def _fmt_memory(mem: Optional[Dict[str, float]]) -> str:
+    if not mem:
+        return "- Server memory: not measured in this run"
+    return (f"- Server memory: {mem['first_mb']} MB at the start, {mem['last_mb']} MB at the end, "
+            f"peak {mem['max_mb']} MB; trend {mem['slope_mb_per_hour']:+} MB per hour over {mem['points']} "
+            "samples (a trend, not a leak verdict)")
 
 
 def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str) -> str:
@@ -186,6 +210,7 @@ def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str
     )
     lines.append(
         f"- Per-sample percentiles (not global): p50 {_fmt_ms(summary['p50_ms'])}; p95 {_fmt_ms(summary['p95_ms'])}"
+        + "\n" + _fmt_memory(summary.get("memory"))
     )
     lines.append(f"- Database size: {db_txt}")
     if "log_lines" in summary:
