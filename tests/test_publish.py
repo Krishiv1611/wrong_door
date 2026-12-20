@@ -347,6 +347,106 @@ class PublishHttpTests(unittest.TestCase):
         _, state = self.live.json("GET", f"/api/events/{self.event}/state", headers=hdr)
         self.assertEqual(state["mode"], "sandbox")
 
+    def test_alternate_venue_full_unseeded_journey(self):
+        import http.client
+        import json
+        import tempfile
+        from pathlib import Path
+        from urllib.parse import quote
+        from tests.test_formats import multipart
+        from wrongdoor.drillscript import _Server
+
+        rooms_csv = b"room,seats,screen\nHALL-A,120,yes\nANNEX-2,120,yes\n"
+        talks_csv = (
+            "id,date,start,end,room,title,demand,track,utc_offset\n"
+            "t-01:alpha,2026-05-01,10:00,10:30,HALL-A,Opening: Signals & Noise,80,Core,+02:00\n"
+            "t-02:beta,2026-05-01,11:00,11:30,ANNEX-2,Opening: Signals (Part 2),60,Core,+02:00\n"
+        ).encode("utf-8")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            data_dir = Path(tmp) / "data"
+            srv = _Server(data_dir, port=0)
+            try:
+                raw_body, ctype = multipart({
+                    "schedule": ("talks.csv", talks_csv),
+                    "rooms": ("rooms.csv", rooms_csv),
+                    "name": (None, b"City Meet"),
+                    "utc_offset": (None, b"+02:00"),
+                })
+                con = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+                try:
+                    con.request("POST", "/api/events/import", raw_body, {
+                        "Host": f"127.0.0.1:{srv.port}", "Origin": f"http://127.0.0.1:{srv.port}",
+                        "X-Operator-Key": srv.key, "Content-Type": ctype,
+                    })
+                    resp = con.getresponse()
+                    st, imp = resp.status, json.loads(resp.read())
+                finally:
+                    con.close()
+                self.assertEqual(st, 200, imp)
+                ev = imp["event_id"]
+                _, st0 = srv.call("GET", f"/api/events/{ev}/state", operator=True)
+                self.assertEqual(st0["mode"], "rehearsal")
+                # Two competing previews at head 1 -> A wins, B conflicts (409).
+                cl_a = {"closures": [{"room": "HALL-A", "start": "2026-05-01T10:00:00+02:00",
+                                      "end": "2026-05-01T10:30:00+02:00"}], "demands": {}}
+                cl_b = {"closures": [{"room": "HALL-A", "start": "2026-05-01T10:00:00+02:00",
+                                      "end": "2026-05-01T10:45:00+02:00"}], "demands": {}}
+                spa, pa = srv.call("POST", f"/api/events/{ev}/preview", cl_a, operator=True)
+                spb, pb = srv.call("POST", f"/api/events/{ev}/preview", cl_b, operator=True)
+                self.assertEqual(spa, 200, pa)
+                self.assertEqual(spb, 200, pb)
+                self.assertEqual(srv.call("POST", f"/api/events/{ev}/publish",
+                                          {"preview_id": pa["id"], "idem_key": "pub-a"}, operator=True)[0], 200)
+                self.assertEqual(srv.call("POST", f"/api/events/{ev}/publish",
+                                          {"preview_id": pb["id"], "idem_key": "pub-b"}, operator=True)[0], 409)
+                # Print sheet for rev 2, then publish rev 3 (reopen HALL-A, close ANNEX-2).
+                _, sh = srv.call("POST", f"/api/events/{ev}/sheets", {"door": "HALL-A"}, operator=True)
+                _, pg = srv.call("GET", sh["url"], operator=True)
+                code = pg.decode("utf-8").split('class="sheet-code">')[1].split("<")[0]
+                _, vlink = srv.call("POST", f"/api/events/{ev}/volunteer-link", {}, operator=True)
+                vol = {"X-Volunteer-Token": vlink["url"].split("token=")[1]}
+                _, p3 = srv.call("POST", f"/api/events/{ev}/preview", {
+                    "closures": [{"room": "ANNEX-2", "start": "2026-05-01T10:00:00+02:00",
+                                  "end": "2026-05-01T10:30:00+02:00"}], "reopen": ["HALL-A"],
+                }, operator=True)
+                self.assertEqual(srv.call("POST", f"/api/events/{ev}/publish",
+                                          {"preview_id": p3["id"], "idem_key": "pub-3"}, operator=True)[0], 200)
+                # Bind HALL-A, receive receipt, post & remove stale sheet with check code.
+                _, pair_code = srv.call("POST", f"/api/events/{ev}/pairing-code",
+                                        {"role": "door", "door": "HALL-A"}, operator=True)
+                _, paired = srv.call("POST", "/api/pair", {"code": pair_code["code"]})
+                frag = paired["url"].split("#", 1)[1]
+                qs = dict(x.split("=", 1) for x in frag.split("&"))
+                _, card = srv.call("GET", f"/api/doors/{ev}/HALL-A/card?binding={qs['binding']}&token={qs['token']}")
+                self.assertEqual(srv.call("POST", f"/api/doors/{ev}/HALL-A/receipt", {
+                    "binding": qs["binding"], "epoch": card["epoch"], "serve_seq": card["serve_seq"],
+                    "door_rev": card["door_rev"], "fingerprint": card["fingerprint"],
+                }, headers={"X-Door-Token": qs["token"]})[0], 200)
+                st_p, _ = srv.call("POST", f"/api/vol/{ev}/sheet", {
+                    "sheet_id": sh["sheet_id"], "action": "posted", "code": code,
+                    "actor": "Jo", "idem_key": "vp", "expected_version": 0,
+                }, headers=vol)
+                self.assertEqual(st_p, 200)
+                st_r, _ = srv.call("POST", f"/api/vol/{ev}/sheet", {
+                    "sheet_id": sh["sheet_id"], "action": "removed", "code": code,
+                    "actor": "Jo", "idem_key": "vr", "expected_version": 1,
+                }, headers=vol)
+                self.assertEqual(st_r, 200)
+            finally:
+                srv.stop()
+            # Restart real subprocess on the same data directory and recheck original talk link.
+            again = _Server(data_dir)
+            try:
+                _, st_after = again.call("GET", f"/api/events/{ev}/state", operator=True)
+                self.assertEqual(st_after["head"], 3)
+                ha = next(d for d in st_after["doors"] if d["door"] == "HALL-A")
+                self.assertEqual(ha["screen"]["kind"], "unknown_since_restart")
+                tst, tbody = again.call("GET", f"/t/{quote('t-01:alpha', safe='')}?e={ev}")
+                self.assertEqual(tst, 200)
+                self.assertIn("Opening: Signals &amp; Noise", tbody.decode("utf-8"))
+            finally:
+                again.stop()
+
 
 if __name__ == "__main__":
     unittest.main()
