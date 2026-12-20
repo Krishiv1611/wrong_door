@@ -23,9 +23,10 @@ def check_python(version_info: tuple[int, int]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wrongdoor", description="Wrong Door change desk")
-    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill", "heldout"], default="serve",
+    parser.add_argument("command", nargs="?", choices=["serve", "verify", "drill", "heldout", "judge"],
+                        default="serve",
                         help="serve the desk (default), run the verify scorecard, run the E17 drill, "
-                             "or run the sealed held-out cases in ./heldout")
+                             "run the sealed held-out cases in ./heldout, or run the ten judge checks")
     parser.add_argument("--version", action="version", version=f"wrongdoor {__version__}")
     parser.add_argument("--full", action="store_true", help="verify: also run the slow sections")
     parser.add_argument("--record", action="store_true", help="verify: write stamped evidence (clean tree only)")
@@ -40,12 +41,37 @@ def build_parser() -> argparse.ArgumentParser:
                         help="serve under a path prefix, e.g. /wrong_door/live (default: the root)")
     parser.add_argument("--data-dir", default=None,
                         help="where the database lives (default: ./wrongdoor-data for serve, temp dir for drill)")
+    parser.add_argument("--unsafe", default=None, metavar="BUG",
+                        help="judge: plant one catalogued bug (tools/sabotage_catalogue.py list) and expect a FAIL")
     parser.add_argument("--supervised", action="store_true",
                         help="run the server under a supervisor so the desk can restart it for real")
     parser.add_argument("--no-supervisor", action="store_true",
                         help="single process (the default; kept so older commands still work)")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     return parser
+
+
+def _judge(unsafe: str | None) -> int:
+    """Run the judge checks; with --unsafe, in a separate process with one planted bug (3 = caught, 1 = missed)."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # talk titles are not all ASCII; Windows consoles default to cp1252
+    if unsafe is None:
+        from wrongdoor import judge
+
+        return judge.run(sys.stdout)
+    import subprocess
+    from pathlib import Path
+
+    tool = Path(__file__).resolve().parent.parent / "tools" / "sabotage_catalogue.py"
+    if not tool.is_file():
+        print("--unsafe needs tools/sabotage_catalogue.py from a clone or the release ZIP.", file=sys.stderr)
+        return 2
+    rc = subprocess.call([sys.executable, str(tool), "serve", unsafe, "judge"])
+    if rc == 2:
+        return 2
+    print("CAUGHT: the planted bug made at least one check fail." if rc == 1
+          else "MISSED: every check passed with the bug planted.", flush=True)
+    return 3 if rc == 1 else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
 
         sections = args.sections.split(",") if args.sections else None
         return verify.main(args.full, args.record, args.quick, args.load_seconds, sections)
+    if args.command == "judge":
+        return _judge(args.unsafe)
     if args.command == "heldout":
         from wrongdoor import heldout
 

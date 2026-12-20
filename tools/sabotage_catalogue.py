@@ -5,7 +5,8 @@ Used by tests/test_mutations.py (each bug must make a named guard test fail), by
 Nothing in the shipped wrongdoor/ package can switch a rule off; only this tool can, and only in its own process.
 
     python tools/sabotage_catalogue.py list
-    python tools/sabotage_catalogue.py serve SLUG [python -m wrongdoor options...]
+    python tools/sabotage_catalogue.py serve SLUG [python -m wrongdoor arguments...]
+      (for example `serve old-sheet-current judge`: the judge and every server it starts run with the bug)
 """
 from __future__ import annotations
 
@@ -121,8 +122,10 @@ def main(argv: List[str]) -> int:
     if len(argv) < 2 or argv[1] not in CATALOGUE:
         print(f"choose a bug: {', '.join(CATALOGUE)}", file=sys.stderr)
         return 2
+    from wrongdoor import drillscript
     from wrongdoor.__main__ import main as wrongdoor_main
 
+    drillscript.SERVER_CMD = [sys.executable, str(Path(__file__).resolve()), "serve", argv[1]]
     with apply(argv[1]):
         print(f"PLANTED BUG: {NAMES[argv[1]]} ({argv[1]})", file=sys.stderr, flush=True)
         return wrongdoor_main(argv[2:])

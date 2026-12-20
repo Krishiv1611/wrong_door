@@ -33,6 +33,11 @@ def _require(cond: bool, message: str) -> None:
         raise RuntimeError(f"drill check failed: {message}")
 
 
+# How a drill server process is started. tools/sabotage_catalogue.py points this at itself so a judge or
+# chaos run with a planted bug plants it in every server it starts too.
+SERVER_CMD = [sys.executable, "-m", "wrongdoor"]
+
+
 class _Server:
     def __init__(self, data_dir: Path, port: Optional[int] = None, fault: Optional[str] = None):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
@@ -43,7 +48,7 @@ class _Server:
             env["WRONGDOOR_FAULT"] = fault
         data_dir.mkdir(parents=True, exist_ok=True)
         self.stderr_path = data_dir / f"drill-stderr-{time.monotonic_ns()}.log"
-        args = [sys.executable, "-m", "wrongdoor", "--no-supervisor", "--data-dir", str(data_dir)]
+        args = [*SERVER_CMD, "--no-supervisor", "--data-dir", str(data_dir)]
         if port is not None:
             args += ["--port", str(port)]
         self._err = open(self.stderr_path, "w", encoding="utf-8")
