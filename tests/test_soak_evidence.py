@@ -22,11 +22,14 @@ class SoakEvidenceTests(unittest.TestCase):
             out_dir = Path(tmp) / "ev"
             log_path = Path(tmp) / "soak.log"
             log_path.write_text("line 1\nline 2\n", encoding="utf-8")
-            done = self._run_tool(FIXTURE, out_dir, log_path)
+            src = json.loads(FIXTURE.read_text(encoding="utf-8"))
+            src["complete"] = True
+            src_path = Path(tmp) / "soak-complete.json"
+            src_path.write_text(json.dumps(src), encoding="utf-8")
+            done = self._run_tool(src_path, out_dir, log_path)
             self.assertEqual(done.returncode, 0, done.stderr)
             out_file = out_dir / "soak_bf066b4.json"
             self.assertTrue(out_file.is_file(), out_file)
-            src = json.loads(FIXTURE.read_text(encoding="utf-8"))
             got = json.loads(out_file.read_text(encoding="utf-8"))
             for key, val in src.items():
                 self.assertEqual(got[key], val, f"source key altered: {key}")
@@ -99,6 +102,24 @@ class SoakEvidenceTests(unittest.TestCase):
             first_line = done.stdout.strip().splitlines()[0]
             self.assertTrue(first_line.startswith("**") and first_line.endswith("**"), first_line)
             self.assertIn("incomplete: ran 5.00 h of 9.00 h", first_line)
+
+    def test_legacy_and_negative_controls_fail_closed(self):
+        from tools.soak_evidence import summarize
+
+        legacy = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        self.assertIs(summarize(legacy)["passed"], False)
+        sample = {"polls": 1, "comparisons": 1, "invariants_ok": True}
+        base = {"samples": [sample], "doors": 1, "doors_seen": ["A"]}
+        for label, data in (
+            ("missing_complete_and_commit", base),
+            ("explicit_false", dict(base, commit="abc1234", complete=True, passed=False,
+                                    publications=1, volunteer_events=1)),
+            ("zero_ops", dict(base, commit="abc1234", complete=True, publications=0, volunteer_events=0)),
+        ):
+            with self.subTest(case=label):
+                res = summarize(data)
+                self.assertIs(res["passed"], False, res)
+                self.assertTrue(res["issues"], res)
 
     def test_incomplete_or_lost_work_warns_before_heading(self):
         from tools.soak_evidence import format_markdown, summarize

@@ -121,6 +121,22 @@ class SoakValidationTests(unittest.TestCase):
         failures = evaluate_soak(_passing_report(comparisons=0))
         self.assertTrue(any("comparison" in f.lower() for f in failures), failures)
 
+    def test_restart_schedule_half_open_boundaries(self):
+        from tools.soak import restart_schedule
+
+        for dur, want in ((11, 0), (12, 0), (13, 1), (24, 1), (25, 2)):
+            with self.subTest(duration=dur):
+                self.assertEqual(len(restart_schedule(dur, 12)), want)
+        self.assertEqual(len(restart_schedule(21600, 3600)), 5)
+        self.assertEqual(restart_schedule(24, 0), ())
+        for bad in (0, -5, float("inf"), float("nan")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    restart_schedule(bad, 12)
+        done = subprocess.run([sys.executable, "tools/soak.py", "--minutes", "0"],
+                              cwd=ROOT, capture_output=True, text=True, timeout=15)
+        self.assertEqual(done.returncode, 2)
+
     def test_soak_fails_on_state_read_failure(self):
         from tools.soak import evaluate_soak
 

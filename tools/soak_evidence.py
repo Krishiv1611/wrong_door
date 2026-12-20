@@ -32,14 +32,24 @@ def _collect_issues(data: Dict[str, Any], summary: Dict[str, Any]) -> List[str]:
             issues.append(f"incomplete: ran {summary['achieved_hours']:.2f} h of {summary['planned_hours']:.2f} h")
         else:
             issues.append(f"incomplete: ran {summary['elapsed_s']:.2f} s")
-    elif summary["short_run"]:
+    elif summary.get("complete") is not True:
+        issues.append("missing or non-true complete flag (unverified)")
+    if summary.get("complete") is not False and summary["short_run"]:
         issues.append(f"achieved {summary['achieved_hours']:.2f} h < planned {summary['planned_hours']:.2f} h")
+    if not summary.get("commit") or summary["commit"] == "unknown":
+        issues.append("unknown commit revision")
+    if data.get("passed") is False:
+        issues.append("runner reported passed=False")
     if data.get("dirty") is True:
         issues.append("dirty git tree")
     if summary["total_samples"] == 0:
         issues.append("zero samples recorded")
     if summary["total_polls"] == 0:
         issues.append("zero completed polls")
+    if summary["total_samples"] > 0 and summary["changes"] <= 0:
+        issues.append("zero publications")
+    if summary["total_samples"] > 0 and summary.get("volunteer_events", 0) <= 0:
+        issues.append("zero volunteer events")
     if summary["doors"] > 0 and summary["doors_seen_count"] < summary["doors"]:
         issues.append(f"missing doors: saw {summary['doors_seen_count']} of {summary['doors']}")
     if summary["errors"] > 0:
@@ -82,6 +92,7 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
     commit = str(data.get("commit") or "unknown")
     commit7 = commit[:7]
     planned_hours = float(data.get("hours") or 0.0)
+    planned_s = float(data["planned_s"]) if data.get("planned_s") is not None else planned_hours * 3600.0
     elapsed_s = float(data.get("elapsed_s") or 0.0)
     achieved_hours = elapsed_s / 3600.0
     errors = sum(int(s.get("errors") or 0) for s in samples)
@@ -102,12 +113,13 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
         "planned_hours": round(planned_hours, 4),
         "achieved_hours": round(achieved_hours, 4),
         "elapsed_s": round(elapsed_s, 2),
-        "planned_s": round(planned_hours * 3600.0, 2),
-        "short_run": planned_hours > 0 and achieved_hours < planned_hours,
+        "planned_s": round(planned_s, 2),
+        "short_run": planned_s > 0 and elapsed_s < planned_s,
         "complete": data.get("complete"),
         "doors": int(data.get("doors") or 0),
         "doors_seen_count": len(doors_seen),
         "changes": int(data.get("publications") or 0),
+        "volunteer_events": int(data.get("volunteer_events") or 0),
         "restarts": len(data.get("restarts") or []),
         "expected_restarts": int(data.get("expected_restarts") or 0),
         "total_samples": len(samples),
@@ -131,7 +143,7 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
         summary["log_lines"] = len(lines)
     issues = _collect_issues(data, summary)
     summary["issues"] = issues
-    summary["passed"] = (summary["complete"] is not False) and (not issues)
+    summary["passed"] = (summary["complete"] is True) and (data.get("passed") is not False) and (not issues)
     return summary
 
 
@@ -172,7 +184,9 @@ def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str
         f"{inv_txt}, {summary['oracle_disagreements']} oracle disagreements, "
         f"{summary['failed_state_reads']} failed state reads"
     )
-    lines.append(f"- Latency across samples: p50 {_fmt_ms(summary['p50_ms'])}; p95 {_fmt_ms(summary['p95_ms'])}")
+    lines.append(
+        f"- Per-sample percentiles (not global): p50 {_fmt_ms(summary['p50_ms'])}; p95 {_fmt_ms(summary['p95_ms'])}"
+    )
     lines.append(f"- Database size: {db_txt}")
     if "log_lines" in summary:
         lines.append(f"- Log: `{summary['log_file']}` ({summary['log_lines']} lines)")

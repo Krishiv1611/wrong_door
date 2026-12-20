@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import math
 import os
 import random
 import re
@@ -507,6 +508,7 @@ class SoakRunner:
             "started_utc": self.started.isoformat(timespec="seconds"),
             "stopped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "hours": round(requested_duration / 3600, 4),
+            "planned_s": round(requested_duration, 3),
             "elapsed_s": round(time.monotonic() - self.t0, 2),
             "doors": self.doors_count, "doors_seen": sorted(self.doors_seen),
             "expected_restarts": self.expected_restarts, "samples": self.samples,
@@ -533,17 +535,22 @@ class SoakRunner:
         self.poll_round()
         self.take_sample()
 
-    def run_long(self, duration: float, change_every: float, restart_every: float) -> None:
+    def run_long(self, duration: float, change_every: float, restart_every: float,
+                 due_restarts: Optional[Tuple[float, ...]] = None) -> None:
         self.started = datetime.now(timezone.utc)
+        schedule = restart_schedule(duration, restart_every) if due_restarts is None else due_restarts
+        restart_idx = 0
         next_change = self.t0 + change_every
-        next_restart = self.t0 + restart_every
         next_sample = self.t0 + self.sample_every
         next_pause = self.t0 + 600
-        while time.monotonic() - self.t0 < duration:
+        while True:
             now = time.monotonic()
-            if now >= next_restart:
+            elapsed = now - self.t0
+            if elapsed >= duration:
+                break
+            if restart_idx < len(schedule) and elapsed >= schedule[restart_idx]:
                 self.do_restart()
-                next_restart += restart_every
+                restart_idx += 1
             if now >= next_change:
                 self.do_publish(deterministic=False)
                 next_change += change_every
@@ -553,8 +560,9 @@ class SoakRunner:
                 self.paused_until[self.rng.choice(sorted(self.doors))] = now + self.rng.uniform(30, 90)
                 next_pause += 600
             self.poll_round()
-            if time.monotonic() >= next_sample:
-                if time.monotonic() - next_sample > self.sample_every:
+            after_poll = time.monotonic()
+            if after_poll >= next_sample:
+                if after_poll - next_sample > self.sample_every:
                     self.missed_samples += 1
                 self.take_sample()
                 next_sample += self.sample_every
@@ -562,6 +570,21 @@ class SoakRunner:
         if self.sheets:
             self.do_volunteer_round()
         self.take_sample()
+
+
+def restart_schedule(duration_s: float, interval_s: float) -> Tuple[float, ...]:
+    """Strictly interior restart deadlines in [0, duration_s), normalized to milliseconds."""
+    if not math.isfinite(duration_s) or duration_s <= 0:
+        raise ValueError("duration must be finite and positive")
+    if not math.isfinite(interval_s) or interval_s < 0:
+        raise ValueError("restart interval must be finite and non-negative")
+    if interval_s == 0:
+        return ()
+    dur_ms = round(duration_s * 1000)
+    int_ms = round(interval_s * 1000)
+    if dur_ms <= 0 or int_ms <= 0:
+        raise ValueError("duration and interval must be at least 1 ms")
+    return tuple(ms / 1000.0 for ms in range(int_ms, dur_ms, int_ms))
 
 
 def _output_path(out_arg: str, mode: str, commit: Optional[str]) -> Path:
@@ -588,8 +611,31 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
     mode = "smoke" if a.smoke else "long"
-    duration = 0.0 if a.smoke else ((a.minutes or 0) * 60 + (a.hours or 0) * 3600 or 6 * 3600)
-    expected_restarts = 1 if a.smoke else int(duration // a.restart_every) if a.restart_every > 0 else 0
+    if a.doors <= 0 or not math.isfinite(a.change_every) or a.change_every <= 0 \
+            or not math.isfinite(a.sample_every) or a.sample_every <= 0 \
+            or not math.isfinite(a.restart_every) or a.restart_every < 0:
+        print("invalid soak interval or door count", file=sys.stderr)
+        return 2
+    if a.smoke:
+        duration = 0.0
+        due_restarts: Tuple[float, ...] = ()
+        expected_restarts = 1
+    else:
+        if a.hours is None and a.minutes is None:
+            duration = 6 * 3600.0
+        else:
+            hrs = 0.0 if a.hours is None else a.hours
+            mins = 0.0 if a.minutes is None else a.minutes
+            if not math.isfinite(hrs) or not math.isfinite(mins) or hrs < 0 or mins < 0:
+                print("hours and minutes must be finite and non-negative", file=sys.stderr)
+                return 2
+            duration = mins * 60.0 + hrs * 3600.0
+        try:
+            due_restarts = restart_schedule(duration, a.restart_every)
+        except ValueError as exc:
+            print(f"invalid schedule: {exc}", file=sys.stderr)
+            return 2
+        expected_restarts = len(due_restarts)
     runner: Optional[SoakRunner] = None
     runner_error: Optional[str] = None
     report: Dict[str, Any] = {}
@@ -605,7 +651,7 @@ def main() -> int:
             if a.smoke:
                 runner.run_smoke()
             else:
-                runner.run_long(duration, a.change_every, a.restart_every)
+                runner.run_long(duration, a.change_every, a.restart_every, due_restarts=due_restarts)
         except Exception as exc:  # noqa: BLE001 - still save artifact before exiting nonzero
             runner_error = f"{type(exc).__name__}: {redact(exc)}"
         finally:
