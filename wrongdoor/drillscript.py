@@ -426,7 +426,7 @@ def _compare_projection(data_dir: Path) -> Dict[str, Any]:
 
 def _fork_signature(step: Dict[str, Any]) -> Tuple[Any, ...]:
     return (
-        step["published_rev"], step["closed"],
+        step["published_rev"], step["closed"], step.get("naive_closed"),
         tuple((d, s["required_rev"], s["reported_rev"], s["screen_kind"], tuple(s["paper_stale"]), s["covered"])
               for d, s in sorted(step["doors"].items())),
     )

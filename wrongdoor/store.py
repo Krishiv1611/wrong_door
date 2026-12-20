@@ -116,6 +116,7 @@ _ADDED_COLUMNS = (
     ("pairing_codes", "epoch", "TEXT"),
     ("bindings", "kind", "TEXT NOT NULL DEFAULT 'device'"),
     ("sheets", "day", "TEXT"),
+    ("sheets", "issued_at_head", "INTEGER"),
     ("issued_cards", "issued_chain_seq", "INTEGER"),
     ("issued_cards", "day", "TEXT"),
     ("revisions", "file_digest", "TEXT"),

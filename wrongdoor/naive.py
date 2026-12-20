@@ -10,7 +10,7 @@ the naive board say "closed" while a screen is behind or an old sheet is still u
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, Mapping, Tuple
 
 from wrongdoor.store import Store
 
@@ -52,22 +52,38 @@ class NaiveBoard:
     closed: bool
     updated: Dict[str, bool]
     done: Dict[str, bool]
+    legacy_ambiguous: Tuple[str, ...] = ()
+    note: str = ""
 
 
 def board_state(store: Store, event_id: str) -> NaiveBoard:
     """What the naive board would show now, read from the same stored ledger Wrong Door uses."""
-    head = store.head(event_id)
-    with store.read() as conn:
+    with store.snapshot() as conn:
+        head = store.head(event_id, conn=conn)
         pub = conn.execute("SELECT chain_seq, published_at FROM revisions WHERE event_id=? AND number=?",
                            (event_id, head.number)).fetchone()
         reported = {r["door"] for r in conn.execute(
             "SELECT DISTINCT door FROM receipts WHERE event_id=? AND chain_seq>?", (event_id, pub["chain_seq"]))}
         printed = {r["door"] for r in conn.execute(
-            "SELECT DISTINCT door FROM sheets WHERE event_id=? AND created_at>=?", (event_id, pub["published_at"]))}
+            "SELECT DISTINCT door FROM sheets WHERE event_id=?"
+            " AND (issued_at_head=? OR (issued_at_head IS NULL AND created_at>?))",
+            (event_id, head.number, pub["published_at"]))}
+        ambiguous = tuple(sorted(
+            r["door"] for r in conn.execute(
+                "SELECT DISTINCT door FROM sheets"
+                " WHERE event_id=? AND issued_at_head IS NULL AND created_at=?",
+                (event_id, pub["published_at"]))
+            if r["door"] not in printed
+        ))
     doors = sorted(head.snapshot.rooms)
     updated = {d: d in reported for d in doors}
     done = {d: d in printed for d in doors}
-    return NaiveBoard(all(updated[d] or done[d] for d in doors), updated, done)
+    note = (
+        f"Legacy sheet timestamp tied update {head.number} with no recorded issue head"
+        f" ({', '.join(ambiguous)}); print credit withheld."
+        if ambiguous else ""
+    )
+    return NaiveBoard(all(updated[d] or done[d] for d in doors), updated, done, ambiguous, note)
 
 
 def discrepancy(board: NaiveBoard, truth: Any) -> str:

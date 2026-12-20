@@ -38,6 +38,14 @@ class CheckTraceTests(unittest.TestCase):
         self.assertIn(drillscript.GO, full_guids)
         self.assertIn(drillscript.SPEGEL, end_guids)
         self.assertIn(drillscript.SPEGEL, full_guids)
+        rf = self.trace["branches"]["reconnect_first"]["steps"][:6]
+        rm = self.trace["branches"]["remove_first"]["steps"][:6]
+        self.assertEqual([(s["closed"], s["naive_closed"]) for s in rf],
+                         [(s["closed"], s["naive_closed"]) for s in rm])
+        a = copy.deepcopy(rf[5])
+        b = copy.deepcopy(rf[5])
+        b["naive_closed"] = not b["naive_closed"]
+        self.assertNotEqual(drillscript._fork_signature(a), drillscript._fork_signature(b))
 
     def test_deleted_removal_fails(self):
         bad = copy.deepcopy(self.trace)

@@ -20,12 +20,15 @@ def create_sheet(store: Store, event_id: str, door: str, door_rev: int, mono: fl
     code = "".join(secrets.choice(CHECK_ALPHABET) for _ in range(CHECK_LENGTH))
     day = day or store.event_time(event_id).date()
     with store.transaction() as conn:
+        issued_at_head = store.head(event_id, conn=conn).number
         nn = conn.execute("SELECT COUNT(*) FROM sheets WHERE event_id=? AND door=? AND door_rev=?",
                           (event_id, door, door_rev)).fetchone()[0] + 1
         sheet_id = f"S-{door}-{door_rev}-{nn:02d}"
-        conn.execute("INSERT INTO sheets (sheet_id, event_id, door, door_rev, nn, check_code, created_at, day)"
-                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     (sheet_id, event_id, door, door_rev, nn, code, utc_now(), day.isoformat()))
+        conn.execute(
+            "INSERT INTO sheets (sheet_id, event_id, door, door_rev, nn, check_code, created_at, day, issued_at_head)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (sheet_id, event_id, door, door_rev, nn, code, utc_now(), day.isoformat(), issued_at_head),
+        )
     return SheetTicket(sheet_id, code)
 
 

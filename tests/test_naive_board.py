@@ -42,12 +42,55 @@ class NaiveBoardTests(unittest.TestCase):
             delivery.record_sheet_event(store, ev, ticket.sheet_id, "posted", "vol", "post", ticket.check_code)
             p2 = preview_closure(store, ev, [close(B)], {}, NOW, reopen=[A])
             self.assertEqual(publish(store, ev, p2.id, "u3", "u3", "desk", NOW).kind, "ok")
+            stamp = store.head(ev).published_at
+            with store.transaction() as conn:
+                conn.execute("UPDATE sheets SET created_at=? WHERE event_id=? AND sheet_id=?",
+                             (stamp, ev, ticket.sheet_id))
+            self.assertFalse(naive.board_state(store, ev).done[B])
             for d in (A, B, C, D):
                 report(store, ev, d, binds[d], 200.0)
             board, truth = naive.board_state(store, ev), delivery.incident_state(store, ev, 201.0)
             self.assertTrue(board.closed)
             self.assertFalse(truth.closed)  # the old sheet is still up
             self.assertIn(ticket.sheet_id, naive.discrepancy(board, truth))
+
+    def test_sheet_issued_after_head_counts_even_in_same_second(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
+            sample, now = load_sample()
+            ev = store.create_event("simulated-incident", sample, now)
+            p = preview_closure(store, ev, [close(A)], {}, NOW)
+            self.assertEqual(publish(store, ev, p.id, "u2", "u2", "desk", NOW).kind, "ok")
+            p2 = preview_closure(store, ev, [close(B)], {}, NOW, reopen=[A])
+            self.assertEqual(publish(store, ev, p2.id, "u3", "u3", "desk", NOW).kind, "ok")
+            # C's door revision is still 2 (or 1) while event head is 3; issuing under head 3 credits C.
+            self.assertLess(views.door_rev(store.revisions(ev), C, 1), store.head(ev).number)
+            t_after = delivery.create_sheet(store, ev, C, views.door_rev(store.revisions(ev), C, 1), 300.0)
+            stamp = store.head(ev).published_at
+            with store.transaction() as conn:
+                conn.execute("UPDATE sheets SET created_at=? WHERE event_id=? AND sheet_id=?",
+                             (stamp, ev, t_after.sheet_id))
+            board = naive.board_state(store, ev)
+            self.assertTrue(board.done[C])
+
+    def test_legacy_equal_timestamp_sheet_withheld_and_explained(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            store = Store.open(Path(tmp) / "wd.db", durable=False)
+            sample, now = load_sample()
+            ev = store.create_event("simulated-incident", sample, now)
+            p = preview_closure(store, ev, [close(A)], {}, NOW)
+            self.assertEqual(publish(store, ev, p.id, "u2", "u2", "desk", NOW).kind, "ok")
+            ticket = delivery.create_sheet(store, ev, B, views.door_rev(store.revisions(ev), B, 1), 100.0)
+            stamp = store.head(ev).published_at
+            with store.transaction() as conn:
+                conn.execute(
+                    "UPDATE sheets SET issued_at_head=NULL, created_at=? WHERE event_id=? AND sheet_id=?",
+                    (stamp, ev, ticket.sheet_id),
+                )
+            board = naive.board_state(store, ev)
+            self.assertFalse(board.done[B])
+            self.assertIn(B, board.legacy_ambiguous)
+            self.assertTrue(board.note)
 
     def test_state_route_offers_the_comparison_only_in_the_sandbox(self):
         live = LiveServer()
