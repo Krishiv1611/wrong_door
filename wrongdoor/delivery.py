@@ -120,13 +120,6 @@ def door_token_ok(store: Store, event_id: str, door: str, binding_id: str, token
     return row is not None and hmac.compare_digest(row["token_hash"], _hash_token(token))
 
 
-def active_binding(store: Store, event_id: str, door: str) -> Optional[str]:
-    with store.read() as conn:
-        row = conn.execute("SELECT id FROM bindings WHERE event_id=? AND door=? AND active=1",
-                           (event_id, door)).fetchone()
-    return row["id"] if row else None
-
-
 def binding_kinds(store: Store, event_id: str, conn: Optional[Any] = None) -> Dict[str, str]:
     """Door -> kind ("device" or "wall") of its active binding; doors with no binding are absent."""
     def query(c: Any) -> Dict[str, str]:

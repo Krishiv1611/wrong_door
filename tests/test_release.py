@@ -84,6 +84,21 @@ class ReleaseCheckTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_release_final_refuses_pending_signoffs(self):
+        from tools.build_release import build_release
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            out = Path(tmp) / "dist"
+            (repo / "docs").mkdir(parents=True)
+            ai = repo / "docs" / "AI.md"
+            ai.write_text("Owner check pending.\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "AI-use record"):
+                build_release(out_dir=out, repo=repo, allow_dirty=True, final=True)
+            self.assertFalse(out.exists())
+            ai.write_text("No human review recorded.\n", encoding="utf-8")
+            self.assertTrue(build_release(out_dir=out, repo=repo, allow_dirty=True, final=True).is_file())
+
     def test_release_zip_contents(self):
         from tools.build_release import build_release
 

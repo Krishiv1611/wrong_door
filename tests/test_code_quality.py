@@ -16,6 +16,44 @@ def modules():
 
 
 class CodeQualityTests(unittest.TestCase):
+    def test_new_files_stay_under_550_lines(self):
+        # Grandfather the modules already over the cap at ff178c9, without growing them.
+        legacy = {
+            "wrongdoor/delivery.py": 571,
+            "wrongdoor/publish.py": 585,
+            "wrongdoor/static/desk.js": 1490,
+            "tools/soak.py": 713,
+        }
+        long = []
+        for folder in (PACKAGE, ROOT / "tools", ROOT / "pages_src"):
+            for path in folder.rglob("*"):
+                if path.suffix not in (".py", ".js") or "pyodide" in path.parts:
+                    continue
+                name = path.relative_to(ROOT).as_posix()
+                length = len(path.read_text("utf-8").splitlines())
+                if length > legacy.get(name, 550):
+                    long.append((name, length))
+        self.assertEqual(long, [])
+
+    def test_no_unused_functions(self):
+        roots = (PACKAGE, ROOT / "tools", ROOT / "tests", ROOT / "pages_src")
+        trees = {path: ast.parse(path.read_text("utf-8")) for folder in roots for path in folder.rglob("*.py")
+                 if "pyodide" not in path.parts}
+        names = set()
+        for tree in trees.values():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    names.add(node.id)
+                elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+                    names.add(node.attr)
+        unused = [
+            f"{path.relative_to(ROOT)}:{node.name}"
+            for path, tree in trees.items() if path.is_relative_to(PACKAGE) or path.is_relative_to(ROOT / "tools")
+            for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name not in names and node.name != "__getattr__"
+        ]
+        self.assertEqual(unused, [])
+
     def test_test_doubles_are_inventoried(self):
         """B4: every patch/MagicMock in tests/ is counted in docs/TESTING.md with its reason."""
         import re

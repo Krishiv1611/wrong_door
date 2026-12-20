@@ -5,6 +5,7 @@ Uses only Python's standard library. Refuses a dirty git tree unless --allow-dir
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -36,8 +37,13 @@ def _should_skip(rel: Path) -> bool:
     return False
 
 
-def build_release(out_dir: Path | None = None, repo: Path | None = None, allow_dirty: bool = False) -> Path:
+def build_release(out_dir: Path | None = None, repo: Path | None = None, allow_dirty: bool = False,
+                  *, final: bool = False) -> Path:
     root = repo or ROOT
+    if final:
+        ai = root / "docs" / "AI.md"
+        if not ai.is_file() or re.search(r"\bpending\b", ai.read_text(encoding="utf-8"), re.I):
+            raise SystemExit("Final release requires a completed AI-use record in docs/AI.md.")
     g = git_state(root)
     if not allow_dirty and (g.commit is None or g.dirty is not False):
         raise SystemExit("build_release needs a clean, committed git tree.")
@@ -94,9 +100,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=None)
     ap.add_argument("--allow-dirty", action="store_true")
+    ap.add_argument("--final", action="store_true", help="Require the completed AI-use record.")
     args = ap.parse_args()
     out = Path(args.out) if args.out else None
-    path = build_release(out_dir=out, allow_dirty=args.allow_dirty)
+    path = build_release(out_dir=out, allow_dirty=args.allow_dirty, final=args.final)
     print(f"wrote {path}")
     print(f"wrote {build_pyz(out_dir=out)}")
     return 0
