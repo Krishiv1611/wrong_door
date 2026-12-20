@@ -2,6 +2,10 @@
 
 > **You wrote down "Swift, K.4.401, 15:10". Before the day, two Swift talks in that room swapped times. Which one are you about to walk into?**
 
+![Automated recording of the real app, four steps: the Swift question on the landing page; the archive lookup asking which of two talks was meant; the desk with every screen on update 3, a naive board that would already close and Wrong Door keeping it open for the old sheet; the sheet reported down and All doors done](docs/media/demo.gif)
+
+<sub>Automated recording of the real app (no narration, made by <a href="tools/record_demo.py">tools/record_demo.py</a>).</sub>
+
 ![At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door](docs/img/hero.svg)
 
 **[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · **Run it locally:** `python -m wrongdoor` · **Check it in about 11 s:** `python -m wrongdoor judge` · **Kill it while it works:** `python -m wrongdoor chaos`

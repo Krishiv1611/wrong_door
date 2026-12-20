@@ -22,3 +22,4 @@ __pycache__/
 # Local tool state (never published)
 /.superpowers/
 /.ruff_cache/
+docs/media/step-*.png
