@@ -63,10 +63,24 @@ Nothing here is claimed until its result is recorded.
 | Held-out cases by a non-author | **Not run** (no second person) | None; see `heldout/README.md` |
 | Fresh clone and release ZIP on a second machine | **Not possible** (one laptop) | CI job `readme-cold-run` runs every README command on a fresh checkout on Linux, Windows and macOS |
 | Explaining every part without notes | Owner's own check | `docs/WALKTHROUGH.md` is the study guide; no claim that a review happened beyond `docs/AI.md` |
-| Soak | Overnight run at `bf066b4`: 5 h 39 min of 9 h, ended by a Windows Update restart (11 harness errors, 3 oracle disagreements not reproduced). Six-hour run at `aaaa06e`: archived as failed historical evidence in [`evidence/history/soak_aaaa06e.json`](../evidence/history/soak_aaaa06e.json) | 3-hour run at `8624d0b` evaluated separately once complete |
+| Soak | Overnight run at `bf066b4`: 5 h 39 min of 9 h, ended by a Windows Update restart (11 harness errors, 3 oracle disagreements not reproduced). Six-hour run at `aaaa06e`: archived as failed historical evidence in [`evidence/history/soak_aaaa06e.json`](../evidence/history/soak_aaaa06e.json) | 3-hour run at `8624d0b` with the corrected harness: **passed**, 3.00 h, 0 errors, 0 oracle disagreements, 0 invariant failures, 2 restarts ([`evidence/soak_8624d0b.json`](../evidence/soak_8624d0b.json), block above) |
 | Anonymous GitHub access, Pages, release download | Verified | Repo HTTP `200`, Pages live at `https://krishiv1611.github.io/wrong_door/`, release [`v0.1.0`](https://github.com/Krishiv1611/wrong_door/releases/tag/v0.1.0) published |
 
 **Soak issue: runner reported passed=False; dirty git tree; 1 error; 2 oracle disagreements; first failure: S01: timed out; unexplained request errors: 1; oracle disagreements: 2.**
+
+### Soak run (`evidence/soak_8624d0b.json`, commit `8624d0b`)
+
+run at commit 8624d0b (complete=True, passed=True).
+All actors are scripted or simulated on one machine with serial polling. Other development work used the same laptop during part of the run, so the latency figures include that load.
+
+- Duration: achieved 3.00 h (10802.18 s) vs planned 3.00 h (10800 s)
+- Shape: 20 doors, 30 changes, 2 restarts
+- Polls and errors: 49,065 total polls, 0 errors, 0 invariant failures, 0 oracle disagreements, 0 failed state reads
+- Per-sample percentiles (not global): p50 median 107.35 ms, worst 135.62 ms; p95 median 138.97 ms, worst 182.92 ms
+- Server memory: 30.6 MB at the start, 27.2 MB at the end, peak 45.6 MB; trend +2.22 MB per hour over 180 samples (a trend, not a leak verdict)
+- Screen states that matched the oracle only at the start of the 0.2 s state read (an age crossed 8 s or 30 s during it): 3
+- Database size: 0.391 MB -> 33.918 MB
+- Log: `soak-3h.log` (186 lines)
 
 ### Soak run (archived: `evidence/history/soak_aaaa06e.json`, commit `aaaa06e`)
 
