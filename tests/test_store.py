@@ -68,6 +68,15 @@ class StoreTests(unittest.TestCase):
                     pending.result(timeout=3)
             self.assertEqual(pending.result(timeout=5).number, 2)
 
+    def test_reader_does_not_block_or_run_sync_pragma_during_write(self):
+        with self.store.transaction():
+            with self.store.read() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
+            with self.store.snapshot() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
+        with self.store.transaction() as conn:
+            self.assertEqual(conn.execute("PRAGMA synchronous").fetchone()[0], 2)  # FULL = 2
+
     def test_invariants_clean(self):
         self.assertEqual(check_invariants(self.store, self.event), [])
 

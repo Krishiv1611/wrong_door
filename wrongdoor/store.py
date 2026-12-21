@@ -207,7 +207,7 @@ class Store:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         store = cls(path, durable, reuse_connection)
-        with store.read() as conn:
+        with store.read(write=True) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
             for table, column, decl in _ADDED_COLUMNS:  # databases made by an earlier build gain new columns
@@ -220,13 +220,16 @@ class Store:
 
     # ------------------------------------------------------------ connections
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, write: bool = False) -> sqlite3.Connection:
         if self._shared is not None:
             return self._shared
         conn = sqlite3.connect(str(self.path), isolation_level=None, timeout=2.0)  # busy timeout 2 s
         try:
             conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA synchronous=FULL" if self.durable else "PRAGMA synchronous=OFF")
+            # Only writer connections run PRAGMA synchronous: on Windows WAL mode it can trigger
+            # "database is locked" on pure readers while a writer holds BEGIN IMMEDIATE / COMMIT.
+            if write:
+                conn.execute("PRAGMA synchronous=FULL" if self.durable else "PRAGMA synchronous=OFF")
         except BaseException:
             conn.close()
             raise
@@ -245,8 +248,8 @@ class Store:
             self._shared = None
 
     @contextmanager
-    def read(self) -> Iterator[sqlite3.Connection]:
-        conn = self._connect()
+    def read(self, write: bool = False) -> Iterator[sqlite3.Connection]:
+        conn = self._connect(write=write)
         try:
             yield conn
         finally:
@@ -255,7 +258,7 @@ class Store:
     @contextmanager
     def snapshot(self) -> Iterator[sqlite3.Connection]:
         """One consistent read snapshot (deferred BEGIN) across every query in a response."""
-        conn = self._connect()
+        conn = self._connect(write=False)
         started = not conn.in_transaction
         try:
             if started:
@@ -270,7 +273,7 @@ class Store:
     def transaction(self) -> Iterator[sqlite3.Connection]:
         # Queue this server's writer threads before taking SQLite's cross-process write lock.
         with self._write_lock:
-            conn = self._connect()
+            conn = self._connect(write=True)
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 try:
