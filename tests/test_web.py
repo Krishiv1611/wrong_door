@@ -29,7 +29,7 @@ class WebSkeletonTests(unittest.TestCase):
     def test_health(self):
         status, body = self.live.json("GET", "/api/health")
         self.assertEqual(status, 200)
-        self.assertEqual(body, {"ok": True, "version": "0.1.0"})
+        self.assertEqual(body, {"ok": True, "version": "0.1.1"})
 
     def test_foreign_host_421(self):
         status, body, _ = self.live.request("GET", "/api/health", host="evil.example")

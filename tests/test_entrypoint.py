@@ -13,7 +13,7 @@ class EntrypointTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(out.stdout.strip(), "wrongdoor 0.1.0")
+        self.assertEqual(out.stdout.strip(), "wrongdoor 0.1.1")
 
     def test_old_python_message(self):
         from wrongdoor.__main__ import check_python
