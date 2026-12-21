@@ -11,7 +11,9 @@ from urllib.parse import urlsplit
 def receipt_verdict(status: int, body: object, card: Mapping[str, Any]) -> str:
     """Validate a receipt HTTP reply against the card it acknowledges and return its verdict string."""
     if status != 200 or not isinstance(body, dict):
-        raise RuntimeError(f"unconfirmed receipt HTTP {status}")
+        eid = body.get("error_id") if isinstance(body, dict) else None
+        suffix = f" (error_id={str(eid)[:16]})" if eid else ""
+        raise RuntimeError(f"unconfirmed receipt HTTP {status}{suffix}")
     if body.get("epoch") != card["epoch"] or body.get("door_rev") != card["door_rev"]:
         raise RuntimeError("receipt does not identify this update")
     verdict = body.get("verdict")
@@ -49,7 +51,9 @@ class HeadlessDoor:
         status, card = self._call("GET", f"{base}/card?binding={self.binding}&token={self.token}")
         get_s = time.perf_counter() - start
         if status != 200:
-            raise RuntimeError(f"{self.door}: card returned {status}")
+            eid = card.get("error_id") if isinstance(card, dict) else None
+            suffix = f" (error_id={str(eid)[:16]})" if eid else ""
+            raise RuntimeError(f"{self.door}: card returned {status}{suffix}")
         receipt = {k: card[k] for k in ("epoch", "serve_seq", "door_rev", "fingerprint")}
         receipt["binding"] = self.binding
         status, rbody = self._call("POST", f"{base}/receipt", receipt, {"X-Door-Token": self.token})

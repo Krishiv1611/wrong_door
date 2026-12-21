@@ -244,7 +244,7 @@ class _LoadRun:
 
 
 def _load_failures(run: _LoadRun, expected_doors: Sequence[str], p2c_ms: Sequence[float],
-                   problems: Sequence[str]) -> List[str]:
+                   problems: Sequence[str], diag: str = "") -> List[str]:
     """Fail loudly on quiet broken workers, missing publish_at, zero-poll clients, or empty post-publish sample."""
     found = list(run.errors)
     if run.publish_at is None and not any("publish" in e for e in run.errors):
@@ -253,7 +253,7 @@ def _load_failures(run: _LoadRun, expected_doors: Sequence[str], p2c_ms: Sequenc
         if run.poll_counts.get(door, 0) <= 0:
             found.append(f"{door}: zero successful polls")
     if run.publish_at is not None and not p2c_ms:
-        found.append("no post-publish receipts recorded")
+        found.append(f"no post-publish receipts recorded ({diag})" if diag else "no post-publish receipts recorded")
     found.extend(problems)
     return found
 
@@ -294,6 +294,7 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
                                    (ev,)).fetchone()[0]
             firsts = conn.execute("SELECT door, MIN(arrival_mono) AS t FROM receipts WHERE event_id=? AND "
                                   "verdict='counted' AND door_rev>=2 GROUP BY door", (ev,)).fetchall()
+            max_rev = conn.execute("SELECT MAX(door_rev) FROM issued_cards WHERE event_id=?", (ev,)).fetchone()[0]
         problems = check_invariants(store, ev)
         server.shutdown()
         server.server_close()
@@ -302,12 +303,13 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
     t0 = run.publish_at
     p2c_ms = [(r["t"] - t0) * 1000 for r in firsts if t0 is not None and r["t"] >= t0]
     get_stats = _stats(get_ms)
-    expected_doors = [str(getattr(c, "door", f"client-{i}")) for i, c in enumerate(clients)]
-    load_errors = _load_failures(run, expected_doors, p2c_ms, problems)
+    exp = [str(getattr(c, "door", f"client-{i}")) for i, c in enumerate(clients)]
+    rem = round(run.stop_at - t0, 2) if t0 else None
+    load_errors = _load_failures(run, exp, p2c_ms, problems, f"p={len(get_ms)},c={counted},r={rem},v={max_rev}")
     details = {"doors": doors, "seconds": seconds, "polls": len(get_ms), "counted_receipts": counted,
                "missed_polls": run.missed_polls, "errors": len(run.errors),
                "post_publish_doors": len(p2c_ms),
-               "clients_with_polls": sum(1 for d in expected_doors if run.poll_counts.get(d, 0) > 0),
+               "clients_with_polls": sum(1 for d in exp if run.poll_counts.get(d, 0) > 0),
                "p50_ms": get_stats["p50"], "p95_ms": get_stats["p95"], "get_ms": get_stats,
                "cycle_ms": _stats([x * 1000 for x in run.cycle_lats]),
                "publish_to_counted_ms": _stats(p2c_ms, include_max=True),

@@ -22,7 +22,7 @@ On FOSDEM 2025's archived 30 January → final schedule change ([provenance](../
 - **Final timetable by exact old title:** <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> correct, <!-- claim:benchmark#details.counts.title_exact.missing -->22<!-- /claim --> missing, <!-- claim:benchmark#details.counts.title_exact.ambiguous -->0<!-- /claim --> ambiguous.
 - **Now-and-next door sign:** <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing -->61<!-- /claim --> missing.
 
-The historical comparison measures displayed information only; no attendance effect was observed. Separately, the synthetic history study (`python tools/history_study.py`) tests 9 controlled scenarios kept apart from FOSDEM 64: `final_only` (2 direct, 1 fallback, 5 missing, 1 wrong, 0 phantom), `first_and_final` (6 direct, 1 fallback, 2 missing, 0 wrong, 0 phantom), and `full_history` (8 direct, 1 fallback, 0 missing, 0 wrong, 0 phantom).
+The archive comparison measures displayed directions. Attendance was not measured. Separately, the synthetic history study (`python tools/history_study.py`) tests 9 controlled scenarios kept apart from FOSDEM 64: `final_only` (2 direct, 1 fallback, 5 missing, 1 wrong, 0 phantom), `first_and_final` (6 direct, 1 fallback, 2 missing, 0 wrong, 0 phantom), and `full_history` (8 direct, 1 fallback, 0 missing, 0 wrong, 0 phantom).
 
 ## Three hours on one laptop
 
@@ -52,12 +52,12 @@ The QR code opens a matching preset in a separate browser; it does not synchroni
 - **Browser suites by run:**
   - `dce30fc` ([run `50515812145`](https://github.com/Krishiv1611/wrong_door/actions/runs/50515812145), before `e2e-live` was added): Chromium 40/40 pass, WebKit 40/40 pass, Firefox 38/40 pass (two informational failures retained below).
   - Historical Firefox failures (left informational in `50515812145`): `tests.e2e.test_e17.BrowserE17.test_e17` (`AssertionError: Locator expected to have text 'All doors done' Actual value: Not done yet`, line 141, while `wall-frame` iframes re-poll after restart) and `tests.e2e.test_e17.BrowserE17.test_naive_board_says_closed_too_early` (`AssertionError: Locator expected to contain text 'would call this incident closed now' Actual value: Naive board: open · Wrong Door: open (they agree right now).`, line 715, after opening the `Print sheet` popup).
-  - Live demo browser coverage (`tests.e2e.test_live`): Chromium runs all 8 tests; Firefox and WebKit skip the 3 tests requiring Chromium's DevTools protocol (`ServiceWorker.stopAllWorkers`). Real Safari on macOS/iOS has not been tested.
+  - Live demo browser coverage (`tests.e2e.test_live.LiveDemo`): current unittest discovery finds 21 tests. Three call the Chromium-only worker-stop helper (`ServiceWorker.stopAllWorkers`) and skip on Firefox and WebKit. Real Safari on macOS/iOS has not been tested.
 
 ## Distribution checks
 
 - **GitHub Pages:** deployed via `.github/workflows/pages.yml` at `https://krishiv1611.github.io/wrong_door/` (`live: true` confirmed via `build.json`).
-- **Release download:** public repository HTTP `200`, release [`v0.1.0`](https://github.com/Krishiv1611/wrong_door/releases/tag/v0.1.0) published.
+- **Release download:** public repository HTTP `200`, current distribution at [latest release](https://github.com/Krishiv1611/wrong_door/releases/latest) (earlier milestone [`v0.1.0`](https://github.com/Krishiv1611/wrong_door/releases/tag/v0.1.0) preserved).
 
 ## Scope summary
 
@@ -75,13 +75,13 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 
 ## Automated checks
 
-- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->baa2c3419b3cdeac235fcfc9aea03111da4a5a5c<!-- /claim -->. The unit section passed <!-- claim:unit#counts.passed -->434<!-- /claim --> of <!-- claim:unit#counts.automated -->435<!-- /claim --> checks (<!-- claim:unit#counts.skipped -->1<!-- /claim --> optional skip: no video URL yet). The security section passed <!-- claim:security#counts.passed -->11<!-- /claim --> of <!-- claim:security#counts.automated -->11<!-- /claim --> in <!-- claim:security#counts.seconds -->160.41<!-- /claim --> s.
+- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->baa2c3419b3cdeac235fcfc9aea03111da4a5a5c<!-- /claim -->. The unit section recorded <!-- claim:unit#counts.passed -->434<!-- /claim --> passed, <!-- claim:unit#counts.failed -->0<!-- /claim --> failed, and <!-- claim:unit#counts.skipped -->1<!-- /claim --> skipped (of <!-- claim:unit#counts.automated -->435<!-- /claim -->; that skip was the optional video check before the YouTube link was added). The security section passed <!-- claim:security#counts.passed -->11<!-- /claim --> of <!-- claim:security#counts.automated -->11<!-- /claim --> in <!-- claim:security#counts.seconds -->160.41<!-- /claim --> s.
 - **Planner differential check:** [`evidence/differential.json`](../evidence/differential.json) against an independent brute force.
 - **Playwright browser suite** ([`tests/e2e/test_e17.py`](../tests/e2e/test_e17.py): `WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v`): covers plain HTTP volunteer flow, stale previews, serialized sign polling, durable drill milestones, responsive viewports (320/390/420/1024/1366), 200% zoom, 35 doors, focus persistence, and all 64 historical sign lines.
 
 ## Replayed and simulated checks (`simulated: true` in evidence JSON)
 
-- **CS01 closure sweep (`evidence/sweep.json`):** 455 room-slot closures on FOSDEM 2025 Saturday (A), simulated closures and 80%-of-room assumed demand, 3 repetitions; every returned plan validated in every repetition, variable cases reported explicitly.
+- **CS01 closure sweep (`evidence/sweep.json`):** 455 simulated closures covering each room and half-hour where a session began on FOSDEM 2025 Saturday (A), with 80%-of-room assumed demand, 3 repetitions; every returned plan validated in every repetition, variable cases reported explicitly.
 - **SEQ01 / SEQ02 (`evidence/sequences.json`):** 1,000 seeded 40-step sequences (160,000 simulated freshness door-steps and 40,000 four-door closure steps) against the independent oracle and naive desk baseline.
 - **Report ordering:** SEQ01 compares randomized observations to the independent oracle at every step. The E17 replay exercises both recovery orders after the old sheet goes up.
 - **LD01 load check (`evidence/load.json`):** 50 simulated headless doors on one machine, reporting GET latency, full cycle latency, publish-to-counted latency from the SQLite `receipts` ledger, and missed polls.

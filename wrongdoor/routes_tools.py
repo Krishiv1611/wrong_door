@@ -217,7 +217,7 @@ def _wall_toggle(app: "App", req: Request, paused: bool) -> Response:
     except KeyError:
         raise HTTPError(404, "Unknown event.")
     if info["kind"] not in delivery.WALL_EVENT_KINDS:
-        raise HTTPError(409, "Wall tiles only run in rehearsal sandbox events.")
+        raise HTTPError(409, "Wall tiles only run in simulated-incident or teaching sandbox events.")
     if door not in head.snapshot.rooms:
         raise HTTPError(404, f"Unknown room {door!r}.")
     drill.set_paused(app.store, ev, door, paused)
@@ -230,12 +230,12 @@ def _wall_toggle(app: "App", req: Request, paused: bool) -> Response:
 
 
 def _wall_pause(app: "App", req: Request) -> Response:
-    """Record a rehearsal wall tile pause."""
+    """Record a sandbox wall tile pause (simulated-incident or teaching events only)."""
     return _wall_toggle(app, req, True)
 
 
 def _wall_resume(app: "App", req: Request) -> Response:
-    """Record a rehearsal wall tile resume."""
+    """Record a sandbox wall tile resume (simulated-incident or teaching events only)."""
     return _wall_toggle(app, req, False)
 
 
@@ -255,7 +255,7 @@ def _door_preview(app: "App", req: Request) -> Response:
 
 
 def _wall(app: "App", req: Request) -> Response:
-    """Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else."""
+    """Bind doors to wall tiles in simulated-incident or teaching events; read-only previews elsewhere."""
     ev = req.params["event"]
     try:
         info = app.store.event(ev)

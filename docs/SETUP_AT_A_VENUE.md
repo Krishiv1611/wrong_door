@@ -6,11 +6,12 @@ Wrong Door runs on one laptop at the desk. On `rehearsal`, `live`, and `historic
 
 - [ ] Select the right event and day.
 - [ ] Confirm room labels, seat capacities, and notice settings.
+- [ ] If promoting a rehearsal, review closures and run **Go live…** before pairing devices or printing sheets.
 - [ ] Confirm trusted local network reachability (no client isolation).
 - [ ] Pair each active door device (`--lan`) and observe a fresh receipt.
 - [ ] Issue paper sheets for the day and record actual postings.
 
-A rehearsal promoted through **Go live…** creates a fresh live event with new pairings, sheets, and check codes; nothing from the rehearsal carries over.
+**Go live** creates a new event from the rehearsal’s current schedule, closures, name, notice window and demand settings. Review the closures before promotion. Pair devices and issue fresh sheets in the new live event.
 
 ## 1. The network
 
@@ -53,7 +54,7 @@ Pairing a door again replaces its previous device: only one device speaks for a 
 
 Print **Print all doors** at the start of each day and post each sheet. Each sheet carries an ID and a four-character check code.
 
-- **Volunteer path:** report sheets up or down from `/volunteer` using the printed sheet ID and four-character check code.
+- **Volunteer path:** open a volunteer link issued by the desk or redeem a volunteer pairing code at `/pair` first (a bare visit to `/volunteer` asks for a link). Then report sheets up or down using the printed sheet ID and four-character check code.
 - **Operator path:** if a code cannot be entered at the door, record removal directly from the desk with a written reason (kept in history).
 
 Set *Public link URL* in **Tools → Rooms and settings…** if you want printed sheets to link to a public attendee page;

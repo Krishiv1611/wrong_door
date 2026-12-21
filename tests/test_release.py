@@ -380,6 +380,23 @@ class PyzTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("step 8", proc.stdout)
 
+    def test_pyz_explains_missing_full_checks(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as elsewhere:
+            for args in (("judge",), ("chaos", "--seed", "7", "--duration", "5")):
+                with self.subTest(args=args):
+                    proc = subprocess.run([sys.executable, str(self.pyz), *args], capture_output=True, text=True,
+                                          cwd=elsewhere, timeout=30)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn("release ZIP", proc.stderr)
+                    self.assertIn("checkout", proc.stderr)
+
+    def test_pyz_runs_benchmark_verify(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as elsewhere:
+            proc = subprocess.run([sys.executable, str(self.pyz), "verify", "--sections", "benchmark"],
+                                  capture_output=True, text=True, cwd=elsewhere, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("64", proc.stdout)
+
     def test_pyz_serves_the_desk_and_its_files(self):
         import re
         import urllib.request

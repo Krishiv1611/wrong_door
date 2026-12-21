@@ -42,9 +42,9 @@ With `--lan`, only routes marked LAN are served to other devices; the rest answe
 | `POST` | `/api/events/{event}/static-site` | operator | no | Write the static attendee website folder |
 | `POST` | `/api/events/{event}/tamper-demo` | operator | no | Sandbox only: change one byte in a copy of the history and show the independent auditor catching it |
 | `POST` | `/api/events/{event}/volunteer-link` | operator | no | A volunteer link with a fresh token |
-| `POST` | `/api/events/{event}/wall` | operator | no | Bind each door to a tile on the local wall in rehearsal events; read-only previews everywhere else |
-| `POST` | `/api/events/{event}/wall/{door}/pause` | operator | no | Record a rehearsal wall tile pause |
-| `POST` | `/api/events/{event}/wall/{door}/resume` | operator | no | Record a rehearsal wall tile resume |
+| `POST` | `/api/events/{event}/wall` | operator | no | Bind doors to wall tiles in simulated-incident or teaching events; read-only previews elsewhere |
+| `POST` | `/api/events/{event}/wall/{door}/pause` | operator | no | Record a sandbox wall tile pause (simulated-incident or teaching events only) |
+| `POST` | `/api/events/{event}/wall/{door}/resume` | operator | no | Record a sandbox wall tile resume (simulated-incident or teaching events only) |
 | `GET` | `/api/health` | public | yes | Liveness check: ok and the version |
 | `GET` | `/api/history/ticket` | public | yes | JSON answer for trying an old FOSDEM 2025 ticket |
 | `POST` | `/api/pair` | public | yes | A device redeems a pairing code |

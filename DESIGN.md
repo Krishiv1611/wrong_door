@@ -41,7 +41,7 @@ desk ── preview ──► repair (planner) ──┤ publish: one transactio
 | A plan called "fewest moves (proven)" has no smaller plan | `repair._repair` (iterative deepening) | `tests/test_repair_differential.py` (independent brute force), `tools/check_plan.py` |
 | Someone holding any earlier schedule is told where their talk went | `views._build` (published history) | `tests/test_views.py`, `tests/test_benchmark.py` (64 real FOSDEM tickets) |
 | A door counts as covered only by a trusted, switched-on, uncovered screen showing the current card, or by qualifying current paper when no usable screen is active | `delivery.incident_state` | `tests/test_delivery.py`, `tests/test_sequences.py` (independent oracle) |
-| Delayed/reordered sheet reports never silently overwrite newer state | `delivery.record_sheet_event` (`expected_version`) | `tests/test_delivery.py`, `tests/test_drills.py` |
+| The volunteer form pins each report to the sheet version it displayed; a stale supplied version gets HTTP 409, and retrying the same recorded action with its original key is idempotent | `delivery.record_sheet_event` (`expected_version`), `static/volunteer.js` | `tests/test_delivery.py`, `tests/test_drills.py` |
 | Crowded doors respect one 4-line redirect budget across groups and individual lines | `views._apply_line_budget` | `tests/test_views.py` |
 | An incident closes only when every affected door is covered and no outdated sheet is reported up anywhere | `delivery.incident_state` | `tests/test_e17_http.py`, `tests/test_mutations.py` |
 | The auditor checks row integrity and ordering; an externally retained checkpoint can also expose a rewritten prefix | `store.chain_append`, `anchor.py` | `tests/test_store.py`, `tests/test_audit_db.py` ([Threats](docs/THREATS.md)) |

@@ -12,7 +12,7 @@ Choose the deployment that matches the evidence you need. Wrong Door runs locall
 
 ## Hosted browser demo
 
-- **Browser coverage:** Tested in Chromium, Firefox, and Playwright WebKit on Windows (`tests.e2e.test_live`: Chromium runs all 8 tests; Firefox and WebKit skip the 3 tests requiring Chromium's DevTools protocol, `ServiceWorker.stopAllWorkers`). Real Safari on macOS/iOS has not been tested.
+- **Browser coverage:** Current unittest discovery finds 21 tests in `tests.e2e.test_live.LiveDemo`; three call the Chromium-only worker-stop helper (`ServiceWorker.stopAllWorkers`) and skip on Firefox and WebKit. Real Safari on macOS/iOS has not been tested.
 - **Download size:** First visit fetches Pyodide 314.0.8 core and stdlib (about 7 MB compressed; 13.5 MB raw) plus four prebuilt moment databases (`start`, `after-publish`, `old-sheet-up`, `closed`, 5.1 MB raw total) and `wrongdoor.zip`, cached by the service worker for offline reuse.
 - **Storage and shared IDs:** All data stays in this browser (IndexedDB); nothing is sent to a server. Each browser creates its own sandbox event, so matching presets (`?moment=…`) share event IDs while edits stay separate per browser profile. Clearing site data or clicking **Reset** removes sandbox state.
 - **Ticket preview:** Links matching the precomputed archive inputs can show a labelled answer while Python starts, then hand off to the live ticket checker once ready.
@@ -26,7 +26,7 @@ Choose the deployment that matches the evidence you need. Wrong Door runs locall
 ## Independent checks
 
 - **Physical reports:** Wrong Door records operator and volunteer declarations for covered screens (`covered` / `restored`) and posted/removed paper sheets. It has no hardware sensor confirming an unobstructed display, an attentive reader, or paper taped to a door.
-- **Sheet observation ordering:** Delayed or reordered volunteer reports are guarded by per-sheet observation versions (`expected_version`) plus idempotency keys. Request reordering is simulated in tests rather than measured under real venue Wi-Fi packet loss.
+- **Sheet observation ordering:** The volunteer form pins each report to the sheet version it displayed. A stale supplied version receives HTTP 409 (`rejected:stale_version`), and retrying the same recorded action with its original key is idempotent. Direct HTTP callers that omit `expected_version` on a later posting can still be recorded; see [`docs/CONTRACTS.md`](CONTRACTS.md). Request reordering is simulated in tests rather than measured under real venue Wi-Fi packet loss.
 - **Trace checker scope:** `tools/check_trace.py` checks internal consistency of the ten-step `data_version 2` E17 recorded fixture across both branches, step boundaries (`observation_count`), naive comparator flags, and `[1, 3]` vs `[1, 2, 3]` comparison (older `data_version 1` files require explicit `--legacy`). It does not prove authenticity, physical paper reality, or live database integrity.
 - **Plan checker scope:** `tools/check_plan.py` re-searches plans up to three moves and can certify larger minimums when closed rooms and sole feasible destinations force every move, or verify impossibility when a displaced talk has no eligible room. Other larger minimums remain beyond its independent bound.
 - **Planted-bug controls:** Original short-run comparisons caught 1 of 12 in judge incident checks and 4 of 12 in chaos before the independent oracle was added; dedicated guard tests cover all 12 ([Testing](TESTING.md#planted-faults)).

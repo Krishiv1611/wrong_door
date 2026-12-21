@@ -38,8 +38,10 @@ The JSON below illustrates the schema only (it is not a sealed case).
 }
 ```
 
-`schedule` is `"sample"` (the FOSDEM 2025 four-room sample at Saturday 10:20) or a whole schedule in the
-format of `schedule.xml` export's JSON twin (`rooms`, `sessions`, as in `docs/CONTRACTS.md`).
+`schedule` is `"sample"` (the FOSDEM 2025 four-room sample at Saturday 10:20) or an object with `rooms` and `sessions` arrays matching `schedule_from_dict`:
+
+- Each entry in `rooms` requires `id`; optional fields are `label` (defaults to `id`), `seats` (int or `null`), `tags` (list of strings), and `has_screen` (bool, default `true`).
+- Each entry in `sessions` requires `guid`, `title`, `room`, `start` (ISO-8601 timestamp with UTC offset), and `end` (ISO-8601 timestamp with UTC offset); optional fields are `demand` (int or `null`), `demand_kind` (string or `null`), `locked` (bool, default `false`), `status` (string, default `"scheduled"`), `track` (string or `null`), `aliases` (list of strings), and `needs` (list of strings).
 
 | Step | Fields | What it does |
 |---|---|---|

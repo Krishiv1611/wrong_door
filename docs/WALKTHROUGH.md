@@ -4,11 +4,13 @@
 
 You’re at the conference desk. Two people have tickets for the same room, printed from different schedules. Can you get both to their talks and prove the door is safe to leave?
 
+**[Watch the demo (2:21)](https://youtu.be/s0yJDaNV5qk)** · overview, real FOSDEM data, live demo
+
 Use **Python 3.10 or newer** and a desktop browser. Run `python --version` first. If your system uses `py -3` on Windows or `python3` on macOS/Linux, substitute that launcher throughout. The local app uses the Python standard library. Once you have the files, the drill works offline on one computer. No account, phone, printer or network setup is required.
 
 ### 1. Choose a setup
 
-**Full evaluation from source.** Open PowerShell or Terminal in a writable folder. Install Git if needed, or extract the repository’s source ZIP and open the folder containing `README.md`, `wrongdoor`, `tests` and `tools`. If using Git, run these first.
+**Full evaluation (release ZIP or source checkout).** Download the release ZIP (`wrong-door-*.zip`) from the [latest release](https://github.com/Krishiv1611/wrong_door/releases/latest) and extract it into a writable folder containing `README.md`, `wrongdoor`, `tests` and `tools` — or clone the repository:
 
 ```text
 git clone https://github.com/Krishiv1611/wrong_door.git
@@ -22,9 +24,9 @@ python -m wrongdoor judge
 python -m wrongdoor drill
 ```
 
-Look for **RESULT: ok (11/11)**. The drill starts its own local server, walks through eight steps and restarts the process. Step 7 stays open with both redirects visible. Step 8 closes after the sheet comes down. The restart keeps update 3 and closes again after fresh reports. Both commands should exit 0. To retain the drill report, run `python -m wrongdoor drill --data-dir judge-report` with a fresh directory and open the printed report path.
+Look for **RESULT: ok (11/11)**. The drill starts its own local server, walks through eight steps (reconnect-first) and restarts the process. Step 7 stays open with both redirects visible. Step 8 closes after the sheet comes down. The restart keeps update 3 and closes again after fresh reports. Both commands should exit 0. To retain the drill report, run `python -m wrongdoor drill --data-dir judge-report` with a fresh directory and open the printed report path.
 
-**Single-file trial.** Download `wrongdoor.pyz` and `SHA256SUMS.txt` from the [latest release](https://github.com/Krishiv1611/wrong_door/releases/latest) into the same folder. Open a terminal there. Compare the digest from `Get-FileHash .\wrongdoor.pyz -Algorithm SHA256` in PowerShell with the checksum file, or use `sha256sum -c SHA256SUMS.txt` on Linux or `shasum -a 256 -c SHA256SUMS.txt` on macOS. Stop if the digest differs. Run `python wrongdoor.pyz drill`, then use `python wrongdoor.pyz --data-dir judge-desk` for step 2. Use the source checkout for the complete test suite, independent audit and fault injection.
+**Single-file trial (`wrongdoor.pyz`).** Download `wrongdoor.pyz` (and `SHA256SUMS.txt` if verifying checksums) from the [latest release](https://github.com/Krishiv1611/wrong_door/releases/latest) into the same folder. Compare the digest from `Get-FileHash .\wrongdoor.pyz -Algorithm SHA256` in PowerShell with its line in `SHA256SUMS.txt` (or download both listed files to run `sha256sum -c SHA256SUMS.txt` on Linux / `shasum -a 256 -c SHA256SUMS.txt` on macOS). Stop if the digest differs. Run `python wrongdoor.pyz drill` or `python wrongdoor.pyz verify --sections benchmark`, then use `python wrongdoor.pyz --data-dir judge-desk` for step 2. Full 11-check `judge`, `chaos`, the independent auditor, and the complete test suite require the release ZIP or a source checkout.
 
 ### 2. Open a fresh practice desk
 

@@ -3,7 +3,7 @@
 ## Challenge a result in three tasks
 
 1. **Run the eleven checks.** `python -m wrongdoor judge` exits `0` with `RESULT: ok (11/11)` after checking planning, both recovery orders, restart recovery, lost-reply retry, the independent auditor, the archived Swift swap, and the 12 planted-fault guards ([`tests/test_judge.py`](../tests/test_judge.py)).
-2. **Replay both recovery orders.** Walk through [Run the full incident locally](WALKTHROUGH.md#run-the-full-incident-locally) or run `python -m wrongdoor drill` (exits `0`). Step 7 stays open with both redirects visible and step 8 closes only after the old sheet is reported removed ([`tests/test_drills.py`](../tests/test_drills.py), [`tests/test_e17_http.py`](../tests/test_e17_http.py)).
+2. **Walk reconnect-first, or compare both orders.** Run `python -m wrongdoor drill` or follow [Run the full incident locally](WALKTHROUGH.md#run-the-full-incident-locally) for the reconnect-first path (step 7 stays open with both redirects visible; step 8 closes only after the old sheet is reported removed). To compare both recovery orders, use the two-branch replay or `python -m wrongdoor judge` ([`tests/test_drills.py`](../tests/test_drills.py), [`tests/test_e17_http.py`](../tests/test_e17_http.py)).
 3. **Run a deliberate fault.** `python -m wrongdoor chaos --seed 7 --duration 15 --unsafe double-receipt` plants a double-receipt bug in a real server; expect `CAUGHT` and exit `3` ([`tests/test_chaos.py`](../tests/test_chaos.py)).
 
 The independent delivery model re-computes door coverage and incident closure directly from recorded observations without calling `wrongdoor/delivery.py` ([`tests/test_sequences.py`](../tests/test_sequences.py)).

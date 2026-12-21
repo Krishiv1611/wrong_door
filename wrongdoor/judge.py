@@ -170,6 +170,8 @@ def check_planted_bugs() -> Tuple[Optional[bool], str]:
         suite = unittest.defaultTestLoader.loadTestsFromName("tests.test_mutations.SabotageTests")
     except (ImportError, AttributeError):
         return None, "needs the tests/ folder (a clone or the release ZIP), not the single-file .pyz"
+    if "tests.test_mutations" not in sys.modules:
+        return None, "needs the tests/ folder (a clone or the release ZIP), not the single-file .pyz"
     result = unittest.TestResult()
     suite.run(result)
     count = len(getattr(sys.modules.get("tests.test_mutations"), "SABOTAGES", ()))  # loaded by the test, not here

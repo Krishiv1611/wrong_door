@@ -73,9 +73,26 @@ def _planted(unsafe: str, command: list[str]) -> int:
     return 3 if rc == 1 else 1
 
 
+def _missing_full_tools(command: str, need_tests: bool = False) -> bool:
+    """Explain clearly when a single-file .pyz lacks tools/ or tests/ needed for full checks."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    missing = [rel for rel in (("tools/audit_db.py",) + (("tests/test_mutations.py",) if need_tests else ()))
+               if not (root / rel).is_file()]
+    if not missing:
+        return False
+    print(f"Full {command} needs {', '.join(missing)} from the release ZIP or a source checkout, "
+          "not the single-file .pyz.\nWith wrongdoor.pyz, run: python wrongdoor.pyz drill  or  "
+          "python wrongdoor.pyz verify --sections benchmark", file=sys.stderr)
+    return True
+
+
 def _chaos(seed: int, duration: float, unsafe: str | None, runs: int) -> int:
     if unsafe is not None:
         return _planted(unsafe, ["chaos", "--seed", str(seed), "--duration", str(duration), "--runs", str(runs)])
+    if _missing_full_tools("chaos"):
+        return 2
     from wrongdoor import chaos
 
     return chaos.run(seed, duration) if runs == 1 else chaos.run_many(seed, duration, runs)
@@ -86,6 +103,8 @@ def _judge(unsafe: str | None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # talk titles are not all ASCII; Windows consoles default to cp1252
     if unsafe is None:
+        if _missing_full_tools("judge", need_tests=True):
+            return 2
         from wrongdoor import judge
 
         return judge.run(sys.stdout)
