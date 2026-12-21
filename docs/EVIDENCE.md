@@ -8,7 +8,7 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 
 ## Automated checks
 
-- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->dce30fc4ca08fc1432053f2c123196d01d954e12<!-- /claim -->. The unit section passed <!-- claim:unit#counts.passed -->366<!-- /claim --> of <!-- claim:unit#counts.automated -->366<!-- /claim --> checks. The security section passed <!-- claim:security#counts.passed -->10<!-- /claim --> of <!-- claim:security#counts.automated -->10<!-- /claim --> in <!-- claim:security#counts.seconds -->114.89<!-- /claim --> s.
+- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->b18b774f4c068d2e4ec5a9936e8f40e7beea331b<!-- /claim -->. The unit section passed <!-- claim:unit#counts.passed -->427<!-- /claim --> of <!-- claim:unit#counts.automated -->428<!-- /claim --> checks. The security section passed <!-- claim:security#counts.passed -->11<!-- /claim --> of <!-- claim:security#counts.automated -->11<!-- /claim --> in <!-- claim:security#counts.seconds -->174.54<!-- /claim --> s.
 - Planner differential check against an independent brute force (`evidence/differential.json`).
 - Playwright browser suite (`tests/e2e/test_e17.py`: `WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v`), covering plain HTTP volunteer flow, stale previews, serialized sign polling, durable drill milestones, responsive viewports (320/390/420/1024/1366), 200% zoom, 35 doors, focus persistence, and all 64 historical sign lines.
 
@@ -78,13 +78,28 @@ Nothing here is claimed until its result is recorded.
 | Soak | Overnight run at `bf066b4`: 5 h 39 min of 9 h, ended by a Windows Update restart (11 harness errors, 3 oracle disagreements not reproduced). A 6-hour run on the frozen commit `aaaa06e` started 20 Dec 20:11 UTC on the owner's laptop | Its result will be added exactly as `tools/soak_evidence.py` reports it |
 | Anonymous GitHub access, Pages, release download | Pending (owner, at go-public) | Status codes and what each page showed will be recorded |
 
+**Soak issue: runner reported passed=False; dirty git tree; 1 error; 2 oracle disagreements; first failure: S01: timed out; unexplained request errors: 1; oracle disagreements: 2.**
+
+### Soak run (`evidence/soak_aaaa06e.json`, commit `aaaa06e`)
+
+run at commit aaaa06e (complete=True, passed=False).
+All actors are scripted or simulated on one machine with serial polling.
+
+- Duration: achieved 6.00 h (21602.15 s) vs planned 6.00 h (21600 s)
+- Shape: 20 doors, 42 changes, 5 restarts
+- Polls and errors: 113,794 total polls, 1 errors, 0 invariant failures, 2 oracle disagreements, 0 failed state reads
+- Per-sample percentiles (not global): p50 median 79.41 ms, worst 99.30 ms; p95 median 105.12 ms, worst 133.19 ms
+- Server memory: 30.3 MB at the start, 60.8 MB at the end, peak 61.2 MB; trend +6.72 MB per hour over 360 samples (a trend, not a leak verdict)
+- Database size: 0.391 MB -> 76.840 MB
+- Log: `soak-6h.log` (374 lines)
+
 ### Prior author-run manual browser notes (19 Dec, Task 11–12)
 
 Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; they predate the Endurance finish plan and are superseded by the E6 checks and Playwright suite.
 
 ## Not run yet (no claim is made)
 
-- **Soak:** see the table above (one partial overnight run; a 6-hour run on `aaaa06e` in progress when this was written).
+- **Soak:** see the table and `evidence/soak_aaaa06e.json` block above (one partial overnight run at `bf066b4`; 6-hour run at `aaaa06e` finished `complete=True`, `passed=False`).
 - **O1 (outside organizer's real schedule):** not run.
 - **Held-out cases (`python -m wrongdoor heldout`):** no independently authored cases were sealed or run in this pass.
 - **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). No printer is available; the QR is decoded from a rendered image, and a real-phone scan from the screen is pending (table above).
