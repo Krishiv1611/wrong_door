@@ -321,7 +321,7 @@ async function restartRuntime() {
 async function control(rel, url) {
   if (rel === "__live/compare-rule") {
     const slug = url.searchParams.get("rule");
-    if (slug !== "old-sheet-current" && slug !== "double-receipt") {
+    if (!["old-sheet-current", "double-receipt", "restart-ignored", "sheet-code"].includes(slug)) {
       return Response.json({ error: "Unknown demo rule." }, { status: 400 });
     }
     const { server } = await live();
