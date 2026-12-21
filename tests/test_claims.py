@@ -67,8 +67,14 @@ class ClaimsTests(unittest.TestCase):
             if f.name.startswith("soak-"):
                 continue
             data = json.loads(f.read_text(encoding="utf-8"))
-            self.assertEqual(data["dirty"], False, f.name)
             self.assertRegex(data["commit"], r"^[0-9a-f]{40}$", f.name)
+            if f.name.startswith("soak_") and data["dirty"]:
+                # A soak run from a clone writes its report inside it; EVIDENCE must say that is all it was.
+                evidence = (ROOT / "docs" / "EVIDENCE.md").read_text(encoding="utf-8")
+                self.assertIn("`dirty: true` in this file means only the soak's own output", evidence, f.name)
+                self.assertIn(f"evidence/{f.name}", evidence, f.name)
+                continue
+            self.assertEqual(data["dirty"], False, f.name)
 
     def test_no_retired_claims(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")

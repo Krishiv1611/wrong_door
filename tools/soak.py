@@ -242,6 +242,29 @@ def _rss_windows(pid: int) -> Optional[float]:
         kernel32.CloseHandle(handle)
 
 
+def tree_dirty_except(out_dir: Optional[Path], fallback: Optional[bool]) -> Optional[bool]:
+    """Is the checkout changed, not counting the soak's own output folder when it sits inside the checkout?
+
+    Running the soak from a clone with --out inside it makes git list that folder as untracked; that is the
+    run's own report, not a change to the code being soaked.
+    """
+    try:
+        done = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain"], capture_output=True, text=True,
+                              timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return fallback
+    if done.returncode != 0:
+        return fallback
+    skip = None
+    if out_dir is not None:
+        try:
+            skip = Path(out_dir).resolve().relative_to(ROOT.resolve()).as_posix().rstrip("/") + "/"
+        except ValueError:
+            skip = None
+    lines = [ln for ln in done.stdout.splitlines() if ln.strip()]
+    return any(not (skip and ln[3:].strip('"').startswith(skip) and ln.startswith("??")) for ln in lines)
+
+
 def judge_screen(desk_kind: str, oracle: Any, door: str, start: float, end: float) -> str:
     """Compare the desk's screen state with the oracle over the window in which the desk read its own clock.
 
@@ -555,8 +578,10 @@ class SoakRunner:
     def build_report(self, requested_duration: float, runner_error: Optional[str] = None,
                      complete: bool = True) -> Dict[str, Any]:
         g = git_state()
+        out_dir = getattr(self, "checkpoint_path", None)
         return {
-            "mode": self.mode, "commit": g.commit, "dirty": g.dirty,
+            "mode": self.mode, "commit": g.commit,
+            "dirty": tree_dirty_except(out_dir.parent if out_dir is not None else None, g.dirty),
             "complete": complete,
             "started_utc": self.started.isoformat(timespec="seconds"),
             "stopped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

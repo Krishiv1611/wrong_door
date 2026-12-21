@@ -85,6 +85,8 @@ Nothing here is claimed until its result is recorded.
 run at commit aaaa06e (complete=True, passed=False).
 All actors are scripted or simulated on one machine with serial polling.
 
+`dirty: true` in this file means only the soak's own output: the run wrote its report into `soak-out/` inside the clone it ran from, which git lists as untracked. In that clone, `git status --short` shows `?? soak-out/` and no tracked file changed, so the soaked code is exactly `aaaa06e` (checked 21 Dec 2026). `tools/soak.py` no longer counts its own output folder from commit `1d45c03` on. The two oracle disagreements are explained in [LIMITS](LIMITS.md#soak-harness-change-after-the-6-hour-run-21-dec-2026).
+
 - Duration: achieved 6.00 h (21602.15 s) vs planned 6.00 h (21600 s)
 - Shape: 20 doors, 42 changes, 5 restarts
 - Polls and errors: 113,794 total polls, 1 errors, 0 invariant failures, 2 oracle disagreements, 0 failed state reads

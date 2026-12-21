@@ -28,6 +28,19 @@ class SoakSmoke(unittest.TestCase):
         self.assertAlmostEqual(trend["slope_mb_per_hour"], 30.0, places=1)
         self.assertIsNone(memory_trend([{"t": 1, "rss_mb": None}]))
 
+    def test_soak_output_inside_the_checkout_is_not_dirt(self):
+        """A run with --out inside the clone must not mark the soaked code as changed."""
+        import shutil
+        from tools.soak import ROOT as SOAK_ROOT, tree_dirty_except
+        base = tree_dirty_except(None, None)
+        out = Path(tempfile.mkdtemp(prefix="soak-test-out-", dir=SOAK_ROOT))
+        try:
+            (out / "soak-x.json").write_text("{}", encoding="utf-8")
+            self.assertTrue(tree_dirty_except(None, None))      # git does see the new folder
+            self.assertEqual(tree_dirty_except(out, None), base)  # but not as a change to the code
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+
     def test_threshold_crossed_during_the_state_read_is_not_a_disagreement(self):
         """The two 6-hour-soak disagreements: a paused door aged past 8 s (or 30 s) inside the 0.2 s state read."""
         from tools.soak import judge_screen
