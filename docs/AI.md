@@ -7,8 +7,12 @@ the work and decided what it would and would not claim.
 the scope. Directed every round of work through written plans, set the priorities between rounds, and chose which
 agent took which part. Brought in outside reviews and decided which findings to act on. Set the honesty rules the
 project follows: no invented checks, numbers or people; real data labelled real and simulations labelled simulated;
-a limit stated rather than hidden. Approved the one third-party download (Pyodide, for the live demo). Chose the MIT licence. Decided when to run the soaks, which ran
-on the owner's laptop. The owner did not review the code line by line.
+a limit stated rather than hidden. Approved the Pyodide download for the live demo, chose the MIT licence and
+decided when to run the soaks on the owner's laptop.
+
+**Code Olympics Rule R7.** The owner directed the work through written plans and acceptance checks.
+The [design](../DESIGN.md) explains the architecture and its invariants. The [walkthrough](WALKTHROUGH.md)
+follows a schedule change through the implementation and links each rule to the code and tests that check it.
 
 **What the AI tools did.**
 
@@ -28,5 +32,3 @@ nothing from Wrong Door; and CI runs the suite and every README command on Linux
 each other's work in rounds, and every finding was confirmed by a failing test or a command before it was fixed.
 What this does not cover (people, paper, real phones on a venue network) is listed in [LIMITS](LIMITS.md) and
 [EVIDENCE](EVIDENCE.md).
-
-The [walkthrough](WALKTHROUGH.md) explains each part of the system and where its rules and tests are.

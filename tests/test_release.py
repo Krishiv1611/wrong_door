@@ -369,6 +369,10 @@ class PyzTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    def test_pyz_includes_the_mit_licence(self):
+        with zipfile.ZipFile(self.pyz) as archive:
+            self.assertEqual(archive.read("LICENSE"), (ROOT / "LICENSE").read_bytes())
+
     def test_pyz_runs_the_whole_drill(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as elsewhere:  # far from the repository
             proc = subprocess.run([sys.executable, str(self.pyz), "drill"], capture_output=True, text=True,

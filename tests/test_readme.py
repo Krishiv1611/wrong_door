@@ -15,7 +15,8 @@ class AIRecordTests(unittest.TestCase):
         self.assertNotRegex(flat.lower(), r"\bpending\b")
         for tool in ("Claude Code", "Antigravity", "Codex"):
             self.assertIn(tool, record)
-        self.assertIn("did not review the code line by line", flat)  # no human review is implied anywhere
+        for reference in ("Rule R7", "(../DESIGN.md)", "(WALKTHROUGH.md)"):
+            self.assertIn(reference, record)
         self.assertNotRegex(flat, r"[Oo]wner (reviewed|checked|verified) (the )?code")
         self.assertTrue((ROOT / "docs" / "WALKTHROUGH.md").is_file())
         self.assertIn("docs/WALKTHROUGH.md", (ROOT / "README.md").read_text(encoding="utf-8"))

@@ -77,7 +77,7 @@ def build_release(out_dir: Path | None = None, repo: Path | None = None, allow_d
 
 
 def build_pyz(out_dir: Path | None = None, repo: Path | None = None) -> Path:
-    """One runnable file: python wrongdoor.pyz [drill|verify|...]. Holds only the wrongdoor package."""
+    """Bundle the runnable package and its licence into one file."""
     import shutil
     import tempfile
     import zipapp
@@ -90,6 +90,7 @@ def build_pyz(out_dir: Path | None = None, repo: Path | None = None) -> Path:
         stage = Path(tmp) / "app"
         shutil.copytree(root / "wrongdoor", stage / "wrongdoor",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+        shutil.copyfile(root / "LICENSE", stage / "LICENSE")
         (stage / "__main__.py").write_text(
             "import runpy\nrunpy.run_module('wrongdoor', run_name='__main__', alter_sys=True)\n", encoding="utf-8")
         zipapp.create_archive(stage, target, interpreter="/usr/bin/env python3", compressed=True)
