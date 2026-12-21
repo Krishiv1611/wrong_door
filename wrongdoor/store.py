@@ -174,6 +174,7 @@ class Store:
         self.durable = durable
         self.reuse_connection = reuse_connection
         self._shared: Optional[sqlite3.Connection] = None
+        self._write_lock = threading.Lock()
         # Revisions are immutable and append-only, so parsed ones are cached per event (new rows only).
         self._rev_cache: Dict[str, List[Revision]] = {}
         self._rev_lock = threading.Lock()
@@ -267,17 +268,19 @@ class Store:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        conn = self._connect()
-        try:
-            conn.execute("BEGIN IMMEDIATE")
+        # Queue this server's writer threads before taking SQLite's cross-process write lock.
+        with self._write_lock:
+            conn = self._connect()
             try:
-                yield conn
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
-            conn.execute("COMMIT")
-        finally:
-            self._release(conn)
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    yield conn
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
+                conn.execute("COMMIT")
+            finally:
+                self._release(conn)
 
     # ------------------------------------------------------------ history chain
 

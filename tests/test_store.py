@@ -1,8 +1,10 @@
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 from wrongdoor.fixtures import load_sample
 from wrongdoor.schedule import canonical_json, schedule_to_dict
@@ -50,6 +52,21 @@ class StoreTests(unittest.TestCase):
                 self.store.append_revision(conn, self.event, self.sample, (), 1, "t", "r", "a", "k", "d")
                 raise RuntimeError("boom")
         self.assertEqual(self.store.head(self.event).number, 1)
+
+    def test_concurrent_writer_waits_past_sqlite_timeout(self):
+        ready = Event()
+
+        def append():
+            ready.set()
+            return self._append(self.sample, "next")
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.store.transaction():
+                pending = executor.submit(append)
+                self.assertTrue(ready.wait(5))
+                with self.assertRaises(TimeoutError):
+                    pending.result(timeout=3)
+            self.assertEqual(pending.result(timeout=5).number, 2)
 
     def test_invariants_clean(self):
         self.assertEqual(check_invariants(self.store, self.event), [])
