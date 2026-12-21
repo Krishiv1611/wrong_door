@@ -2,10 +2,6 @@
 
 > **You wrote down "Swift, K.4.401, 15:10". Before the day, two Swift talks in that room swapped times. Which one are you about to walk into?**
 
-![Automated recording of the real app, four steps: the Swift question on the landing page; the archive lookup asking which of two talks was meant; the desk with every screen on update 3, a naive board that would already close and Wrong Door keeping it open for the old sheet; the sheet reported down and All doors done](docs/media/demo.gif)
-
-<sub>Automated recording of the real app (no narration, made by <a href="tools/record_demo.py">tools/record_demo.py</a>).</sub>
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.svg">
   <img src="docs/img/hero.svg" alt="At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door">
@@ -13,7 +9,14 @@
 
 **[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · **Run it locally:** `python -m wrongdoor` · **Check it in about 11 s:** `python -m wrongdoor judge` · **Kill it while it works:** `python -m wrongdoor chaos`
 
-**Code Olympics Winter 2026 · Endurance lane** · Python 3.10+, standard library only, offline · [CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
+**Code Olympics Winter 2026 · Endurance lane** · Python 3.10+, standard library only, offline · [![CI](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) · [Live site](https://krishiv1611.github.io/wrong_door/) · [Design](DESIGN.md) · [Evidence](docs/EVIDENCE.md) · [Limits](docs/LIMITS.md)
+
+| Start here | What happens |
+|---|---|
+| [Check my Swift ticket](https://krishiv1611.github.io/wrong_door/live/?go=history/ticket%3Froom%3DK.4.401%26day%3D2025-02-01%26time%3D15%3A10%26title%3DSwift) | Opens the archived FOSDEM 2025 lookup prefilled with `K.4.401`, `15:10`, `Swift` |
+| [Resolve the old sheet](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) | Opens update 3 with `S-UD2.218A-2-01` still up so you can compare the naive board and close it safely |
+| [Try to fool it](https://krishiv1611.github.io/wrong_door/live/#rule-demo) | Compares the normal rule against four deliberately broken rules in disposable practice incidents |
+| [Run locally](https://github.com/Krishiv1611/wrong_door/releases/tag/v0.1.0) | `python wrongdoor.pyz drill` (single file) or `python -m wrongdoor` from a clone |
 
 That happened at FOSDEM 2025: in K.4.401 on Saturday, *Why Swift is the Next Big Thing for IoT* moved from 15:10 to 15:25 and *Blink them to death using Embedded Swift* moved from 15:25 to 15:10 (30 January schedule → final schedule, [archived](wrongdoor/data/fosdem2025/PROVENANCE.md)). Someone holding the earlier schedule finds the right door and the wrong talk.
 
@@ -21,7 +24,21 @@ It gets worse when a room is lost and the schedule changes twice. In the simulat
 
 **On FOSDEM 2025's historical schedule change, Wrong Door accounts for <!-- claim:benchmark#details.counts.wrong_door.direct -->64<!-- /claim --> of <!-- claim:benchmark#details.rows -->64<!-- /claim --> changed tickets at their old doors** (<!-- claim:benchmark#details.counts.wrong_door.individual_direct -->17<!-- /claim --> individual directions, <!-- claim:benchmark#details.counts.wrong_door.grouped_direct -->29<!-- /claim --> shared track notices, and <!-- claim:benchmark#details.counts.wrong_door.not_listed_direct -->18<!-- /claim --> no-longer-listed notices; no attendance effect has been measured, and not-listed does not prove cancellation). Looking the talk up in the final timetable finds <!-- claim:benchmark#details.counts.timetable_by_id.correct -->46<!-- /claim --> by ID and <!-- claim:benchmark#details.counts.title_exact.correct -->42<!-- /claim --> by title; a now-and-next door sign helps <!-- claim:benchmark#details.counts.current_only.correct -->3<!-- /claim -->.
 
+<details>
+<summary>Watch the automated walkthrough (GIF, no audio)</summary>
+
+![Automated recording of the real app, four steps: the Swift question on the landing page; the archive lookup asking which of two talks was meant; the desk with every screen on update 3, a naive board that would already close and Wrong Door keeping it open for the old sheet; the sheet reported down and All doors done](docs/media/demo.gif)
+
+<sub>Automated recording of the real app (no narration, made by <a href="tools/record_demo.py">tools/record_demo.py</a>).</sub>
+
+</details>
+
+<details>
+<summary>See the full desk screenshot</summary>
+
 ![The desk: an open incident, the selected sign UD2.218A with both directions, and the one old sheet still up](docs/img/desk-1366.png)
+
+</details>
 
 ## Judging in five minutes
 

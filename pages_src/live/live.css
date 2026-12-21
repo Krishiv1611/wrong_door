@@ -3,6 +3,13 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 .live-banner a { color: #fff; font-weight: 700; }
 .live-main { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
 .live-status { font-weight: 600; }
+.live-hint { margin: .25rem 0 .75rem; padding: .55rem .8rem; border-left: 3px solid #0b5cad; background: #f0f6fc; font-size: .95rem; }
+.rule-demo { margin: 1rem 0; padding: .65rem .9rem; border: 1px solid #d5d7da; border-radius: 6px; background: #fff; }
+.rule-demo summary { cursor: pointer; font-weight: 600; }
+.rule-buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0; }
+.rule-buttons button { padding: .4rem .7rem; border: 1px solid #c0c6cf; border-radius: 5px; background: #f8f9fa; color: #1d1d1f; cursor: pointer; font: inherit; font-size: .92rem; }
+.rule-buttons button:hover:not(:disabled) { background: #e9eef5; }
+.rule-buttons button:disabled { opacity: .6; cursor: wait; }
 progress { width: 100%; height: .6rem; }
 .live-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: 1.25rem 0; }
 .live-button { background: #0b5cad; color: #fff; padding: .6rem 1.1rem; border-radius: 6px; text-decoration: none; font-weight: 700; border: 0; cursor: pointer; font: inherit; }

@@ -19,6 +19,7 @@
       <a href="../replay.html">Recorded run</a> or run <code>python -m wrongdoor</code> locally.</p>
   </noscript>
   <p id="status" class="live-status" role="status" aria-live="polite">Starting…</p>
+  <p id="moment-hint" class="live-hint" hidden></p>
   <progress id="progress" max="4" value="0"></progress>
   <section id="instant-ticket" aria-label="Archived ticket preview" aria-live="polite" hidden>
     <p id="instant-answer"></p>
@@ -30,13 +31,15 @@
     <button type="button" id="reset" hidden>Reset the demo</button>
     <button type="button" id="retry" hidden>Retry startup</button>
   </p>
-  <details id="rule-demo" hidden>
+  <details id="rule-demo" class="rule-demo" hidden>
     <summary>Break a rule</summary>
-    <p>Compare the normal result with a deliberately broken rule in a separate practice incident.</p>
-    <button type="button" data-rule="old-sheet-current">Count yesterday's sheet as current</button>
-    <button type="button" data-rule="double-receipt">Count a receipt twice</button>
-    <button type="button" data-rule="restart-ignored">Count a report from before a restart</button>
-    <button type="button" data-rule="sheet-code">Accept a wrong sheet check code</button>
+    <p>Try to fool it: compare the normal rule with a deliberately broken rule in a separate practice incident.</p>
+    <div class="rule-buttons">
+      <button type="button" data-rule="old-sheet-current">Count yesterday's sheet as current</button>
+      <button type="button" data-rule="double-receipt">Count a receipt twice</button>
+      <button type="button" data-rule="restart-ignored">Count a report from before a restart</button>
+      <button type="button" data-rule="sheet-code">Accept a wrong sheet check code</button>
+    </div>
     <p id="rule-result" role="status"></p>
   </details>
   <div id="choice-box" class="live-fallback prominent" hidden>

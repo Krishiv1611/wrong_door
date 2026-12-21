@@ -123,15 +123,21 @@ class _Run:
         end = f"2025-02-01T{hh + (mm + 30) // 60:02d}:{(mm + 30) % 60:02d}:00+01:00"
         body = {"closures": [{"room": room, "start": start, "end": end}], "demands": {}}
         key = f"chaos-{len(self.accepted)}-{self.rng.randrange(10 ** 9)}"
+        preview_id: Optional[str] = None
 
         def attempt() -> None:
-            st, prev = self.call("POST", f"/api/events/{self.ev}/preview", body, operator=True)
-            if st != 200 or prev.get("outcome", {}).get("kind") not in ("plan_minimal", "plan_unproven"):
-                self.refusals += 1
-                self.closed_slots.add((room, slot))
-                return
+            nonlocal preview_id
+            # Reuse the first preview on retry so a lost publish reply reconciles via the same idempotency key
+            # instead of generating a second preview against the new head and tripping a 409 digest conflict.
+            if preview_id is None:
+                st, prev = self.call("POST", f"/api/events/{self.ev}/preview", body, operator=True)
+                if st != 200 or prev.get("outcome", {}).get("kind") not in ("plan_minimal", "plan_unproven"):
+                    self.refusals += 1
+                    self.closed_slots.add((room, slot))
+                    return
+                preview_id = prev["id"]
             st, res = self.call("POST", f"/api/events/{self.ev}/publish",
-                                {"preview_id": prev["id"], "idem_key": key}, operator=True)
+                                {"preview_id": preview_id, "idem_key": key}, operator=True)
             if st == 200 and res.get("kind") in ("ok", "duplicate"):
                 self.accepted[key] = res["revision"]
                 self.closed_slots.add((room, slot))
@@ -365,7 +371,7 @@ def run(seed: int, duration_s: float, out: TextIO = sys.stdout, totals: Optional
         data = Path(tmp) / "data"
         r = _Run(seed, duration_s, data, out)
         print(f"chaos run, seed {seed}, {duration_s:g} s, {len(r.doors)} doors; desk: "
-              f"http://127.0.0.1:{r.port}/desk#k={r.srv.key}", file=out, flush=True)
+              f"http://127.0.0.1:{r.port}/desk#k=<redacted>", file=out, flush=True)
         try:
             oracle = oracle_type(data / "wrongdoor.db", r.ev, r.doors)
             r.observer = oracle

@@ -393,6 +393,8 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    # Default listen backlog of 5 drops/delays bursts when 50 doors poll simultaneously on Windows.
+    request_queue_size = 128
     # On Windows, SO_REUSEADDR lets two servers share a port; use exclusive binding instead.
     allow_reuse_address = sys.platform != "win32"
 

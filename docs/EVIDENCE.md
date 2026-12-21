@@ -29,25 +29,13 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 
 ## CI
 
-- **Date (UTC):** 2026-12-19
-- **Latest passing code commit:** `dce30fc` ([run `50515812145`](https://github.com/Krishiv1611/wrong_door/actions/runs/50515812145), `success`, 3m39s)
-  - `test (ubuntu-latest, 3.10)`: pass
-  - `test (ubuntu-latest, 3.12)`: pass
-  - `test (ubuntu-latest, 3.14)`: pass
-  - `test (windows-latest, 3.10)`: pass
-  - `test (windows-latest, 3.12)`: pass
-  - `test (windows-latest, 3.14)`: pass
-  - `test (macos-latest, 3.10)`: pass
-  - `test (macos-latest, 3.12)`: pass
-  - `test (macos-latest, 3.14)`: pass
-  - `verify`: pass
-  - `e2e (chromium)`: pass (40/40)
-  - `e2e (webkit, informational)`: pass (40/40)
-  - `e2e (firefox, informational)`: fail (38/40; details under **Browsers** below; non-blocking)
-- **Prior CI runs:**
-  - `50503486605` (`efb8a23`, cancelled): exposed 3 defects fixed in `68b35a2` (drill directory outside `tempfile.gettempdir()`, post-hold auto-re-preview clearing `#publish-result`, and `socket.getfqdn()` 35 s stall per server bind on macOS).
-  - `50506175060` (`68b35a2`, `success`, 3m29s): 11/11 blocking jobs + WebKit passed; Firefox failed during `apt-get update` with HTTP `403 Forbidden` from `packages.microsoft.com`.
-  - `50515039876` (`0261ac2`, `failure`, 4m24s): 10/11 blocking jobs + WebKit passed; `test (windows-latest, 3.12)` failed in `wrongdoor/drillscript.py:_restart_check` (`expected closed after fresh post-restart reports`) due to sequential 4-door polling; fixed in `dce30fc` by polling concurrently in `_report_all` (regression test in `tests/test_check_trace.py`).
+- **Latest runs:** see [GitHub Actions (`ci.yml`)](https://github.com/Krishiv1611/wrong_door/actions/workflows/ci.yml) on `main`.
+- **Recorded milestones:**
+  - `1c02935` ([run `50774922107`](https://github.com/Krishiv1611/wrong_door/actions/runs/50774922107), `success`): 17/17 jobs passed after re-running queue-cancelled `readme-cold-run (macos-latest)`.
+  - `a810ce0` ([tag `v0.1.0` run `50780040678`](https://github.com/Krishiv1611/wrong_door/actions/runs/50780040678), `success`): 17/17 jobs passed.
+  - `a810ce0` ([`main` run `50779915514`](https://github.com/Krishiv1611/wrong_door/actions/runs/50779915514), `failure`): `test (ubuntu-latest, 3.14)` failed `chaos` (`head 29, last accepted 28` after a lost publish reply) and `readme-cold-run (windows-latest)` failed `security` (`test_fuzz_after_load_is_stable`, `19 != 0 : round 2: timed out`, `load p95 2883.88 ms`). Both investigated and addressed on `main` (preview reuse on publish retry in `wrongdoor/chaos.py`; `Server.request_queue_size = 128` in `wrongdoor/web.py`).
+  - `dce30fc` ([run `50515812145`](https://github.com/Krishiv1611/wrong_door/actions/runs/50515812145), `success`, 3m39s): earlier baseline before `e2e-live` was added.
+  - `50503486605` (`efb8a23`, cancelled), `50506175060` (`68b35a2`, `success`), `50515039876` (`0261ac2`, `failure`, fixed in `dce30fc`): prior history kept in GitHub Actions.
 
 ## Browsers
 
@@ -73,10 +61,10 @@ Nothing here is claimed until its result is recorded.
 | Printed sheet on paper | **Not possible** (no printer) | A4 and Letter PDFs rendered by Chromium and checked: one page, nothing past the edge (`tests/e2e/test_print.py`) |
 | First-time user / blind comprehension test | **Not run** (no participants) | None; no claim about how people read the signs |
 | Held-out cases by a non-author | **Not run** (no second person) | None; see `heldout/README.md` |
-| Fresh clone and release ZIP on a second machine | **Not possible** (one laptop) | CI job `readme-cold-run` runs every README command on a fresh checkout on Linux, Windows and macOS once CI is enabled |
+| Fresh clone and release ZIP on a second machine | **Not possible** (one laptop) | CI job `readme-cold-run` runs every README command on a fresh checkout on Linux, Windows and macOS |
 | Explaining every part without notes | Owner's own check | `docs/WALKTHROUGH.md` is the study guide; no claim that a review happened beyond `docs/AI.md` |
-| Soak | Overnight run at `bf066b4`: 5 h 39 min of 9 h, ended by a Windows Update restart (11 harness errors, 3 oracle disagreements not reproduced). A 6-hour run on the frozen commit `aaaa06e` started 20 Dec 20:11 UTC on the owner's laptop | Its result will be added exactly as `tools/soak_evidence.py` reports it |
-| Anonymous GitHub access, Pages, release download | Pending (owner, at go-public) | Status codes and what each page showed will be recorded |
+| Soak | Overnight run at `bf066b4`: 5 h 39 min of 9 h, ended by a Windows Update restart (11 harness errors, 3 oracle disagreements not reproduced). Six-hour run at `aaaa06e`: archived as failed historical evidence in [`evidence/history/soak_aaaa06e.json`](../evidence/history/soak_aaaa06e.json) | 3-hour run at `8624d0b` evaluated separately once complete |
+| Anonymous GitHub access, Pages, release download | Verified | Repo HTTP `200`, Pages live at `https://krishiv1611.github.io/wrong_door/`, release [`v0.1.0`](https://github.com/Krishiv1611/wrong_door/releases/tag/v0.1.0) published |
 
 **Soak issue: runner reported passed=False; dirty git tree; 1 error; 2 oracle disagreements; first failure: S01: timed out; unexplained request errors: 1; oracle disagreements: 2.**
 
@@ -87,7 +75,7 @@ Indexed in [`evidence/history/INDEX.json`](../evidence/history/INDEX.json) as a 
 run at commit aaaa06e (complete=True, passed=False).
 All actors are scripted or simulated on one machine with serial polling.
 
-`dirty: true` in this file means only the soak's own output: the run wrote its report into `soak-out/` inside the clone it ran from, which git lists as untracked. In that clone, `git status --short` shows `?? soak-out/` and no tracked file changed, so the soaked code is exactly `aaaa06e` (checked 21 Dec 2026). `tools/soak.py` no longer counts its own output folder from commit `1d45c03` on. The two oracle disagreements are explained in [LIMITS](LIMITS.md#soak-harness-change-after-the-6-hour-run-21-dec-2026).
+`dirty: true` in this file means only the soak's own output: the run wrote its report into `soak-out/` inside the clone it ran from, which git lists as untracked. In that clone, `git status --short` shows `?? soak-out/` and no tracked file changed, so the soaked code is exactly `aaaa06e` (checked 21 Dec 2026). `tools/soak.py` no longer counts its own output folder from commit `8624d0b` on. The two oracle disagreements are explained in [LIMITS](LIMITS.md#soak-harness-change-after-the-6-hour-run-21-dec-2026).
 
 - Duration: achieved 6.00 h (21602.15 s) vs planned 6.00 h (21600 s)
 - Shape: 20 doors, 42 changes, 5 restarts
@@ -107,4 +95,4 @@ Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; th
 - **O1 (outside organizer's real schedule):** not run.
 - **Held-out cases (`python -m wrongdoor heldout`):** no independently authored cases were sealed or run in this pass.
 - **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). No printer is available; the QR is decoded from a rendered image, and a real-phone scan from the screen is pending (table above).
-- **GitHub Pages live URL:** static bundle built and verified locally under `/wrong_door/` subpath; not published externally yet.
+- **GitHub Pages live URL:** deployed via `pages.yml` at `https://krishiv1611.github.io/wrong_door/` (`live: true` verified via `build.json`).

@@ -164,6 +164,7 @@ async function start() {
         history.replaceState(null, "", "./");
         showReady(next.key, `Ready. Opened the "${next.moment}" moment of the FOSDEM 2025 sandbox.`,
                   next.storageWarning);
+        showMomentHint(next.moment);
       } catch (err) {
         if (replaceAttempt !== attempt) { return; }
         showReady(info.key, `Could not replace your exercise (${err.message}). Previous exercise kept.`);
@@ -186,8 +187,22 @@ async function start() {
   } else if (info.moment) {
     showReady(info.key, `Ready. Opened the "${info.moment}" moment of the FOSDEM 2025 sandbox.`,
               info.storageWarning);
+    showMomentHint(info.moment);
   } else {
     showReady(info.key, "Ready. The FOSDEM 2025 sandbox is open in this browser.", info.storageWarning);
+    showMomentHint("");
+  }
+}
+
+function showMomentHint(moment) {
+  const hint = $("moment-hint");
+  if (!hint) { return; }
+  if (moment === "old-sheet-up") {
+    hint.textContent = "Next: open the desk, resume UD2.218A, compare the naive status board, then report sheet S-UD2.218A-2-01 removed to reach All doors done.";
+    hint.hidden = false;
+  } else {
+    hint.textContent = "";
+    hint.hidden = true;
   }
 }
 

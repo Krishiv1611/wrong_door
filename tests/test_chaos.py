@@ -53,6 +53,38 @@ class ChaosTests(unittest.TestCase):
         run.restart_if_dead.assert_called_once_with()
         self.assertEqual(action.call_count, 2)
 
+    def test_chaos_reuses_preview_after_lost_publish_reply(self):
+        import random
+
+        run = object.__new__(chaos._Run)
+        run.rng = random.Random(1)
+        run.ev = "ev1"
+        run.doors = {"UD2.120": {}}
+        run.accepted = {}
+        run.closed_slots = set()
+        run.refusals = 0
+        run.restart_if_dead = Mock(return_value=True)
+        calls = []
+
+        def fake_call(method, path, body=None, operator=False, headers=None):
+            calls.append((method, path, body))
+            if path.endswith("/preview"):
+                return 200, {"id": "p-first", "outcome": {"kind": "plan_minimal"}}
+            if len([c for c in calls if c[1].endswith("/publish")]) == 1:
+                raise IncompleteRead(b'{"kind":"ok"', 10)  # committed on server, reply lost before kill
+            return 200, {"kind": "duplicate", "revision": 29}
+
+        run.call = fake_call
+        run.publish_change()
+        previews = [c for c in calls if c[1].endswith("/preview")]
+        publishes = [c for c in calls if c[1].endswith("/publish")]
+        self.assertEqual(len(previews), 1)
+        self.assertEqual(len(publishes), 2)
+        self.assertEqual(publishes[0][2]["preview_id"], "p-first")
+        self.assertEqual(publishes[1][2]["preview_id"], "p-first")
+        self.assertEqual(publishes[0][2]["idem_key"], publishes[1][2]["idem_key"])
+        self.assertEqual(list(run.accepted.values()), [29])
+
     def test_chaos_short_run_passes(self):
         out = io.StringIO()
         self.assertEqual(chaos.run(7, 12, out), 0, out.getvalue())
