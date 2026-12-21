@@ -189,7 +189,6 @@ class FirstScreenTests(unittest.TestCase):
         self.assertIn("https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up", head)
         self.assertIn("python -m wrongdoor", head)
 
-    @unittest.skip("optional: no video yet")
     def test_first_screen_video_link(self):
         """R1/H1: add the video URL to README lines 1-15 once H1 exists."""
         head = "\n".join((ROOT / "README.md").read_text(encoding="utf-8").splitlines()[:15])

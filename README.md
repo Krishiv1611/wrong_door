@@ -7,6 +7,8 @@
   <img src="docs/img/hero.svg" alt="At UD2.218A every screen shows update 3. The naive board says closed. Wrong Door stays open because sheet S-UD2.218A-2-01 still shows update 2.">
 </picture>
 
+**[Watch the 2-minute video](https://youtu.be/s0yJDaNV5qk)** · how it works, real FOSDEM data, live demo
+
 **One old sheet can still send someone to the wrong room.** Wrong Door repairs a conference schedule, gives directions for earlier tickets and keeps the incident open until every affected door is covered and every outdated sheet is reported down.
 
 **[Try it in your browser](https://krishiv1611.github.io/wrong_door/live/)** · [Take the old sheet down](https://krishiv1611.github.io/wrong_door/live/?moment=old-sheet-up) · `python -m wrongdoor` · `python -m wrongdoor judge` · `python -m wrongdoor chaos`
