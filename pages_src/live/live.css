@@ -1,20 +1,52 @@
-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d1d1f; background: #fbfbfa; }
-.live-banner { background: #1d2939; color: #fff; padding: .45rem 1rem; font-size: .9rem; }
-.live-banner a { color: #fff; font-weight: 700; }
-.live-main { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-.live-status { font-weight: 600; }
-.live-hint { margin: .25rem 0 .75rem; padding: .55rem .8rem; border-left: 3px solid #0b5cad; background: #f0f6fc; font-size: .95rem; }
-.rule-demo { margin: 1rem 0; padding: .65rem .9rem; border: 1px solid #d5d7da; border-radius: 6px; background: #fff; }
-.rule-demo summary { cursor: pointer; font-weight: 600; }
-.rule-buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0; }
-.rule-buttons button { padding: .4rem .7rem; border: 1px solid #c0c6cf; border-radius: 5px; background: #f8f9fa; color: #1d1d1f; cursor: pointer; font: inherit; font-size: .92rem; }
-.rule-buttons button:hover:not(:disabled) { background: #e9eef5; }
+:root {
+  --ink: #122638;
+  --action: #0748ac;
+  --action-hover: #003378;
+  --bg: #f4f7f9;
+  --card: #ffffff;
+  --line: #cbd5de;
+  --muted: #4b5d6e;
+  --warn-bg: #fff4c2;
+  --warn-line: #d6b628;
+  --danger: #b42318;
+  --danger-bg: #fff4f2;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+:focus-visible { outline: 3px solid #cb4911; outline-offset: 2px; }
+a { color: var(--action); font-weight: 600; }
+a:hover { color: var(--action-hover); }
+.live-banner { background: var(--ink); color: #fff; padding: .55rem 1.1rem; font-size: .9rem; line-height: 1.4; }
+.live-banner a { color: #ffdc52; font-weight: 700; text-decoration: underline; }
+.live-banner a:hover { color: #fff; }
+.live-main { max-width: 720px; margin: 1.75rem auto 2.5rem; padding: 1.5rem 1.5rem 1.75rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 8px rgba(18, 38, 56, .05); }
+.live-main h1 { margin: 0 0 .6rem; font-size: clamp(1.5rem, 3.2vw, 1.9rem); line-height: 1.2; color: var(--ink); }
+.live-main > p { margin: 0 0 .9rem; color: var(--ink); }
+.live-main code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; background: #eef2f6; padding: .1rem .35rem; border-radius: 4px; }
+.live-status { font-weight: 700; font-size: 1rem; padding: .55rem .8rem; border-radius: 6px; background: #eef4fc; border-left: 4px solid var(--action); color: var(--ink); }
+.live-hint { margin: .45rem 0 .85rem; padding: .6rem .85rem; border-left: 4px solid var(--warn-line); background: var(--warn-bg); border-radius: 4px; font-size: .95rem; color: var(--ink); }
+progress { width: 100%; height: .6rem; margin: .25rem 0 .75rem; accent-color: var(--action); }
+.live-actions { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; margin: 1.25rem 0; }
+.live-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; background: var(--action); color: #fff; padding: .6rem 1.2rem; border-radius: 6px; text-decoration: none; font-weight: 700; border: 1px solid var(--action); cursor: pointer; font: inherit; }
+.live-button:hover { background: var(--action-hover); color: #fff; }
+.live-actions button { min-height: 44px; padding: .55rem 1rem; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
+.live-actions button:hover { background: #e8eff8; }
+.rule-demo { margin: 1rem 0; padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
+.rule-demo summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: 36px; display: flex; align-items: center; }
+.rule-demo p { margin: .45rem 0; font-size: .95rem; color: var(--ink); }
+.rule-buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin: .65rem 0; }
+.rule-buttons button { min-height: 44px; padding: .45rem .8rem; border: 1px solid #b5c1ce; border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; font: inherit; font-size: .92rem; font-weight: 600; }
+.rule-buttons button:hover:not(:disabled) { background: #e8eff8; border-color: var(--action); }
 .rule-buttons button:disabled { opacity: .6; cursor: wait; }
-progress { width: 100%; height: .6rem; }
-.live-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: 1.25rem 0; }
-.live-button { background: #0b5cad; color: #fff; padding: .6rem 1.1rem; border-radius: 6px; text-decoration: none; font-weight: 700; border: 0; cursor: pointer; font: inherit; }
-.live-note { color: #555; font-size: .92rem; display: block; margin-top: .35rem; }
-.live-fallback { padding: .65rem .9rem; border-radius: 6px; border: 1px solid #d5d7da; background: #fff; }
-.live-fallback.prominent { border-color: #b42318; background: #fff4f2; font-weight: 600; }
-#choice-box, #reset-confirm-box { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+#rule-result { font-weight: 600; }
+.live-note { color: var(--muted); font-size: .92rem; display: block; margin-top: .35rem; }
+.live-fallback { padding: .7rem .95rem; border-radius: 6px; border: 1px solid var(--line); background: #f8fafc; font-size: .95rem; }
+.live-fallback.prominent { border-color: var(--danger); background: var(--danger-bg); font-weight: 600; color: var(--ink); }
+#choice-box, #reset-confirm-box { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; margin: .85rem 0; }
+#choice-box button, #reset-confirm-box button { min-height: 44px; padding: .5rem .95rem; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+#choice-box button.live-button { background: var(--action); color: #fff; border-color: var(--action); }
 [hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .live-main { margin: .75rem; padding: 1.1rem 1rem 1.25rem; }
+  .live-actions .live-button, .live-actions button, .rule-buttons button { width: 100%; }
+}

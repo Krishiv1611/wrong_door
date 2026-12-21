@@ -18,11 +18,11 @@ html, body { max-width: 100%; overflow-x: hidden; }
 body { margin: 0; font: 16px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid #cb4911; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-header.page-head { background: var(--ink); color: #fff; padding: 1.25rem 1.5rem; }
-header.page-head h1 { margin: 0 0 0.25rem; font-size: clamp(1.35rem, 2.8vw, 1.85rem); line-height: 1.2; }
-header.page-head p { margin: 0; color: #dbe7f6; max-width: 68ch; }
+header.page-head { background: var(--ink); color: #fff; padding: 1.5rem 1.5rem 1.35rem; }
+header.page-head h1 { margin: 0 0 0.4rem; font-size: clamp(1.45rem, 2.8vw, 1.95rem); line-height: 1.2; letter-spacing: -0.01em; }
+header.page-head p { margin: 0; color: #e2ecf8; max-width: 64ch; line-height: 1.45; }
 .mark { color: var(--caution); }
-main { max-width: 1120px; margin: 0 auto; padding: 1.25rem 1rem 2rem; }
+main { max-width: 1040px; margin: 0 auto; padding: 1.5rem 1.25rem 2.25rem; }
 nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
 nav a, .btn {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0.45rem 0.9rem;
@@ -31,8 +31,9 @@ nav a, .btn {
 }
 nav a:hover, .btn:hover { background: #e8eff8; }
 .btn.primary { background: var(--action); border-color: var(--action); color: #fff; }
-.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; margin: 1rem 0; }
-.card h2 { margin-top: 0; font-size: 1.2rem; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem 1.35rem; margin: 1.15rem 0; box-shadow: 0 1px 4px rgba(18, 38, 56, 0.05); }
+.card h2 { margin-top: 0; font-size: 1.2rem; color: var(--ink); }
+.card p { max-width: 68ch; }
 .eyebrow { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 0.25rem; }
 .hero-q { font-size: clamp(1.25rem, 2.6vw, 1.65rem); font-weight: 800; margin: 0 0 0.5rem; line-height: 1.22; }
 .imgs { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; align-items: start; }
@@ -87,10 +88,11 @@ pre { background: #eef2f6; padding: 0.75rem 1rem; border-radius: 6px; overflow-x
 footer { max-width: 1120px; margin: 0 auto; padding: 1rem 1.5rem 2rem; color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); }
 .hero { margin: 0 0 1.5rem; }
 .hero img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
-.live-cta { margin: 0 0 1.5rem; font-size: 1.05rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.live-cta-button { display: inline-block; background: #0b5cad; color: #fff; padding: .55rem 1.1rem; border: 2px solid #0b5cad; border-radius: 6px; font-weight: 700; text-decoration: none; }
-.live-cta-button.secondary { background: #fff; color: #0b5cad; }
-.live-cta-button.secondary:hover { background: #e8eff8; }
-.live-cta-link { color: #0b5cad; font-weight: 600; }
-.live-note { color: #555; font-size: .92rem; margin: -1rem 0 1.5rem; }
+.live-cta { margin: 0 0 1.25rem; font-size: 1.02rem; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.live-cta-button { display: inline-flex; align-items: center; min-height: 46px; background: var(--action); color: #fff; padding: .6rem 1.25rem; border: 2px solid var(--action); border-radius: 6px; font-weight: 700; text-decoration: none; }
+.live-cta-button:hover { background: #003378; border-color: #003378; color: #fff; }
+.live-cta-button.secondary { background: #fff; color: var(--action); }
+.live-cta-button.secondary:hover { background: #e8eff8; color: var(--action); }
+.live-cta-link { color: var(--action); font-weight: 600; text-decoration: underline; }
+.live-note { color: var(--muted); font-size: .92rem; margin: -.75rem 0 1.35rem; max-width: 68ch; }
 .hero-question { font-size: 1.15rem; font-weight: 600; max-width: 46rem; }
