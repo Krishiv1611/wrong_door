@@ -175,6 +175,7 @@ class _LoadRun:
         self.get_lats: List[float] = []
         self.cycle_lats: List[float] = []
         self.errors: List[str] = []
+        self.poll_counts: Dict[str, int] = {}
         self.missed_polls = 0
         self.lock = threading.Lock()
         self.stop_at = time.monotonic() + seconds
@@ -184,42 +185,74 @@ class _LoadRun:
         from wrongdoor import publish
         from wrongdoor.model import Closure
 
-        time.sleep(min(1.0, max(0.2, self.seconds * 0.2)))
-        cl = [Closure("L00", self.start + timedelta(minutes=90), self.start + timedelta(minutes=130), "load test")]
-        p = publish.preview_closure(self.store, self.ev, cl, {}, self.event_now)
-        res = publish.publish(self.store, self.ev, p.id, "load-pub", "load-pub", "load", self.event_now)
-        if res.kind == "ok":
-            self.publish_at = time.monotonic()
-        else:
+        try:
+            time.sleep(min(1.0, max(0.2, self.seconds * 0.2)))
+            cl = [Closure("L00", self.start + timedelta(minutes=90), self.start + timedelta(minutes=130), "load test")]
+            p = publish.preview_closure(self.store, self.ev, cl, {}, self.event_now)
+            res = publish.publish(self.store, self.ev, p.id, "load-pub", "load-pub", "load", self.event_now)
+            if res.kind == "ok":
+                self.publish_at = time.monotonic()
+            else:
+                with self.lock:
+                    self.errors.append(f"publish failed: {res.reason}")
+        except Exception as exc:  # noqa: BLE001 - worker failures must never disappear silently
             with self.lock:
-                self.errors.append(f"publish failed: {res.reason}")
+                self.errors.append(f"publish worker failed: {exc}")
 
-    def poll(self, client: Any, offset: float) -> None:
-        time.sleep(offset)
-        last_done: Optional[float] = None
-        while time.monotonic() < self.stop_at:
-            try:
-                get_s, cycle_s, _ = client.poll_cycle()
-                done = time.monotonic()
-                with self.lock:
-                    self.get_lats.append(get_s)
-                    self.cycle_lats.append(cycle_s)
-                    if last_done is not None and (done - last_done) > rules.POLL_S * 2.5:
-                        self.missed_polls += 1
-                last_done = done
-            except Exception as exc:  # noqa: BLE001 - every failure is counted and reported
-                with self.lock:
-                    self.errors.append(str(exc))
-            time.sleep(rules.POLL_S)
+    def poll(self, client: Any, offset: float, label: Optional[str] = None) -> None:
+        key = label or str(getattr(client, "door", id(client)))
+        with self.lock:
+            self.poll_counts.setdefault(key, 0)
+        try:
+            time.sleep(offset)
+            last_done: Optional[float] = None
+            while time.monotonic() < self.stop_at:
+                try:
+                    get_s, cycle_s, _ = client.poll_cycle()
+                    done = time.monotonic()
+                    with self.lock:
+                        self.get_lats.append(get_s)
+                        self.cycle_lats.append(cycle_s)
+                        self.poll_counts[key] = self.poll_counts.get(key, 0) + 1
+                        if last_done is not None and (done - last_done) > rules.POLL_S * 2.5:
+                            self.missed_polls += 1
+                    last_done = done
+                except Exception as exc:  # noqa: BLE001 - every failure is counted and reported
+                    with self.lock:
+                        self.errors.append(str(exc))
+                time.sleep(rules.POLL_S)
+        except Exception as exc:  # noqa: BLE001 - worker failures must never disappear silently
+            with self.lock:
+                self.errors.append(f"poll worker {key} failed: {exc}")
 
     def go(self, clients: Sequence[Any]) -> None:
         spread = rules.POLL_S / len(clients)
+        labels = [str(getattr(c, "door", f"client-{i}")) for i, c in enumerate(clients)]
+        with self.lock:
+            for lbl in labels:
+                self.poll_counts[lbl] = 0
         threads = [threading.Thread(target=self.publish_mid_run)] + [
-            threading.Thread(target=self.poll, args=(c, i * spread)) for i, c in enumerate(clients)]
+            threading.Thread(target=self.poll, args=(c, i * spread, lbl))
+            for i, (c, lbl) in enumerate(zip(clients, labels))]
         for th in threads:
             th.start()
         for th in threads:
             th.join()
+
+
+def _load_failures(run: _LoadRun, expected_doors: Sequence[str], p2c_ms: Sequence[float],
+                   problems: Sequence[str]) -> List[str]:
+    """Fail loudly on quiet broken workers, missing publish_at, zero-poll clients, or empty post-publish sample."""
+    found = list(run.errors)
+    if run.publish_at is None and not any("publish" in e for e in run.errors):
+        found.append("mid-run publish did not record publish_at")
+    for door in expected_doors:
+        if run.poll_counts.get(door, 0) <= 0:
+            found.append(f"{door}: zero successful polls")
+    if run.publish_at is not None and not p2c_ms:
+        found.append("no post-publish receipts recorded")
+    found.extend(problems)
+    return found
 
 
 def _stats(vals: List[float], include_max: bool = False) -> Dict[str, Optional[float]]:
@@ -264,15 +297,19 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
     t0 = run.publish_at
     p2c_ms = [(r["t"] - t0) * 1000 for r in firsts if t0 is not None and r["t"] >= t0]
     get_stats = _stats(get_ms)
+    expected_doors = [str(getattr(c, "door", f"client-{i}")) for i, c in enumerate(clients)]
+    load_errors = _load_failures(run, expected_doors, p2c_ms, problems)
     details = {"doors": doors, "seconds": seconds, "polls": len(get_ms), "counted_receipts": counted,
                "missed_polls": run.missed_polls, "errors": len(run.errors),
+               "post_publish_doors": len(p2c_ms),
+               "clients_with_polls": sum(1 for d in expected_doors if run.poll_counts.get(d, 0) > 0),
                "p50_ms": get_stats["p50"], "p95_ms": get_stats["p95"], "get_ms": get_stats,
                "cycle_ms": _stats([x * 1000 for x in run.cycle_lats]),
                "publish_to_counted_ms": _stats(p2c_ms, include_max=True),
                "invariant_problems": problems, "machine": f"{platform.system()} {platform.machine()}",
                "python": platform.python_version(), "simulated": "headless doors on one machine"}
-    first = run.errors[0] if run.errors else (problems[0] if problems else None)
-    return SectionResult("load", len(get_ms) + len(run.errors), len(get_ms), len(run.errors) + len(problems), 0, 0,
+    first = load_errors[0] if load_errors else None
+    return SectionResult("load", len(get_ms) + len(load_errors), len(get_ms), len(load_errors), 0, 0,
                          time.monotonic() - began, first, 0, details)
 
 

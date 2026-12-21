@@ -80,14 +80,19 @@ class ReleaseCheckTests(unittest.TestCase):
             evidence_doc = root / "docs" / "EVIDENCE.md"
             evidence_doc.write_text("# Evidence\n", encoding="utf-8")
             report = root / "evidence" / "unit.json"
-            def write_evidence(sha, **changes):
+
+            def write_report(name, sha, **changes):
                 stamped = {"commit": sha, "dirty": False}
                 entry = {**stamped, "ok": True, "git_before": stamped, "git_after": stamped,
                          "tree_changed_during_run": False}
                 entry.update(changes)
-                report.write_text(json.dumps(entry), encoding="utf-8")
+                (root / "evidence" / name).write_text(json.dumps(entry), encoding="utf-8")
 
-            write_evidence(commit)
+            def write_evidence(sha, **changes):
+                write_report("unit.json", sha, **changes)
+
+            for name in release_check.MANDATORY_EVIDENCE:
+                write_report(name, commit)
             out = root / "runs.json"
             suites = {name: {"command": list(command), "exit": 0, "output": "Ran 3 tests in 1s\n\nOK\n"}
                       for name, command in release_check.SUITES.items()}
@@ -136,6 +141,52 @@ class ReleaseCheckTests(unittest.TestCase):
                 with self.subTest(condition="Phase F limits"):
                     (root / "docs" / "LIMITS.md").write_text("# Limits\n", encoding="utf-8")
                     self.assertEqual(release_check.failures(root, out), ["Phase F limits"])
+                    (root / "docs" / "LIMITS.md").write_text(
+                        "\n".join(f"- **{name}:** described" for name in release_check.LIMITS), encoding="utf-8",
+                    )
+                with self.subTest(condition="missing mandatory report"):
+                    backup = report.read_text(encoding="utf-8")
+                    report.unlink()
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    report.write_text(backup, encoding="utf-8")
+                with self.subTest(condition="failed current report"):
+                    write_evidence(commit, ok=False)
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    write_evidence(commit)
+                with self.subTest(condition="dirty current report"):
+                    write_evidence(commit, dirty=True)
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    write_evidence(commit)
+                with self.subTest(condition="history archive"):
+                    import hashlib
+
+                    hist = root / "evidence" / "history"
+                    hist.mkdir()
+                    raw = json.dumps({"commit": old, "dirty": True, "passed": False}).encode("utf-8")
+                    archived = hist / "soak_old.json"
+                    archived.write_bytes(raw)
+                    digest = hashlib.sha256(raw).hexdigest()
+                    index = hist / "INDEX.json"
+                    index.write_text(json.dumps({
+                        "schema": 1,
+                        "entries": [{"file": "soak_old.json", "commit": old, "sha256": digest, "status": "failed"}],
+                    }), encoding="utf-8")
+                    # Real failed historical archive beside clean complete candidate passes.
+                    self.assertEqual(release_check.failures(root, out), [])
+                    # Altered archive file fails.
+                    archived.write_bytes(raw + b" ")
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    archived.write_bytes(raw)
+                    # Unindexed file in archive fails.
+                    extra = hist / "extra.json"
+                    extra.write_text("{}", encoding="utf-8")
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    extra.unlink()
+                    # Archive entry cannot satisfy a missing mandatory report.
+                    saved_unit = report.read_bytes()
+                    report.unlink()
+                    self.assertEqual(release_check.failures(root, out), ["evidence provenance"])
+                    report.write_bytes(saved_unit)
 
 
 class ReleaseTests(unittest.TestCase):

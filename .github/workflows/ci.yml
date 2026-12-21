@@ -73,6 +73,39 @@ jobs:
           WRONGDOOR_BROWSER: ${{ matrix.browser }}
         run: python -m unittest discover -s tests/e2e -t . -v
 
+  e2e-live:
+    # Build the real Pyodide site under /wrong_door/ and verify boot, trace, parity, and live browser suites.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dev tools
+        run: |
+          python -m pip install --quiet -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Fetch Pyodide (hash-checked)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/pyodide-core.tar.bz2" \
+            https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2
+          echo "ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37  $RUNNER_TEMP/pyodide-core.tar.bz2" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/pyodide-core"
+          tar -xjf "$RUNNER_TEMP/pyodide-core.tar.bz2" -C "$RUNNER_TEMP/pyodide-core"
+      - name: Build subpath site and check trace
+        run: |
+          python tools/build_pages.py --out "$RUNNER_TEMP/wd-site/wrong_door" --pyodide-cache "$RUNNER_TEMP/pyodide-core/pyodide"
+          python tools/check_trace.py "$RUNNER_TEMP/wd-site/wrong_door/replay/trace.json"
+      - name: Live browser and parity checks
+        env:
+          WRONGDOOR_E2E: "1"
+          WRONGDOOR_BROWSER: chromium
+          WRONGDOOR_LIVE_SITE: ${{ runner.temp }}/wd-site
+        run: |
+          python tools/parity.py --site "$WRONGDOOR_LIVE_SITE" --out "$RUNNER_TEMP/wd-parity.json"
+          python -m unittest -v tests.e2e.test_live tests.e2e.test_rule_demo tests.e2e.test_a11y tests.e2e.test_mobile tests.e2e.test_print
+
   readme-cold-run:
     # Every command README's "Judging in five minutes" tells a judge to type, as written, on a fresh checkout.
     strategy:

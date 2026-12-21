@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "file": "soak_aaaa06e.json",
+      "original_path": "evidence/soak_aaaa06e.json",
+      "commit": "aaaa06eb02489e029059774ab3f28c666dfb0214",
+      "sha256": "048aee942db8a13ecf6a266daf381f870a44aad682df352f627df4c4e162f690",
+      "status": "failed",
+      "complete": true,
+      "dirty": true,
+      "reason": "1 request error (S01: timed out) and 2 timing-window oracle disagreements (S18, S01); dirty=true was only untracked soak-out/ inside the run clone",
+      "replacement": null
+    }
+  ]
+}

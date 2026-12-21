@@ -80,7 +80,9 @@ Nothing here is claimed until its result is recorded.
 
 **Soak issue: runner reported passed=False; dirty git tree; 1 error; 2 oracle disagreements; first failure: S01: timed out; unexplained request errors: 1; oracle disagreements: 2.**
 
-### Soak run (`evidence/soak_aaaa06e.json`, commit `aaaa06e`)
+### Soak run (archived: `evidence/history/soak_aaaa06e.json`, commit `aaaa06e`)
+
+Indexed in [`evidence/history/INDEX.json`](../evidence/history/INDEX.json) as a failed historical run (kept byte-for-byte; never satisfies a current release gate).
 
 run at commit aaaa06e (complete=True, passed=False).
 All actors are scripted or simulated on one machine with serial polling.
@@ -101,7 +103,7 @@ Earlier Chromium browser-pane notes from Tasks 11–12 remain in git history; th
 
 ## Not run yet (no claim is made)
 
-- **Soak:** see the table and `evidence/soak_aaaa06e.json` block above (one partial overnight run at `bf066b4`; 6-hour run at `aaaa06e` finished `complete=True`, `passed=False`).
+- **Soak:** see the table and archived `evidence/history/soak_aaaa06e.json` block above (one partial overnight run at `bf066b4`; 6-hour run at `aaaa06e` finished `complete=True`, `passed=False`).
 - **O1 (outside organizer's real schedule):** not run.
 - **Held-out cases (`python -m wrongdoor heldout`):** no independently authored cases were sealed or run in this pass.
 - **QR codes on printed sheets:** built from the specification with the standard library (`wrongdoor/qr.py`); tested against the published Reed-Solomon example and the format-information table, plus a decode of every size (`tests/test_qr.py`). A sheet carries a code only when it has an address a phone can reach (a public URL or `--lan`). No printer is available; the QR is decoded from a rendered image, and a real-phone scan from the screen is pending (table above).

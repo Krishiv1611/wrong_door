@@ -6,6 +6,7 @@ The test output and the check result live in evidence/scratch/ and are local to 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -35,6 +36,7 @@ COMMANDS = {
 }
 LIMITS = ("Paper", "Phones", "LAN pairing", "Human study", "Soak")
 EVIDENCE_DOCS = {"README.md", "docs/CLAIMS.md", "docs/EVIDENCE.md"}
+MANDATORY_EVIDENCE = frozenset(f"{name}.json" for name in DEFAULT_SECTIONS) | {"sweep_plans.json"}
 
 
 def read_json(path):
@@ -96,13 +98,59 @@ def frozen_parent(root, commit):
     return parent
 
 
-def evidence_current(root, commit):
+def history_archive_ok(root):
+    """Verify evidence/history/INDEX.json matches every archived file's bytes; archives never satisfy current gates."""
+    hist_dir = root / "evidence" / "history"
+    if not hist_dir.exists():
+        return True
+    if not hist_dir.is_dir():
+        return False
+    index_path = hist_dir / "INDEX.json"
+    index = read_json(index_path)
+    entries = index.get("entries")
+    if index.get("schema") != 1 or not isinstance(entries, list):
+        return False
+    indexed = set()
+    hist_resolved = hist_dir.resolve()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return False
+        name = entry.get("file")
+        sha = entry.get("commit")
+        digest = entry.get("sha256")
+        if (not isinstance(name, str) or not name or "/" in name or "\\" in name or name in ("INDEX.json", ".", "..")
+                or not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha)
+                or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+            return False
+        if name in indexed:
+            return False
+        path = (hist_dir / name).resolve()
+        try:
+            path.relative_to(hist_resolved)
+        except ValueError:
+            return False
+        if not path.is_file():
+            return False
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != digest:
+            return False
+        indexed.add(name)
+    actual_files = {p.name for p in hist_dir.iterdir() if p.is_file() and p.name != "INDEX.json"}
+    return actual_files == indexed
+
+
+def evidence_current(root, commit, require_all=True):
+    if not history_archive_ok(root):
+        return False
     evidence_doc = read_text(root / "docs" / "EVIDENCE.md")
     history = re.search(r"^## Historical machine evidence\s*\n(.*?)(?=^## |\Z)", evidence_doc, re.M | re.S)
     historical = set(re.findall(r"^\| `(evidence/[^/|`]+\.json)` \| `([a-f0-9]{40})` \|",
                                 history[1] if history else "", re.M))
     parent = frozen_parent(root, commit)
     reports = sorted((root / "evidence").glob("*.json"))
+    present = {p.name for p in reports}
+    if require_all and not MANDATORY_EVIDENCE.issubset(present):
+        return False
     for report in reports:
         record = read_json(report)
         sha = record.get("commit")
