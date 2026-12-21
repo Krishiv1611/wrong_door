@@ -241,9 +241,11 @@ class SoakValidationTests(unittest.TestCase):
     def test_loadgen_reports_publish_to_counted(self):
         from wrongdoor.verify import run_verify
 
-        report = run_verify(["load"], quick=True, load_seconds=5.0)
+        # 8 s gives 50 concurrent doors on slower Windows CI enough room after the mid-run publish commit.
+        report = run_verify(["load"], quick=True, load_seconds=8.0)
         sec = report.sections[0]
         d = sec.details
+        self.assertEqual(sec.failed, 0, sec.first_failure)
         for key in ("get_ms", "cycle_ms", "publish_to_counted_ms", "missed_polls", "counted_receipts"):
             self.assertIn(key, d, d)
         self.assertGreater(d["counted_receipts"], 0)

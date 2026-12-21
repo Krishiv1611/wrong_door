@@ -190,9 +190,11 @@ class _LoadRun:
             time.sleep(min(1.0, max(0.2, self.seconds * 0.2)))
             cl = [Closure("L00", self.start + timedelta(minutes=90), self.start + timedelta(minutes=130), "load test")]
             p = publish.preview_closure(self.store, self.ev, cl, {}, self.event_now)
+            # Stamp right before publish() so receipts written during commit are not filtered out as r["t"] < t0.
+            started_pub = time.monotonic()
             res = publish.publish(self.store, self.ev, p.id, "load-pub", "load-pub", "load", self.event_now)
             if res.kind == "ok":
-                self.publish_at = time.monotonic()
+                self.publish_at = started_pub
             else:
                 with self.lock:
                     self.errors.append(f"publish failed: {res.reason}")
