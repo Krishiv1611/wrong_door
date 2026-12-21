@@ -49,3 +49,7 @@ One event uses one fixed UTC offset (CSV imports take an explicit `utc_offset` o
 - **A sheet's QR code and the live demo:** each browser's live demo creates its own sandbox event, so a QR code printed from one browser's demo points to an event another browser does not have (it shows "Unknown event"). Two browsers share event IDs only when both open the same prebuilt moment (`?moment=…`).
 - **Planted-bug coverage:** the original short-run comparison caught 1 of 12 in the judge incident checks and 4 of 12 in chaos before the independent oracle was added. Each planted fault has a dedicated guard test.
 - **Held-out cases:** the runner accepts individually sealed cases. This pass has no blind case author with isolated access to the specifications.
+
+## Soak harness change after the 6-hour run (21 Dec 2026)
+
+The 6-hour run at `aaaa06e` reported 2 oracle disagreements; both were a paused door whose age crossed the 8 s or 30 s threshold during the 0.2 s state request (8.17 s and 30.07 s), because the desk read its clock earlier in that request than the oracle was asked. That run's result stands as recorded. Later runs compare the desk with the oracle at both ends of the request window (`tools/soak.py` `judge_screen`), count such cases separately as boundary agreements, and still count any other mismatch as a disagreement.

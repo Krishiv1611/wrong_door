@@ -151,6 +151,7 @@ def summarize(data: Dict[str, Any], log_path: Optional[Path] = None) -> Dict[str
         "p50_ms": _metric_stats(samples, "p50_ms"),
         "p95_ms": _metric_stats(samples, "p95_ms"),
         "memory": memory_trend(samples),
+        "boundary_agreements": data.get("boundary_agreements"),
         "db_mb": db_mb,
     }
     if log_path is not None:
@@ -211,6 +212,9 @@ def format_markdown(data: Dict[str, Any], summary: Dict[str, Any], out_name: str
     lines.append(
         f"- Per-sample percentiles (not global): p50 {_fmt_ms(summary['p50_ms'])}; p95 {_fmt_ms(summary['p95_ms'])}"
         + "\n" + _fmt_memory(summary.get("memory"))
+        + ("" if summary.get("boundary_agreements") is None else
+           f"\n- Screen states that matched the oracle only at the start of the 0.2 s state read (an age crossed "
+           f"8 s or 30 s during it): {summary['boundary_agreements']}")
     )
     lines.append(f"- Database size: {db_txt}")
     if "log_lines" in summary:

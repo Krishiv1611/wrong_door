@@ -28,6 +28,21 @@ class SoakSmoke(unittest.TestCase):
         self.assertAlmostEqual(trend["slope_mb_per_hour"], 30.0, places=1)
         self.assertIsNone(memory_trend([{"t": 1, "rss_mb": None}]))
 
+    def test_threshold_crossed_during_the_state_read_is_not_a_disagreement(self):
+        """The two 6-hour-soak disagreements: a paused door aged past 8 s (or 30 s) inside the 0.2 s state read."""
+        from tools.soak import judge_screen
+
+        class Ages:  # the real oracle's rule for a door whose last counted card was issued at t=0
+            def state(self, door, mono):
+                return "no_contact" if mono > 30 else "quiet" if mono > 8 else "current"
+
+        oracle = Ages()
+        self.assertEqual(judge_screen("current", oracle, "S18", 8.0, 8.174), "boundary")   # desk read at 8.0 s
+        self.assertEqual(judge_screen("quiet", oracle, "S01", 29.9, 30.07), "boundary")    # desk read at 29.9 s
+        self.assertEqual(judge_screen("quiet", oracle, "S01", 12.0, 12.2), "agree")
+        self.assertEqual(judge_screen("current", oracle, "S01", 12.0, 12.2), "disagree")   # a real mismatch stays one
+        self.assertEqual(judge_screen("behind", oracle, "S01", 8.0, 8.174), "disagree")
+
     def test_soak_smoke(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "evidence"

@@ -242,6 +242,21 @@ def _rss_windows(pid: int) -> Optional[float]:
         kernel32.CloseHandle(handle)
 
 
+def judge_screen(desk_kind: str, oracle: Any, door: str, start: float, end: float) -> str:
+    """Compare the desk's screen state with the oracle over the window in which the desk read its own clock.
+
+    The desk computes a screen's state at some instant between the start and end of the state request; the
+    oracle is asked at both ends. Thresholds (8 s, 30 s) are far apart compared with one request, so the two
+    ends cover every state the desk could legitimately have reported. Returns "agree" (same at the end),
+    "boundary" (matches only the start: an age crossed a threshold during the read) or "disagree".
+    """
+    if desk_kind == oracle.state(door, end):
+        return "agree"
+    if desk_kind == oracle.state(door, start):
+        return "boundary"
+    return "disagree"
+
+
 class SoakRunner:
     """Drives one server instance through polling, publishing, volunteer actions, restarts and sampling."""
 
@@ -283,6 +298,7 @@ class SoakRunner:
         self.state_reads = 0
         self.failed_state_reads = 0
         self.comparisons = 0
+        self.boundary_agreements = 0  # matched the oracle only at the start of the desk's read window
         self.sample_state_reads = 0
         self.sample_failed_state = 0
         self.sample_comparisons = 0
@@ -388,8 +404,12 @@ class SoakRunner:
             if d in self.doors:
                 self.comparisons += 1
                 self.sample_comparisons += 1
+                desk_kind = x["screen"]["kind"]
                 expected = self.oracle.state(d, state_end)
-                if x["screen"]["kind"] != expected:
+                verdict = judge_screen(desk_kind, self.oracle, d, state_start, state_end)
+                if verdict == "boundary":
+                    self.boundary_agreements += 1  # the desk read its clock earlier in the same 0.2 s window
+                elif verdict == "disagree":
                     self.disagreements_sample += 1
                     ep, seq, crev = self.last_card_meta.get(d, (self.seen_epoch, None, x.get("reported_rev")))
                     issued_t = self.last_ack_issued_t.get(d)
@@ -549,6 +569,7 @@ class SoakRunner:
             "publications": self.publications, "volunteer_events": self.volunteer_events,
             "lost_publications": self.lost, "state_reads": self.state_reads,
             "failed_state_reads": self.failed_state_reads, "comparisons": self.comparisons,
+            "boundary_agreements": self.boundary_agreements,
             "failed_writes": self.failed_writes, "planner_refusals": self.planner_refusals,
             "missed_samples": self.missed_samples, "first_failure": self.first_failure,
             "runner_error": redact(runner_error) if runner_error else None,
