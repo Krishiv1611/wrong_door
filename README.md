@@ -185,6 +185,8 @@ Across <!-- claim:sweep#details.denominator -->455<!-- /claim --> simulated room
 
 The three-hour run completed with zero lost publications. [Run history, including the interrupted and failed attempts](docs/EVIDENCE.md#run-history).
 
+**Verified on a physical phone.** On a repeat Chrome visit over mobile data, the live demo reached Ready in what I estimated as just over two seconds. Scanning the sheet's QR code from the laptop screen opened UD2.218A at update 3, with both redirects (Spegel → UB5.132, The state of Go → UD2.120). [Phone observations](docs/EVIDENCE.md#browser-and-phone-checks).
+
 <details>
 <summary>Full generated results table (all markers checked by <code>tests/test_claims.py</code>)</summary>
 
