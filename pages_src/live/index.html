@@ -4,16 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Live demo · Wrong Door</title>
+<meta name="theme-color" content="#0f172a">
 <link rel="stylesheet" href="live.css">
 </head>
 <body>
-<div class="live-banner" role="note">Live demo · your browser runs the real Wrong Door code · data stays in this browser · <a href="./?reset=1">Reset</a></div>
+<div class="live-banner" role="note">Live demo · runs the real Wrong Door code in your browser · data stays here · <a href="./?reset=1">Reset</a></div>
 <main class="live-main">
   <h1>Wrong Door, running in your browser</h1>
-  <p>This page loads Python (Pyodide) and the unchanged <code>wrongdoor</code> package, then answers the desk,
-    the door wall, the signs and the volunteer view from inside this tab. Event data you create stays in this browser
-    and survives a reload; loading the page still downloads static app and Python files (first visit: about 7 MB,
-    plus moment snapshots).</p>
+  <p class="live-intro">Loads Python (Pyodide) and the unchanged <code>wrongdoor</code> package so the desk, door wall, signs and volunteer view run right inside this tab. First visit downloads about 7 MB.</p>
   <noscript>
     <p class="live-fallback prominent">JavaScript is required to run Python in your browser. Open the
       <a href="../replay.html">Recorded run</a> or run <code>python -m wrongdoor</code> locally.</p>
@@ -33,7 +31,7 @@
   </p>
   <details id="rule-demo" class="rule-demo" hidden>
     <summary>Break a rule</summary>
-    <p>Try to fool it: compare the normal rule with a deliberately broken rule in a separate practice incident.</p>
+    <p>Compare the normal rule against a deliberately broken rule in a separate practice incident.</p>
     <div class="rule-buttons">
       <button type="button" data-rule="old-sheet-current">Count yesterday's sheet as current</button>
       <button type="button" data-rule="double-receipt">Count a receipt twice</button>

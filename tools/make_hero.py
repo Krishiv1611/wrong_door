@@ -48,13 +48,6 @@ def _lines(x: int, y: int, rows: List[Tuple[str, str]], size: int = 15, gap: int
     return "".join(out)
 
 
-def _reveal(at: float, total: float = 4.0) -> str:
-    """Fade a panel in at `at` seconds, then hold. Without SMIL the panel is simply shown."""
-    k = round(at / total, 3)
-    return (f'<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;{k};{min(1.0, k + 0.12)};1" '
-            f'dur="{total}s" fill="freeze"/>')
-
-
 def render(trace: Dict[str, Any], dark: bool = False) -> str:
     step, door = moment(trace)
     card = door["last_counted_card"]["card"]
@@ -63,33 +56,43 @@ def render(trace: Dict[str, Any], dark: bool = False) -> str:
     reason = next(r for r in step["reasons"] if sheet in r)
     when = step["event_time"][11:16]
 
-    tickets = [("t", _short(r["title"], 40)) for r in redirects]
+    tickets = [("t-muted", _short(r["title"], 40)) for r in redirects]
     sign = []
     for r in redirects:
-        sign.append(("t", _short(r["title"], 40)))
-        sign.append(("go", f"→ go to {r['to_room']} at {r['to_start'][11:16]}"))
+        sign.append(("sign-t", _short(r["title"], 40)))
+        sign.append(("sign-go", f"→ go to {r['to_room']} at {r['to_start'][11:16]}"))
     naive_word = "closed" if step["naive_closed"] else "open"
     wd_word = "closed" if step["closed"] else "open"
 
     if dark:
         palette = {
-            "bg": "#0f172a", "panel": "#1e293b", "border": "#475569", "sign_border": "#60a5fa",
-            "bad_bg": "#3b1619", "bad_border": "#f87171", "good_bg": "#0d2f24", "good_border": "#34d399",
-            "text": "#f1f5f9", "heading": "#cbd5e1", "go": "#93c5fd",
+            "bg": "#0f172a", "panel": "#1e293b", "border": "#334155",
+            "sign_bg": "#0b1e4a", "sign_border": "#3b82f6", "sign_h": "#bfdbfe",
+            "sign_t": "#f8fafc", "sign_go": "#93c5fd",
+            "bad_bg": "#3b1619", "bad_border": "#ef4444",
+            "good_bg": "#0d2f24", "good_border": "#10b981",
+            "text": "#f1f5f9", "muted": "#cbd5e1", "heading": "#94a3b8",
             "bad": "#fca5a5", "good": "#6ee7b7", "cap": "#e2e8f0", "k": "#94a3b8",
         }
     else:
         palette = {
-            "bg": "#fbfbfa", "panel": "#fff", "border": "#d0d0d0", "sign_border": "#0b5cad",
-            "bad_bg": "#fff4f2", "bad_border": "#f04438", "good_bg": "#ecfdf3", "good_border": "#12b76a",
-            "text": "#1d1d1f", "heading": "#555", "go": "#0b5cad",
-            "bad": "#b42318", "good": "#05603a", "cap": "#333", "k": "#666",
+            "bg": "#f8fafc", "panel": "#ffffff", "border": "#e2e8f0",
+            "sign_bg": "#0f172a", "sign_border": "#1d4ed8", "sign_h": "#93c5fd",
+            "sign_t": "#f8fafc", "sign_go": "#93c5fd",
+            "bad_bg": "#fee2e2", "bad_border": "#b91c1c",
+            "good_bg": "#fef3c7", "good_border": "#b45309",
+            "text": "#0f172a", "muted": "#334155", "heading": "#64748b",
+            "bad": "#b91c1c", "good": "#92400e", "cap": "#334155", "k": "#64748b",
         }
-    css = (f"text{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:{palette['text']}}}"
-           f".h{{font-weight:700;fill:{palette['heading']}}}.t{{fill:{palette['text']}}}"
-           f".go{{font-weight:700;fill:{palette['go']}}}"
+    css = (f"text{{font-family:ui-sans-serif,system-ui,'Segoe UI',Roboto,sans-serif;fill:{palette['text']}}}"
+           f".h{{font-weight:700;fill:{palette['heading']};letter-spacing:0.04em}}"
+           f".t{{fill:{palette['text']}}}"
+           f".t-muted{{fill:{palette['muted']}}}"
+           f".sign-h{{font-weight:700;fill:{palette['sign_h']};letter-spacing:0.04em}}"
+           f".sign-t{{fill:{palette['sign_t']}}}"
+           f".sign-go{{font-weight:700;fill:{palette['sign_go']}}}"
            f".big{{font-weight:800}}.bad{{fill:{palette['bad']}}}.good{{fill:{palette['good']}}}"
-           f".cap{{font-style:italic;fill:{palette['cap']}}}"
+           f".cap{{font-weight:600;fill:{palette['cap']}}}"
            f".k{{fill:{palette['k']}}}")
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="100%" '
@@ -97,39 +100,39 @@ def render(trace: Dict[str, Any], dark: bool = False) -> str:
             f"Door {DOOR}, update {step['published_rev']}. A naive status board says {naive_word}; "
             f"Wrong Door says {wd_word}: {reason}. {CAPTION}") + '">',
         f"<style>{css}</style>",
-        f'<rect width="1000" height="330" fill="{palette["bg"]}"/>',
-        _lines(24, 32, [("h", f"Door {DOOR} · update {step['published_rev']} published · {when} "
-                              "· real FOSDEM 2025 schedule, simulated incident")], size=14),
-        # Panel 1: the old tickets people are holding.
-        '<g opacity="1">' + _reveal(0.0),
-        f'<rect x="16" y="50" width="300" height="200" rx="10" fill="{palette["panel"]}" '
-        f'stroke="{palette["border"]}"/>',
-        _lines(32, 78, [("h", "Old tickets that lead here")], size=14),
-        _lines(32, 110, tickets),
+        f'<rect width="1000" height="330" rx="12" fill="{palette["bg"]}"/>',
+        _lines(24, 32, [("h", f"DOOR {DOOR} · UPDATE {step['published_rev']} PUBLISHED · {when} "
+                              "· REAL FOSDEM 2025 SCHEDULE, SIMULATED INCIDENT")], size=12),
+        # Panel 1: muted before card (old tickets people are holding).
+        '<g>',
+        f'<rect x="16" y="50" width="296" height="200" rx="12" fill="{palette["panel"]}" '
+        f'stroke="{palette["border"]}" stroke-width="1.5"/>',
+        _lines(34, 78, [("h", "OLD TICKETS THAT LEAD HERE")], size=12),
+        _lines(34, 112, tickets, size=14, gap=26),
         "</g>",
-        # Panel 2: the sign on the door.
-        '<g opacity="1">' + _reveal(0.9),
-        f'<rect x="332" y="50" width="330" height="200" rx="10" fill="{palette["panel"]}" '
+        # Panel 2: high-contrast navy Wrong Door sign.
+        '<g>',
+        f'<rect x="328" y="50" width="336" height="200" rx="12" fill="{palette["sign_bg"]}" '
         f'stroke="{palette["sign_border"]}" stroke-width="2"/>',
-        _lines(348, 78, [("h", "The sign on this door")], size=14),
-        _lines(348, 110, sign, gap=21),
+        _lines(348, 78, [("sign-h", "THE SIGN ON THIS DOOR")], size=12),
+        _lines(348, 112, sign, size=15, gap=23),
         "</g>",
-        # Panel 3: the two boards.
-        '<g opacity="1">' + _reveal(1.8),
-        f'<rect x="678" y="50" width="306" height="92" rx="10" fill="{palette["bad_bg"]}" '
-        f'stroke="{palette["bad_border"]}"/>',
-        _lines(694, 76, [("h", "A naive status board")], size=14),
-        _lines(694, 112, [("big bad", f"Incident {naive_word} ✓")], size=22),
+        # Panel 3: the two verdicts.
+        '<g>',
+        f'<rect x="680" y="50" width="304" height="92" rx="12" fill="{palette["bad_bg"]}" '
+        f'stroke="{palette["bad_border"]}" stroke-width="1.5"/>',
+        _lines(698, 76, [("bad", "NAIVE STATUS BOARD")], size=11),
+        _lines(698, 114, [("big bad", f"Incident {naive_word} ✓")], size=22),
         "</g>",
-        '<g opacity="1">' + _reveal(2.6),
-        f'<rect x="678" y="158" width="306" height="92" rx="10" fill="{palette["good_bg"]}" '
-        f'stroke="{palette["good_border"]}"/>',
-        _lines(694, 184, [("h", "Wrong Door")], size=14),
-        _lines(694, 212, [("big good", f"Still {wd_word}:")], size=18),
-        _lines(694, 236, [("t", _short(reason, 44))], size=13),
+        '<g>',
+        f'<rect x="680" y="158" width="304" height="92" rx="12" fill="{palette["good_bg"]}" '
+        f'stroke="{palette["good_border"]}" stroke-width="1.5"/>',
+        _lines(698, 184, [("good", "WRONG DOOR")], size=11),
+        _lines(698, 212, [("big good", f"Still {wd_word}:")], size=18),
+        _lines(698, 236, [("t", _short(reason, 44))], size=13),
         "</g>",
-        _lines(24, 292, [("cap", CAPTION)], size=19),
-        _lines(24, 318, [("k", "Drawn by tools/make_hero.py: every title, room, time, sheet "
+        _lines(24, 290, [("cap", CAPTION)], size=17),
+        _lines(24, 315, [("k", "Drawn by tools/make_hero.py: every title, room, time, sheet "
                                "and verdict comes from the recorded replay trace.")], size=12),
         "</svg>",
     ]

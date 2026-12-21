@@ -4,83 +4,129 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wrong Door · Endurance</title>
+<meta name="description" content="Wrong Door keeps conference door directions right after schedule changes, keeps incidents open while stale paper sheets remain up, and survives being killed mid-request.">
+<meta property="og:title" content="Wrong Door · Endurance">
+<meta property="og:description" content="The schedule changed. The sign on the door didn't. Offline conference schedule recovery with independent verification.">
+<meta name="theme-color" content="#0f172a">
 <link rel="stylesheet" href="pages.css">
 </head>
 <body>
-<header class="page-head">
-  <h1><span class="mark" aria-hidden="true">↱</span> Wrong Door · Endurance</h1>
-  <p class="hero-question">You wrote down "Swift, K.4.401, 15:10". Before the day, two Swift talks in that room swapped times. Which one are you about to walk into?</p>
+<header class="hero-band">
+  <div class="hero-inner">
+    <p class="hero-eyebrow">Code Olympics Winter 2026 · Endurance</p>
+    <h1>The schedule changed. The sign on the door didn't.</h1>
+    <p class="hero-sub">Wrong Door keeps every old ticket pointing to the right room, keeps the incident open until every screen reports and every outdated paper sheet is down, and survives being killed mid-request.</p>
+    <div class="hero-actions">
+      $live
+    </div>
+  </div>
 </header>
+
 <main>
-  <figure class="hero">
+  <figure class="hero-figure">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="img/hero-dark.svg">
       <img src="img/hero.svg" width="1000" height="330" alt="At door UD2.218A every screen shows update 3, so a naive status board says the incident is closed; Wrong Door keeps it open because old sheet S-UD2.218A-2-01 is still on the door">
     </picture>
   </figure>
-  $live
 
-  <section class="card">
-    <p class="eyebrow">Recorded snapshot · no server</p>
-    <p class="hero-q">Two people walk to the same wrong door with different versions of the schedule. Both need directions, and the organizer needs to know when the old instructions are gone.</p>
-    <p>At <strong>UD2.218A</strong>, one attendee expects <strong>The state of Go</strong> (moved there in update 2, now back in <strong>UD2.120</strong>); the other expects <strong>Spegel</strong> (originally there, now in <strong>UB5.132</strong>). Wrong Door keeps both directions on the same sign and keeps the incident open until every affected screen reports and every outdated paper sheet is reported removed.</p>
-    <p class="controls">
-      <a class="btn primary" href="replay.html">Open interactive replay</a>
-      $live_more
-      <a class="btn" href="history/index.html#t-18cf17f5-b91d-5513-8ccd-58d9974bcbd0">Try an actual schedule change</a>
-      <a class="btn" href="https://github.com/Krishiv1611/wrong_door/releases">View releases</a>
-      <a class="btn" href="https://github.com/Krishiv1611/wrong_door">View repository</a>
-    </p>
-    <pre>git clone https://github.com/Krishiv1611/wrong_door
-cd wrong_door
-python -m wrongdoor judge
-python -m wrongdoor</pre>
+  <section class="stats" aria-label="Recorded results">
+    <article class="stat-tile">
+      <strong><!-- claim:benchmark#details.counts.wrong_door.direct --><!-- /claim -->/<!-- claim:benchmark#details.rows --><!-- /claim --></strong>
+      <span>real changed tickets answered at the old door</span>
+      <a href="evidence/benchmark.json">evidence</a>
+    </article>
+    <article class="stat-tile">
+      <strong><!-- claim:sequences#details.seq02_wrong_door_false_closed --><!-- /claim --></strong>
+      <span>early closes (naive board: <!-- claim:sequences#details.seq02_naive_false_closed --><!-- /claim -->)</span>
+      <a href="evidence/sequences.json">evidence</a>
+    </article>
+    <article class="stat-tile">
+      <strong><!-- claim:sabotage#details.caught --><!-- /claim -->/<!-- claim:sabotage#details.sabotages --><!-- /claim --></strong>
+      <span>planted bugs caught</span>
+      <a href="evidence/sabotage.json">evidence</a>
+    </article>
+    <article class="stat-tile">
+      <strong><!-- claim:soak_8624d0b#summary.planned_hours --><!-- /claim --> h</strong>
+      <span>soak, <!-- claim:soak_8624d0b#summary.errors --><!-- /claim --> errors</span>
+      <a href="evidence/soak_8624d0b.json">evidence</a>
+    </article>
   </section>
-  <nav aria-label="Snapshot sections">
+
+  <section class="section">
+    <h2>How it works</h2>
+    <div class="steps">
+      <article class="step-card">
+        <span class="step-num">1</span>
+        <h3>Publish a change</h3>
+        <p>Close a room or move a talk. The planner proves the fewest moves it can and commits one revision atomically to SQLite WAL.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">2</span>
+        <h3>Every door gets a plan and a sign</h3>
+        <p>Each doorway keeps directions for every earlier update, so two attendees holding different tickets at UD2.218A both reach the right room.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">3</span>
+        <h3>Close only on real evidence</h3>
+        <p>The incident stays open until every affected screen reports a fresh receipt and every outdated paper sheet is reported removed.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Run locally</h2>
+    <div class="terminal" role="region" aria-label="Local commands">
+      <div class="terminal-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+      <pre><code><span class="prompt">$ </span>git clone https://github.com/Krishiv1611/wrong_door &amp;&amp; cd wrong_door
+<span class="prompt">$ </span>python -m wrongdoor judge
+<span class="prompt">$ </span>python -m wrongdoor</code></pre>
+    </div>
+    <p class="muted-note">Python 3.10+, standard library only, offline after cloning.</p>
+  </section>
+
+  <nav class="quiet-nav" aria-label="Snapshot sections">
     <a href="replay.html">Interactive replay</a>
     <a href="demo/site/index.html">Attendee site snapshot</a>
     <a href="demo/report.html">Incident report</a>
     <a href="history/index.html">64-ticket real history</a>
+    <a href="history/index.html#t-18cf17f5-b91d-5513-8ccd-58d9974bcbd0">Real schedule change</a>
     <a href="evidence/index.html">Evidence files</a>
+    $live_more
+    <a href="https://github.com/Krishiv1611/wrong_door/releases">Releases</a>
+    <a href="https://github.com/Krishiv1611/wrong_door">GitHub</a>
   </nav>
-
-  <section class="card">
-    <h2>Real vs simulated</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">Item</th><th scope="col">Kind</th></tr></thead>
-        <tbody>
-          <tr><td>FOSDEM 2025 rooms, talks, times and capacities</td><td><span class="badge ok">Real</span> (CC BY 2.0 BE)</td></tr>
-          <tr><td>30 Jan → final FOSDEM 2025 schedule history (64 tickets)</td><td><span class="badge ok">Real</span> (archive.fosdem.org capture vs final)</td></tr>
-          <tr><td>Closed room (UD2.120) and per-talk seat demand in the drill</td><td><span class="badge sim">Simulated</span></td></tr>
-          <tr><td>Interactive replay on this website</td><td><span class="badge sim">Recorded run · no server</span></td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
 
   <section class="card">
     <h2>Recorded evidence</h2>
     <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">Check</th><th scope="col">Recorded result</th><th scope="col">Evidence</th></tr></thead>
+      <table class="ev-table">
+        <thead><tr><th scope="col">Check</th><th scope="col" class="num">Result</th><th scope="col">Kind</th><th scope="col">File</th></tr></thead>
         <tbody>
-          <tr><td>Old-ticket benchmark (Wrong Door)</td><td><!-- claim:benchmark#details.counts.wrong_door.correct --><!-- /claim --> of <!-- claim:benchmark#details.rows --><!-- /claim --> correct (<!-- claim:benchmark#details.counts.wrong_door.direct --><!-- /claim --> at the door)</td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
-          <tr><td>Now-and-next door sign baseline</td><td><!-- claim:benchmark#details.counts.current_only.correct --><!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing --><!-- /claim --> missing</td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
-          <tr><td>FOSDEM Saturday closure sweep (CS01)</td><td><!-- claim:sweep#details.denominator --><!-- /claim --> room-slot closures, <!-- claim:sweep#details.invalid_plans --><!-- /claim --> invalid plans</td><td><a href="evidence/sweep.json">sweep.json</a></td></tr>
-          <tr><td>Oracle sequences (SEQ01)</td><td><!-- claim:sequences#details.seq01_agreed --><!-- /claim --> of <!-- claim:sequences#details.seq01_seeds --><!-- /claim --> seeds agree</td><td><a href="evidence/sequences.json">sequences.json</a></td></tr>
-          <tr><td>Crash drills</td><td><!-- claim:drills#counts.passed --><!-- /claim --> of <!-- claim:drills#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/drills.json">drills.json</a></td></tr>
-          <tr><td>Unit and HTTP tests</td><td><!-- claim:unit#counts.passed --><!-- /claim --> of <!-- claim:unit#counts.automated --><!-- /claim --> passed</td><td><a href="evidence/unit.json">unit.json</a></td></tr>
+          <tr><td>Old-ticket benchmark (Wrong Door)</td><td class="num"><!-- claim:benchmark#details.counts.wrong_door.correct --><!-- /claim --> / <!-- claim:benchmark#details.rows --><!-- /claim --> (<!-- claim:benchmark#details.counts.wrong_door.direct --><!-- /claim --> at the door)</td><td><span class="pill done">Real data</span></td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
+          <tr><td>Now-and-next door sign baseline</td><td class="num"><!-- claim:benchmark#details.counts.current_only.correct --><!-- /claim --> correct, <!-- claim:benchmark#details.counts.current_only.missing --><!-- /claim --> missing</td><td><span class="pill neutral">Baseline</span></td><td><a href="evidence/benchmark.json">benchmark.json</a></td></tr>
+          <tr><td>FOSDEM Saturday closure sweep (CS01)</td><td class="num"><!-- claim:sweep#details.denominator --><!-- /claim --> closures, <!-- claim:sweep#details.invalid_plans --><!-- /claim --> invalid</td><td><span class="pill neutral">Simulated</span></td><td><a href="evidence/sweep.json">sweep.json</a></td></tr>
+          <tr><td>Oracle sequences (SEQ01)</td><td class="num"><!-- claim:sequences#details.seq01_agreed --><!-- /claim --> / <!-- claim:sequences#details.seq01_seeds --><!-- /claim --> seeds agree</td><td><span class="pill neutral">Simulated</span></td><td><a href="evidence/sequences.json">sequences.json</a></td></tr>
+          <tr><td>Crash drills</td><td class="num"><!-- claim:drills#counts.passed --><!-- /claim --> / <!-- claim:drills#counts.automated --><!-- /claim --> passed</td><td><span class="pill done">Pass</span></td><td><a href="evidence/drills.json">drills.json</a></td></tr>
+          <tr><td>Unit and HTTP tests</td><td class="num"><!-- claim:unit#counts.passed --><!-- /claim --> passed, <!-- claim:unit#counts.skipped --><!-- /claim --> skipped (<!-- claim:unit#counts.failed --><!-- /claim --> failed)</td><td><span class="pill done">Pass</span></td><td><a href="evidence/unit.json">unit.json</a></td></tr>
+          <tr><td>3-hour soak (scripted, commit 8624d0b)</td><td class="num"><!-- claim:soak_8624d0b#summary.total_polls --><!-- /claim --> polls, <!-- claim:soak_8624d0b#summary.errors --><!-- /claim --> errors</td><td><span class="pill done">Historical</span></td><td><a href="evidence/soak_8624d0b.json">soak_8624d0b.json</a></td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
   <section class="card">
-    <h2>Desk screenshots</h2>
-    <div class="imgs">
-      <img src="img/desk-1366.png" alt="Wrong Door desk at 1366px showing selected sign UD2.218A and remaining old sheet">
-      <img src="img/desk-390.png" alt="Wrong Door desk stacked for a 390px mobile screen">
+    <h2>Real vs simulated</h2>
+    <div class="table-wrap">
+      <table class="ev-table">
+        <thead><tr><th scope="col">Item</th><th scope="col">Kind</th></tr></thead>
+        <tbody>
+          <tr><td>FOSDEM 2025 rooms, talks, times and capacities</td><td><span class="pill done">Real</span> CC BY 2.0 BE</td></tr>
+          <tr><td>30 Jan → final FOSDEM 2025 schedule history (64 tickets)</td><td><span class="pill done">Real</span> archive.fosdem.org vs final</td></tr>
+          <tr><td>Closed room (UD2.120) and per-talk seat demand in the drill</td><td><span class="pill neutral">Simulated</span></td></tr>
+          <tr><td>Interactive replay on this website</td><td><span class="pill neutral">Recorded run · no server</span></td></tr>
+        </tbody>
+      </table>
     </div>
   </section>
 </main>
