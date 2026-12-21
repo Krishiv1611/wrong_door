@@ -8,18 +8,18 @@
     "--record"
   ],
   "command": "python -m wrongdoor verify --full --record",
-  "commit": "baa2c3419b3cdeac235fcfc9aea03111da4a5a5c",
+  "commit": "fd0e0e1fc4a3b9e12a6cc3bd495134db544ee3a9",
   "counts": {
     "automated": 455,
     "failed": 0,
     "first_failure": null,
     "passed": 455,
     "required_skips": 0,
-    "seconds": 554.1809519999952,
+    "seconds": 505.5411863999907,
     "skipped": 0,
     "unsupported": 0
   },
-  "date_utc": "2026-12-21T12:36:40+00:00",
+  "date_utc": "2026-12-21T16:10:18+00:00",
   "details": {
     "baselines": {
       "greedy": {
@@ -34,51 +34,54 @@
       },
       "wrong_door": {
         "invalid": 0,
-        "plans": 248
+        "plans": 246
       }
     },
     "denominator": 455,
     "invalid_plans": 0,
-    "max_s": 2.1726,
+    "max_s": 2.0752,
     "moves_hist": {
       "1": 156,
       "2": 60,
       "3": 23,
       "4": 5,
-      "5": 2,
       "6": 2
     },
-    "nondeterministic": [],
+    "nondeterministic": [
+      "UB5.230 15:00: no_plan_within_k, inconclusive, inconclusive"
+    ],
     "outcomes": {
       "impossible": 10,
-      "inconclusive": 50,
+      "inconclusive": 41,
       "needs_decision": 109,
-      "no_plan_within_k": 38,
-      "plan_minimal": 248
+      "no_plan_within_k": 49,
+      "plan_minimal": 246
     },
-    "p50_s": 0.0767,
-    "p95_s": 2.0696,
+    "p50_s": 0.0682,
+    "p95_s": 2.0295,
     "replan": {
-      "beyond_bound": 8,
+      "beyond_bound": 6,
       "certified_impossible": 10,
       "ok": true,
-      "plans": 248,
-      "proven_minimal": 248,
+      "plans": 246,
+      "proven_minimal": 246,
       "reproved": 240,
-      "valid": 248
+      "valid": 246
     },
     "scope": "all cases",
     "simulated": "closures and demand are simulated on the real schedule",
-    "variable_cases": [],
-    "variable_count": 0
+    "variable_cases": [
+      "UB5.230 15:00: no_plan_within_k, inconclusive, inconclusive"
+    ],
+    "variable_count": 1
   },
   "dirty": false,
   "git_after": {
-    "commit": "baa2c3419b3cdeac235fcfc9aea03111da4a5a5c",
+    "commit": "fd0e0e1fc4a3b9e12a6cc3bd495134db544ee3a9",
     "dirty": false
   },
   "git_before": {
-    "commit": "baa2c3419b3cdeac235fcfc9aea03111da4a5a5c",
+    "commit": "fd0e0e1fc4a3b9e12a6cc3bd495134db544ee3a9",
     "dirty": false
   },
   "ok": true,
