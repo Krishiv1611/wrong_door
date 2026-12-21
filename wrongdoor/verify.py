@@ -278,11 +278,12 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
 
     began = time.monotonic()
     schedule, start, event_now = _load_schedule(doors)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         store = Store.open(Path(tmp) / "load.db")
         ev = store.create_event("teaching", schedule, event_now, name="Load check")
         server = make_server(store, 0, False)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        srv_th = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_th.start()
         base = f"http://127.0.0.1:{server.server_address[1]}"
         clients = [HeadlessDoor(base, ev, rid, *reversed(delivery.bind_door(store, ev, rid)))
                    for rid in sorted(schedule.rooms) if rid != "SPARE"]
@@ -296,6 +297,7 @@ def _load_check(seconds: float, doors: int = 50) -> SectionResult:
         problems = check_invariants(store, ev)
         server.shutdown()
         server.server_close()
+        srv_th.join(timeout=5)
     get_ms = [x * 1000 for x in run.get_lats]
     t0 = run.publish_at
     p2c_ms = [(r["t"] - t0) * 1000 for r in firsts if t0 is not None and r["t"] >= t0]
