@@ -831,10 +831,17 @@ class BrowserE17(unittest.TestCase):
         page.locator("#tools").evaluate("(d) => { d.open = true; }")
         page.locator("#rooms-open").click()
         page.get_by_label("Seats in UD2.218A").fill("")
-        page.get_by_role("button", name="Save rooms and settings").click()
-        if page.locator("#rooms-confirm-wrap").is_visible():
-            page.locator("#rooms-confirm").check()
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/setup")) as first_save:
             page.get_by_role("button", name="Save rooms and settings").click()
+        if first_save.value.status == 422:
+            expect(page.locator("#rooms-confirm-wrap")).to_be_visible(timeout=10000)
+            page.locator("#rooms-confirm").check()
+            with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/setup")) as second_save:
+                page.get_by_role("button", name="Save rooms and settings").click()
+            self.assertEqual(second_save.value.status, 200)
+        else:
+            self.assertEqual(first_save.value.status, 200)
+        expect(page.locator("#problem-meta")).to_contain_text("update 2", timeout=10000)
         page.locator("#lose-open").click()
         page.locator("#lose-room").select_option("UD2.120")
         page.get_by_role("button", name="Preview the fix").click()

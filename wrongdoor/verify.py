@@ -416,7 +416,7 @@ def _sabotage() -> SectionResult:
 
 
 def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, quick: bool = False,
-               load_seconds: Optional[float] = None) -> VerifyReport:
+               load_seconds: Optional[float] = None, load_doors: int = 50) -> VerifyReport:
     global _IN_VERIFY
     if _IN_VERIFY:
         raise RuntimeError("verify cannot run recursively inside a verify section")
@@ -438,7 +438,7 @@ def run_verify(sections: Optional[Sequence[str]] = None, full: bool = False, qui
                 results.append(_sabotage())
             elif name == "load":
                 secs = load_seconds or (5.0 if quick else 60.0 if full else 20.0)
-                results.append(_load_check(secs))
+                results.append(_load_check(secs, doors=load_doors))
             elif name in SECTION_TESTS:
                 repeats = 20 if (full and name == "e17_http") else 1
                 results.append(_run_tests(name, SECTION_TESTS[name], repeats))

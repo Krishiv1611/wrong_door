@@ -50,7 +50,7 @@ class VerifyTests(unittest.TestCase):
         self.assertIn("tree dirty", verify.header_line(verify.GitState("abc", True)))
 
     def test_load_section_reports_latency(self):
-        report = verify.run_verify(["load"], quick=True, load_seconds=2.5)
+        report = verify.run_verify(["load"], quick=True, load_seconds=2.5, load_doors=10)
         sec = report.sections[0]
         self.assertEqual((sec.name, sec.failed, sec.first_failure), ("load", 0, None))
         self.assertGreater(sec.passed, 0)
