@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Optional, Tuple
 
 from wrongdoor.store import Store
@@ -120,15 +121,30 @@ def _restart_handled_by_worker() -> None:
     """sw.js answers POST api/restart itself by rebooting Python from saved data; this marks restart available."""
 
 
+def _snapshot_db(path: Path) -> bytes:
+    """Copy the database, including committed WAL data, on Python 3.10 and newer."""
+    con = sqlite3.connect(path)
+    try:
+        serialize = getattr(con, "serialize", None)
+        if serialize is not None:
+            return serialize()
+        with TemporaryDirectory() as tmp:
+            backup_path = Path(tmp) / "snapshot.db"
+            backup = sqlite3.connect(backup_path)
+            try:
+                con.backup(backup)
+            finally:
+                backup.close()
+            return backup_path.read_bytes()
+    finally:
+        con.close()
+
+
 def staged_snapshot() -> bytes:
     """Serialize the validated staged database before committing it."""
     assert _staged is not None, "stage_start() first"
     stage_db, _ = _staged
-    con = sqlite3.connect(stage_db)
-    try:
-        return con.serialize()
-    finally:
-        con.close()
+    return _snapshot_db(stage_db)
 
 
 def start(saved: object, base_path: str) -> str:
@@ -157,11 +173,7 @@ def handle(method: str, target: str, headers_json: str, body: object) -> Tuple[i
 
 def snapshot() -> bytes:
     """A consistent copy of the whole database, for IndexedDB."""
-    con = sqlite3.connect(DB)
-    try:
-        return con.serialize()
-    finally:
-        con.close()
+    return _snapshot_db(DB)
 
 
 def compare_rule(slug: str) -> str:

@@ -224,6 +224,34 @@ class LivePagesBuildTests(unittest.TestCase):
 class LiveGlueTests(unittest.TestCase):
     """server.py runs in Pyodide, but it is plain Python: check it here against the real App."""
 
+    def test_snapshots_without_sqlite_serialize(self):
+        import importlib.util
+        import sqlite3
+        from functools import partial
+        from types import SimpleNamespace
+
+        class ConnectionWithoutSerialize(sqlite3.Connection):
+            @property
+            def serialize(self):
+                raise AttributeError("serialize is unavailable on Python 3.10")
+
+        spec = importlib.util.spec_from_file_location("wd_snapshot_server", ROOT / "pages_src" / "live" / "server.py")
+        glue = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(glue)
+        glue.sqlite3 = SimpleNamespace(connect=partial(sqlite3.connect, factory=ConnectionWithoutSerialize))
+        with tempfile.TemporaryDirectory() as tmp:
+            glue.DB = Path(tmp) / "wrongdoor.db"
+            key = glue.stage_start(None, "/wrong_door/live")
+            try:
+                staged = glue.staged_snapshot()
+            finally:
+                glue.discard_staged()
+            self.assertEqual(glue.start(staged, "/wrong_door/live"), key)
+            try:
+                self.assertEqual(glue.restore(glue.snapshot()), key)
+            finally:
+                glue._app.store.close()
+
     def test_rule_comparison_keeps_the_store_and_restores_the_rule(self):
         import importlib.util
         import json

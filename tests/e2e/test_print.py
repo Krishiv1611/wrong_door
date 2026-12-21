@@ -59,6 +59,10 @@ def png_gray(data: bytes):
 
 
 @unittest.skipIf(sync_playwright is None or os.environ.get("WRONGDOOR_E2E") != "1", "set WRONGDOOR_E2E=1")
+@unittest.skipUnless(
+    os.environ.get("WRONGDOOR_BROWSER", "chromium") == "chromium",
+    "the print PDF and QR checks run in the Chromium job",
+)
 class PrintTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
