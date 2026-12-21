@@ -2,7 +2,7 @@
 
 One entry per gate: time (IST), commit SHA, what a non-author verified, and what failed.
 
-Early planning documents in the history (under `docs/superpowers/`, removed from the tree in `71e8b73`) were written from a template meant for several builders and mention members and roles that never existed. Wrong Door was built by one person.
+Early planning documents in the history (removed from the tree in `71e8b73`) were written from a template meant for several builders and mention members and roles that never existed. Wrong Door was built by one person.
 
 | Gate | Time | SHA | Verified by a non-author | Failed / notes |
 |---|---|---|---|---|
