@@ -8,7 +8,7 @@ In a clean checkout with a Pages build for the same commit, set `WRONGDOOR_LIVE_
 
 ## Automated checks
 
-- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->b18b774f4c068d2e4ec5a9936e8f40e7beea331b<!-- /claim -->. The unit section passed <!-- claim:unit#counts.passed -->427<!-- /claim --> of <!-- claim:unit#counts.automated -->428<!-- /claim --> checks. The security section passed <!-- claim:security#counts.passed -->11<!-- /claim --> of <!-- claim:security#counts.automated -->11<!-- /claim --> in <!-- claim:security#counts.seconds -->174.54<!-- /claim --> s.
+- **Full local scorecard** (`python -m wrongdoor verify --full --record`). Measured clean code commit <!-- claim:unit#commit -->baa2c3419b3cdeac235fcfc9aea03111da4a5a5c<!-- /claim -->. The unit section passed <!-- claim:unit#counts.passed -->434<!-- /claim --> of <!-- claim:unit#counts.automated -->435<!-- /claim --> checks. The security section passed <!-- claim:security#counts.passed -->11<!-- /claim --> of <!-- claim:security#counts.automated -->11<!-- /claim --> in <!-- claim:security#counts.seconds -->160.41<!-- /claim --> s.
 - Planner differential check against an independent brute force (`evidence/differential.json`).
 - Playwright browser suite (`tests/e2e/test_e17.py`: `WRONGDOOR_E2E=1 python -m unittest discover -s tests/e2e -t . -v`), covering plain HTTP volunteer flow, stale previews, serialized sign polling, durable drill milestones, responsive viewports (320/390/420/1024/1366), 200% zoom, 35 doors, focus persistence, and all 64 historical sign lines.
 
