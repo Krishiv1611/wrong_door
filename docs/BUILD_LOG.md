@@ -1,18 +1,29 @@
 # Build log
 
-One entry per gate: time (IST), commit SHA, what a non-author verified, and what failed.
+One entry per gate: time (IST), commit SHA, verification source, and notes or failures.
 
-Early planning documents in the history (removed from the tree in `71e8b73`) were written from a template meant for several builders and mention members and roles that never existed. Wrong Door was built by one person.
+Wrong Door was built by one person (early planning documents removed in `71e8b73` came from a multi-builder template and referenced roles that never existed).
 
-| Gate | Time | SHA | Verified by a non-author | Failed / notes |
+| Gate | Time | SHA | Verification source | Failed / notes |
 |---|---|---|---|---|
 | Kickoff | Fri 18 Dec 23:30 | — | — | Repository created after kickoff (first commit 18:01 UTC). |
-| G1 (L0) | Fri 18 Dec ~23:59 | 2d6ceef | Not yet by a non-author. Author check: `python -m wrongdoor` serves the desk and a sign; a sign in Chromium rendered the stored card and 4 receipts were counted | CI was not connected until Task 10 |
-| CI | Sat 19 Dec 00:00 | 570a6ea | GitHub Actions run 50360018263: 6/6 jobs green (ubuntu, windows, macos × Python 3.10, 3.13) | — |
-| G2 (L1) | pending | — | **Needs a non-author on a fresh Windows clone:** preview → pause B → publish → B outstanding → reconnect, then R01, R07 and one invalid edit | — |
-| SOAK01 | pending (Sun 23:30) | s2 tag | **Owner action** (planned then; superseded, see docs/EVIDENCE.md): `git checkout s2 && python tools/soak.py --hours 6 --doors 20 --out evidence/`; read the JSON Monday 08:30. A 2-minute smoke run already passed (2 restarts, 5 publications, 0 lost, 0 oracle disagreements) | — |
-| CI paused | Sat 19 Dec ~11:30 | 7761d19 | GitHub Actions disabled at the owner's request (90% of the account's minutes used). Re-enable with `gh workflow enable ci` | — |
-| L3 + L4 | Sat 19 Dec afternoon | see git log | Author checks only: manual changes, import, re-import, demand prompt, no-screen doors, static site, LAN pairing, FOSDEM history, benchmark, sweep, round trip, API doc, tamper check, R21 | Non-author gates still pending |
-| Endurance finish (T0, Lanes A–D, E1–E3) | Sat 19 Dec | see git log | Agent/automated verification only (unit + 27 Playwright E2E + `verify` sections); **human review and E6 physical checks still pending** | Final `verify --full --record` runs at Task F freeze |
-| Contract change: V3 S1 physical cover | Sat 19 Dec | `a820803` | Automated regression (`PhysicalScreenCoverTests`); owner review pending | A polling browser behind a physical cover previously cleared `screen_off_confirmed`. Added distinct persistent `screen_states.state` values `'covered'` and `'restored'`; legacy `'off'` stays readable with auto-clear on post-off receipts (`docs/CONTRACTS.md`). |
-| Revised V4 hardening (W1–W5, G1–G5) | Sun 20 Dec | `4f2fc7f`..`7ba3332` | Automated/agent verification only; physical LAN/phone, real Safari, non-author trial, and final soak pending | Overnight soak at `bf066b4` ended at 5 h 39 min of 9 h (Windows Update restart; 11 errors, 3 oracle disagreements, texts lost). Fixed volunteer draft pinning (`4f2fc7f`), archived ticket disambiguation (`7ccde65`), removed-talk UUID-to-title display + benchmark checks (`3ee81e5`), replay separation (`d24ffa9`), trace checker (`947c4c5`, `70512ce`), live demo preservation/install split (`c752de4`, `b97a1a0`), and half-open soak scheduler/fail-closed summary (`7ba3332`). |
+| G1 (L0) | Fri 18 Dec ~23:59 | `2d6ceef` | Author check only: `python -m wrongdoor` served the desk and a sign; a sign in Chromium rendered the stored card and 4 receipts were counted | CI was not connected until Task 10. |
+| CI | Sat 19 Dec 00:00 | `570a6ea` | GitHub Actions run `50360018263`: 6/6 jobs green (ubuntu, windows, macos × Python 3.10, 3.13) | — |
+| G2 (L1) | — | — | No independent Windows trial recorded. | Original L1 checklist covered preview → pause B → publish → B outstanding → reconnect, R01, R07, and one invalid edit. |
+| SOAK01 | — | `s2` tag | Superseded plan; see [Run history](EVIDENCE.md#run-history). | An early 2-minute smoke run passed (2 restarts, 5 publications, 0 lost, 0 oracle disagreements). |
+| CI paused | Sat 19 Dec ~11:30 | `7761d19` | GitHub Actions was temporarily disabled at the owner's request (90% of account minutes used). | Re-enabled in later milestones below. |
+| L3 + L4 | Sat 19 Dec afternoon | see git log | Author and automated checks: manual changes, import, re-import, demand prompt, no-screen doors, static site, LAN pairing, FOSDEM history, benchmark, sweep, round trip, API doc, tamper check, R21 | No non-author walkthrough recorded. |
+| Endurance finish (T0, Lanes A–D, E1–E3) | Sat 19 Dec | see git log | Agent/automated checks (unit + 27 Playwright E2E + `verify` sections) | Physical checks deferred to venue/owner list in [EVIDENCE](EVIDENCE.md#scope-summary). |
+| Contract change: V3 S1 physical cover | Sat 19 Dec | `a820803` | Automated regression (`PhysicalScreenCoverTests`) | A polling browser behind a physical cover previously cleared `screen_off_confirmed`. Added distinct persistent `screen_states.state` values `'covered'` and `'restored'`; legacy `'off'` stays readable with auto-clear on post-off receipts ([CONTRACTS](CONTRACTS.md)). |
+| Revised V4 hardening (W1–W5, G1–G5) | Sun 20 Dec | `4f2fc7f`..`7ba3332` | Agent/automated checks | Overnight soak at `bf066b4` ended at 5 h 39 min of 9 h (Windows Update restart; 11 errors, 3 oracle disagreements, texts lost). See [Failures that changed the design](RESULTS.md) for bug fixes and regressions. |
+
+## Later milestones
+
+- **CI re-enabled & public release `v0.1.0`:** [`v0.1.0`](https://github.com/Krishiv1611/wrong_door/releases/tag/v0.1.0) at `a810ce0` passed CI run [`50780040678`](https://github.com/Krishiv1611/wrong_door/actions/runs/50780040678) (17/17 jobs). GitHub Pages deploys via `.github/workflows/pages.yml`.
+- **Three-hour soak (`8624d0b`):** completed 3.00 h with 49,065 polls, 30 changes, 2 restarts, 0 errors, and 0 oracle disagreements; earlier 6-hour (`aaaa06e`) and overnight (`bf066b4`) attempts remain in [Run history](EVIDENCE.md#run-history).
+- **Verified scorecard (`baa2c34` / `738baa9`):** `verify --full --record` passed all 16 sections (`evidence/*.json`); CI run [`50802175790`](https://github.com/Krishiv1611/wrong_door/actions/runs/50802175790) passed.
+- **Owner phone observations (21 Dec 2026):** mobile-data repeat visit and laptop-screen QR scan recorded in [Browser and phone checks](EVIDENCE.md#browser-and-phone-checks).
+
+---
+
+Next: [AI use](AI.md) · [Failures that changed the design](RESULTS.md) · [Evidence](EVIDENCE.md) · [Back to README](../README.md)

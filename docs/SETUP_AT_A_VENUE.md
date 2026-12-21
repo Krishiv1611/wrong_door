@@ -1,7 +1,16 @@
 # Setting up Wrong Door at a venue
 
-Wrong Door runs on one laptop at the desk. Door signs can be browser tabs on that laptop (the wall), or
-old phones and tablets taped next to each door. Volunteers can use their own phones.
+Wrong Door runs on one laptop at the desk. On `rehearsal`, `live`, and `historical-real` events, wall tiles are read-only previews and cannot satisfy coverage; real doors use paired phones or tablets (`--lan`) or current posted paper sheets. Wall tiles bind doors only in `simulated-incident` and `teaching` sandbox events ([Contracts](CONTRACTS.md)). Volunteers can use their own phones on the same network.
+
+## Readiness checklist
+
+- [ ] Select the right event and day.
+- [ ] Confirm room labels, seat capacities, and notice settings.
+- [ ] Confirm trusted local network reachability (no client isolation).
+- [ ] Pair each active door device (`--lan`) and observe a fresh receipt.
+- [ ] Issue paper sheets for the day and record actual postings.
+
+A rehearsal promoted through **Go live…** creates a fresh live event with new pairings, sheets, and check codes; nothing from the rehearsal carries over.
 
 ## 1. The network
 
@@ -13,7 +22,7 @@ device-to-device traffic** ("client isolation"), so the phones can see the inter
 
 ## 2. Start Wrong Door for the network
 
-```
+```text
 python -m wrongdoor --lan
 ```
 
@@ -30,7 +39,7 @@ The allowed `Host` header is fixed to the LAN IP detected at startup; if the lap
 
 Pairing a door again replaces its previous device: only one device speaks for a door.
 
-## 4. Keep the screens awake
+## 4. Keep the screens awake and recover stale displays
 
 - Set each device's screen timeout to **never** and keep it on a charger. Browsers do not allow the
   Wake Lock API on plain-HTTP network pages, so the device's own setting is what keeps it on.
@@ -38,11 +47,15 @@ Pairing a door again replaces its previous device: only one device speaks for a 
   *This sign may be out of date · check the desk*. The desk shows that screen as not up to date.
 - At the browser's default text size, the door heading is at least 32 CSS px and directions are at least 24 CSS px.
   The browser test measures both at a 390 px viewport.
+- **Recovery example:** if a visible screen is stale and cannot reconnect, mark it switched off or physically covered from the desk (or volunteer view), confirm its state, post current paper, and report any outdated sheet removed. When the display is usable again, explicitly restore a covered screen and wait for a fresh receipt.
 
-## 5. Paper
+## 5. Paper: volunteer and operator paths
 
-Print **Print all doors** at the start of the day and put each sheet up. Each sheet has an ID and a
-4-character check code; volunteers report sheets up or down with that code, so the desk knows which paper is old.
+Print **Print all doors** at the start of each day and post each sheet. Each sheet carries an ID and a four-character check code.
+
+- **Volunteer path:** report sheets up or down from `/volunteer` using the printed sheet ID and four-character check code.
+- **Operator path:** if a code cannot be entered at the door, record removal directly from the desk with a written reason (kept in history).
+
 Set *Public link URL* in **Tools → Rooms and settings…** if you want printed sheets to link to a public attendee page;
 otherwise sheets use the LAN URL (when running with `--lan`) or direct people to the information desk (never loopback).
 
@@ -50,3 +63,9 @@ otherwise sheets use the LAN URL (when running with `--lan`) or direct people to
 
 Attendee pages work for phones on the same network only. For everyone else, use **Publish for your
 website** after each change and upload the folder to your own website.
+
+For what has been measured on real phones versus emulated profiles, see [Browser and phone checks](EVIDENCE.md#browser-and-phone-checks) and [Limits](LIMITS.md).
+
+---
+
+Next: [Evidence](EVIDENCE.md#browser-and-phone-checks) · [Threats](THREATS.md) · [Limits](LIMITS.md) · [Back to README](../README.md)
